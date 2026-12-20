@@ -981,4 +981,263 @@ void main() {
       moreOrLessEquals(ServerListDensity.cardUptimerAlert, epsilon: 10),
     );
   });
+
+  testWidgets('UptimerCard truncates long status text without overflow at large text scale', (
+    tester,
+  ) async {
+    final user = ValueNotifier<LkcUser?>(_user);
+    addTearDown(user.dispose);
+    final maintenanceMonitor = UptimerMonitorCard(
+      id: 99,
+      name: 'Maintenance API',
+      type: UptimerMonitorType.http,
+      displayUrl: 'https://api.example.com',
+      groupName: 'prod',
+      status: UptimerMonitorStatus.maintenance,
+      lastCheckedAt: 1700000000,
+      lastLatencyMs: 12345,
+      heartbeats: _monitor.heartbeats,
+      uptime30d: const UptimerTotals(
+        totalSec: 1000,
+        downtimeSec: 0,
+        unknownSec: 0,
+        uptimeSec: 1000,
+        uptimePct: 100.0,
+      ),
+      uptimeDays: _monitor.uptimeDays,
+    );
+    final noMetaMonitor = UptimerMonitorCard(
+      id: 100,
+      name: 'No Latency API',
+      type: UptimerMonitorType.http,
+      displayUrl: 'https://api.example.com',
+      groupName: 'prod',
+      status: UptimerMonitorStatus.up,
+      lastCheckedAt: 1700000000,
+      heartbeats: _monitor.heartbeats,
+      uptime30d: maintenanceMonitor.uptime30d,
+      uptimeDays: _monitor.uptimeDays,
+    );
+    final noPctMonitor = UptimerMonitorCard(
+      id: 101,
+      name: 'Pending API',
+      type: UptimerMonitorType.http,
+      displayUrl: 'https://api.example.com',
+      groupName: 'prod',
+      status: UptimerMonitorStatus.maintenance,
+      lastCheckedAt: 1700000000,
+      lastLatencyMs: 42,
+      heartbeats: _monitor.heartbeats,
+      uptime30d: const UptimerTotals(
+        totalSec: 0,
+        downtimeSec: 0,
+        unknownSec: 0,
+        uptimeSec: 0,
+        uptimePct: null,
+      ),
+      uptimeDays: _monitor.uptimeDays,
+    );
+    final pctOnlyMonitor = UptimerMonitorCard(
+      id: 102,
+      name: 'Pct Only API',
+      type: UptimerMonitorType.http,
+      displayUrl: 'https://api.example.com',
+      groupName: 'prod',
+      status: UptimerMonitorStatus.unknown,
+      lastCheckedAt: 1700000000,
+      heartbeats: _monitor.heartbeats,
+      uptime30d: noPctMonitor.uptime30d,
+      uptimeDays: _monitor.uptimeDays,
+    );
+
+    final semHandle = tester.ensureSemantics();
+    try {
+      // Wide LTR/RTL at 1.0x text scale verifies status is actually visible,
+      // non-overlapping, inside card bounds, and baseline-aligned.
+      for (final dir in const [TextDirection.ltr, TextDirection.rtl]) {
+        await tester.pumpWidget(
+          _wrap(
+            user: user,
+            api: _mockApi(),
+            child: Directionality(
+              textDirection: dir,
+              child: Scaffold(
+                body: Align(
+                  alignment: Alignment.topLeft,
+                  child: SizedBox(
+                    width: 480,
+                    child: UptimerCard(
+                      monitor: maintenanceMonitor,
+                      density: ServerListDensity.cards,
+                      onTap: () {},
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+        final pctFinder = find.text(formatUptimePct(100.0));
+        final statusFinder = find.text(app_locale.l10n.uptimerStatusMaintenance);
+        final cardRect = tester.getRect(find.byType(UptimerCard));
+        final pctRect = tester.getRect(pctFinder);
+        final statusRect = tester.getRect(statusFinder);
+        final metaRect = tester.getRect(find.text('12.35 s'));
+        expect(statusRect.width, greaterThan(0));
+        for (final r in [pctRect, statusRect, metaRect]) {
+          expect(r.left, greaterThanOrEqualTo(cardRect.left - 0.1));
+          expect(r.right, lessThanOrEqualTo(cardRect.right + 0.1));
+          expect(r.top, greaterThanOrEqualTo(cardRect.top - 0.1));
+          expect(r.bottom, lessThanOrEqualTo(cardRect.bottom + 0.1));
+        }
+        if (dir == TextDirection.ltr) {
+          expect(pctRect.right + 7, lessThanOrEqualTo(statusRect.left + 0.1));
+          expect(statusRect.right + 7, lessThanOrEqualTo(metaRect.left + 0.1));
+        } else {
+          expect(metaRect.right + 7, lessThanOrEqualTo(statusRect.left + 0.1));
+          expect(statusRect.right + 7, lessThanOrEqualTo(pctRect.left + 0.1));
+        }
+        final pctBox = tester.renderObject<RenderBox>(pctFinder);
+        final statusBox = tester.renderObject<RenderBox>(statusFinder);
+        final rowBox = pctBox.parent! as RenderBox;
+        expect(
+          rowBox.getDryLayout(rowBox.constraints),
+          rowBox.size,
+        );
+        expect(rowBox.getDryLayout(const BoxConstraints(maxWidth: 4)).width, 4);
+        expect(
+          rowBox.getDryLayout(const BoxConstraints.tightFor(width: 0)).width,
+          0,
+        );
+        expect(rowBox.getDryLayout(const BoxConstraints()).width.isFinite, isTrue);
+        expect(
+          rowBox.getMinIntrinsicWidth(double.infinity),
+          lessThanOrEqualTo(rowBox.getMaxIntrinsicWidth(double.infinity)),
+        );
+        expect(
+          rowBox.getMinIntrinsicHeight(120),
+          lessThanOrEqualTo(rowBox.getMaxIntrinsicHeight(120)),
+        );
+        final pctBase = pctBox.getDryBaseline(
+          pctBox.constraints,
+          TextBaseline.alphabetic,
+        )!;
+        final statusBase = statusBox.getDryBaseline(
+          statusBox.constraints,
+          TextBaseline.alphabetic,
+        )!;
+        expect(
+          pctBox.localToGlobal(Offset(0, pctBase)).dy,
+          closeTo(statusBox.localToGlobal(Offset(0, statusBase)).dy, 0.1),
+        );
+        expect(
+          tester.getSemantics(find.byType(UptimerCard)).label.split('\n'),
+          contains(app_locale.l10n.uptimerStatusMaintenance),
+        );
+      }
+
+      // Narrow/2.0x text scale verifies zero overflow and hidden status is
+      // omitted from semantics.
+      for (final monitor in [maintenanceMonitor, noMetaMonitor, noPctMonitor]) {
+        for (final dir in const [TextDirection.ltr, TextDirection.rtl]) {
+          for (final width in const [120.0, 220.0, 320.0]) {
+            await tester.pumpWidget(
+              _wrap(
+                user: user,
+                api: _mockApi(),
+                child: Directionality(
+                  textDirection: dir,
+                  child: MediaQuery(
+                    data: const MediaQueryData(
+                      textScaler: TextScaler.linear(2.0),
+                    ),
+                    child: Scaffold(
+                      body: Align(
+                        alignment: Alignment.topLeft,
+                        child: SizedBox(
+                          width: width,
+                          child: UptimerCard(
+                            monitor: monitor,
+                            density: ServerListDensity.cards,
+                            onTap: () {},
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            );
+            await tester.pumpAndSettle();
+            expect(tester.takeException(), isNull);
+          }
+        }
+      }
+
+      // Constrained 2.0x maintenance card hides status when pct+meta consume
+      // the full row width, so semantics must not expose it.
+      await tester.pumpWidget(
+        _wrap(
+          user: user,
+          api: _mockApi(),
+          child: MediaQuery(
+            data: const MediaQueryData(textScaler: TextScaler.linear(2.0)),
+            child: Scaffold(
+              body: Align(
+                alignment: Alignment.topLeft,
+                child: SizedBox(
+                  width: 320,
+                  child: UptimerCard(
+                    monitor: maintenanceMonitor,
+                    density: ServerListDensity.cards,
+                    onTap: () {},
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(
+        tester.getSemantics(find.byType(UptimerCard)).label.split('\n'),
+        isNot(contains(app_locale.l10n.uptimerStatusMaintenance)),
+      );
+    } finally {
+      semHandle.dispose();
+    }
+
+    // Dynamic slot toggling across all (hasStatus, hasMeta) combinations.
+    for (final m in [
+      maintenanceMonitor,
+      noPctMonitor,
+      pctOnlyMonitor,
+      noMetaMonitor,
+      maintenanceMonitor,
+    ]) {
+      await tester.pumpWidget(
+        _wrap(
+          user: user,
+          api: _mockApi(),
+          child: Scaffold(
+            body: Align(
+              alignment: Alignment.topLeft,
+              child: SizedBox(
+                width: 320,
+                child: UptimerCard(
+                  monitor: m,
+                  density: ServerListDensity.cards,
+                  onTap: () {},
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+    }
+  });
 }

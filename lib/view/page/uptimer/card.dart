@@ -1,6 +1,13 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:fl_lib/fl_lib.dart';
+import 'package:flutter/rendering.dart'
+    show
+        BoxHitTestResult,
+        ContainerBoxParentData,
+        ContainerRenderObjectMixin,
+        RenderObjectVisitor;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:server_box/data/model/uptimer/uptimer.dart';
@@ -190,54 +197,46 @@ final class UptimerCard extends ConsumerWidget {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             mainAxisSize: MainAxisSize.min,
             children: [
-              Row(
-                crossAxisAlignment: CrossAxisAlignment.baseline,
-                textBaseline: TextBaseline.alphabetic,
-                children: [
-                  Flexible(
-                    flex: 0,
-                    child: Text(
-                      pctText,
-                      style: TextStyle(
-                        fontSize: 20,
-                        height: 1,
-                        fontWeight: FontWeight.w600,
-                        color: isDown ? StatePalette.failed : null,
-                        fontFeatures: kTabularFigures,
-                      ),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                    ),
+              _UptimerHeadlineRow(
+                gap: 7,
+                metaMaxFraction: 0.42,
+                pct: Text(
+                  pctText,
+                  style: TextStyle(
+                    fontSize: 20,
+                    height: 1,
+                    fontWeight: FontWeight.w600,
+                    color: isDown ? StatePalette.failed : null,
+                    fontFeatures: kTabularFigures,
                   ),
-                  if (monitor.uptime30d.uptimePct != null) ...[
-                    const SizedBox(width: 7),
-                    Text(
-                      uptimerStatusText(monitor.status),
-                      style: TextStyle(
-                        fontSize: 11,
-                        fontWeight: FontWeight.w600,
-                        color: _dotColor,
-                      ),
-                      maxLines: 1,
-                    ),
-                  ],
-                  const SizedBox(width: 7),
-                  Expanded(
-                    child: metaRight == null
-                        ? const SizedBox.shrink()
-                        : Text(
-                            metaRight,
-                            textAlign: TextAlign.end,
-                            style: TextStyle(
-                              fontSize: 11,
-                              color: scheme.outline,
-                              fontFeatures: kTabularFigures,
-                            ),
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                  ),
-                ],
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+                status: monitor.uptime30d.uptimePct != null
+                    ? Text(
+                        uptimerStatusText(monitor.status),
+                        style: TextStyle(
+                          fontSize: 11,
+                          fontWeight: FontWeight.w600,
+                          color: _dotColor,
+                        ),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      )
+                    : null,
+                meta: metaRight != null
+                    ? Text(
+                        metaRight,
+                        textAlign: TextAlign.end,
+                        style: TextStyle(
+                          fontSize: 11,
+                          color: scheme.outline,
+                          fontFeatures: kTabularFigures,
+                        ),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      )
+                    : null,
               ),
               const SizedBox(height: 8),
               _buildStrip(ServerListDensity.cards),
@@ -450,5 +449,401 @@ final class UptimerCard extends ConsumerWidget {
       rightNote: latency ?? history,
       bottom: _buildStrip(ServerListDensity.grid),
     );
+  }
+}
+
+/// Lays out `[pct]`, optional `[status]`, and optional right-aligned `[meta]`
+/// on a shared alphabetic baseline so `[pct]` keeps priority, `[meta]` is
+/// capped at [metaMaxFraction] when `constraints.maxWidth` is finite, and
+/// `[status]` fills the remaining width and truncates cleanly without
+/// overflowing.
+class _UptimerHeadlineRow extends MultiChildRenderObjectWidget {
+  _UptimerHeadlineRow({
+    required this.gap,
+    required this.metaMaxFraction,
+    required Widget pct,
+    Widget? status,
+    Widget? meta,
+  }) : assert(gap >= 0),
+       assert(metaMaxFraction >= 0 && metaMaxFraction <= 1),
+       hasStatus = status != null,
+       hasMeta = meta != null,
+       super(
+         children: [
+           KeyedSubtree(key: const ValueKey('pct'), child: pct),
+           if (status != null)
+             KeyedSubtree(key: const ValueKey('status'), child: status),
+           if (meta != null)
+             KeyedSubtree(key: const ValueKey('meta'), child: meta),
+         ],
+       );
+
+  final double gap;
+  final double metaMaxFraction;
+  final bool hasStatus;
+  final bool hasMeta;
+
+  @override
+  RenderObject createRenderObject(BuildContext context) =>
+      _RenderUptimerHeadlineRow(
+        gap,
+        metaMaxFraction,
+        hasStatus,
+        hasMeta,
+        Directionality.of(context),
+      );
+
+  @override
+  void updateRenderObject(
+    BuildContext context,
+    _RenderUptimerHeadlineRow renderObject,
+  ) {
+    renderObject
+      ..gap = gap
+      ..metaMaxFraction = metaMaxFraction
+      ..hasStatus = hasStatus
+      ..hasMeta = hasMeta
+      ..textDirection = Directionality.of(context);
+  }
+}
+
+class _UptimerHeadlineParentData extends ContainerBoxParentData<RenderBox> {}
+
+class _RenderUptimerHeadlineRow extends RenderBox
+    with ContainerRenderObjectMixin<RenderBox, _UptimerHeadlineParentData> {
+  _RenderUptimerHeadlineRow(
+    this._gap,
+    this._metaMaxFraction,
+    this._hasStatus,
+    this._hasMeta,
+    this._textDirection,
+  );
+
+  double _gap;
+  set gap(double value) {
+    if (_gap == value) return;
+    _gap = value;
+    markNeedsLayout();
+  }
+
+  double _metaMaxFraction;
+  set metaMaxFraction(double value) {
+    if (_metaMaxFraction == value) return;
+    _metaMaxFraction = value;
+    markNeedsLayout();
+  }
+
+  bool _hasStatus;
+  set hasStatus(bool value) {
+    if (_hasStatus == value) return;
+    _hasStatus = value;
+    markNeedsLayout();
+  }
+
+  bool _hasMeta;
+  set hasMeta(bool value) {
+    if (_hasMeta == value) return;
+    _hasMeta = value;
+    markNeedsLayout();
+  }
+
+  TextDirection _textDirection;
+  set textDirection(TextDirection value) {
+    if (_textDirection == value) return;
+    _textDirection = value;
+    markNeedsLayout();
+  }
+
+  bool _statusVisible = false;
+  bool _hasBaseline = false;
+  double _ascent = 0;
+
+  @override
+  void setupParentData(RenderBox child) {
+    if (child.parentData is! _UptimerHeadlineParentData) {
+      child.parentData = _UptimerHeadlineParentData();
+    }
+  }
+
+  (RenderBox?, RenderBox?, RenderBox?) _slots() {
+    final pct = firstChild;
+    final second = pct != null ? childAfter(pct) : null;
+    final status = _hasStatus ? second : null;
+    final meta = _hasMeta
+        ? (_hasStatus && second != null ? childAfter(second) : second)
+        : null;
+    return (pct, status, meta);
+  }
+
+  @override
+  double computeMinIntrinsicWidth(double height) {
+    final (pct, status, meta) = _slots();
+    final parts = [
+      if (pct != null) pct.getMinIntrinsicWidth(height),
+      if (status != null) status.getMinIntrinsicWidth(height),
+      if (meta != null) meta.getMinIntrinsicWidth(height),
+    ];
+    if (parts.isEmpty) return 0;
+    return parts.reduce((a, b) => a + b) + _gap * (parts.length - 1);
+  }
+
+  @override
+  double computeMaxIntrinsicWidth(double height) {
+    final (pct, status, meta) = _slots();
+    final parts = [
+      if (pct != null) pct.getMaxIntrinsicWidth(height),
+      if (status != null) status.getMaxIntrinsicWidth(height),
+      if (meta != null) meta.getMaxIntrinsicWidth(height),
+    ];
+    if (parts.isEmpty) return 0;
+    return parts.reduce((a, b) => a + b) + _gap * (parts.length - 1);
+  }
+
+  @override
+  double computeMinIntrinsicHeight(double width) =>
+      _intrinsicHeight(width, (child, w) => child.getMinIntrinsicHeight(w));
+
+  @override
+  double computeMaxIntrinsicHeight(double width) =>
+      _intrinsicHeight(width, (child, w) => child.getMaxIntrinsicHeight(w));
+
+  double _intrinsicHeight(
+    double width,
+    double Function(RenderBox child, double w) heightOf,
+  ) {
+    final (pct, status, meta) = _slots();
+    if (pct == null) return 0;
+    final finite = width.isFinite;
+    final metaMax = meta?.getMaxIntrinsicWidth(double.infinity) ?? 0.0;
+    final metaW = meta == null
+        ? 0.0
+        : (finite ? math.min(width * _metaMaxFraction, metaMax) : metaMax);
+    final metaReserve = meta == null
+        ? 0.0
+        : (finite ? math.min(width, metaW + _gap) : metaW + _gap);
+    final leftAvail = finite ? math.max(0.0, width - metaReserve) : double.infinity;
+    final pctMax = pct.getMaxIntrinsicWidth(double.infinity);
+    final pctW = finite ? math.min(leftAvail, pctMax) : pctMax;
+    final statusAvail = status == null
+        ? 0.0
+        : (finite ? math.max(0.0, leftAvail - pctW - _gap) : double.infinity);
+
+    var h = heightOf(pct, leftAvail);
+    if (status != null && (!finite || statusAvail > 0)) {
+      h = math.max(h, heightOf(status, statusAvail));
+    }
+    if (meta != null) {
+      h = math.max(h, heightOf(meta, finite ? width * _metaMaxFraction : double.infinity));
+    }
+    return h;
+  }
+
+  @override
+  double? computeDistanceToActualBaseline(TextBaseline baseline) {
+    if (!_hasBaseline) return null;
+    if (baseline == TextBaseline.alphabetic) return _ascent;
+    final pct = firstChild;
+    if (pct == null) return null;
+    final childBase = pct.getDistanceToBaseline(baseline);
+    if (childBase == null) return null;
+    return (pct.parentData! as _UptimerHeadlineParentData).offset.dy + childBase;
+  }
+
+  ({
+    Size size,
+    double ascent,
+    bool statusVisible,
+    double pctBase,
+    double statusBase,
+    double metaBase,
+    Size pctSize,
+    Size statusSize,
+    Size metaSize,
+  })
+  _computeMetrics(
+    BoxConstraints constraints, {
+    required bool dry,
+  }) {
+    final (pct, status, meta) = _slots();
+    if (pct == null) {
+      return (
+        size: constraints.smallest,
+        ascent: 0,
+        statusVisible: false,
+        pctBase: 0,
+        statusBase: 0,
+        metaBase: 0,
+        pctSize: Size.zero,
+        statusSize: Size.zero,
+        metaSize: Size.zero,
+      );
+    }
+
+    Size measure(RenderBox child, BoxConstraints c) {
+      if (dry) return child.getDryLayout(c);
+      child.layout(c, parentUsesSize: true);
+      return child.size;
+    }
+
+    double baseOf(RenderBox child, BoxConstraints c, Size s) {
+      final b = dry
+          ? child.getDryBaseline(c, TextBaseline.alphabetic)
+          : child.getDistanceToBaseline(TextBaseline.alphabetic);
+      return b ?? s.height;
+    }
+
+    final maxW = constraints.maxWidth;
+    final finite = maxW.isFinite;
+    final childMaxH = constraints.maxHeight;
+
+    var metaSize = Size.zero;
+    var metaBase = 0.0;
+    var metaReserve = 0.0;
+    if (meta != null) {
+      final metaCons = BoxConstraints(
+        maxWidth: finite ? maxW * _metaMaxFraction : double.infinity,
+        maxHeight: childMaxH,
+      );
+      metaSize = measure(meta, metaCons);
+      metaBase = baseOf(meta, metaCons, metaSize);
+      metaReserve = finite
+          ? math.min(maxW, metaSize.width + _gap)
+          : metaSize.width + _gap;
+    }
+
+    final leftAvail = finite
+        ? math.max(0.0, maxW - metaReserve)
+        : double.infinity;
+    final pctCons = BoxConstraints(maxWidth: leftAvail, maxHeight: childMaxH);
+    final pctSize = measure(pct, pctCons);
+    final pctBase = baseOf(pct, pctCons, pctSize);
+
+    final statusAvail = status == null
+        ? 0.0
+        : (finite
+              ? math.max(0.0, leftAvail - pctSize.width - _gap)
+              : double.infinity);
+    final statusVisible = status != null && statusAvail > 0;
+    var statusSize = Size.zero;
+    var statusBase = 0.0;
+    if (status != null) {
+      final statusCons = BoxConstraints(
+        maxWidth: statusAvail,
+        maxHeight: childMaxH,
+      );
+      statusSize = measure(status, statusCons);
+      if (statusVisible) statusBase = baseOf(status, statusCons, statusSize);
+    }
+
+    final ascent = math.max(pctBase, math.max(statusBase, metaBase));
+    final descent = math.max(
+      pctSize.height - pctBase,
+      math.max(
+        statusVisible ? statusSize.height - statusBase : 0.0,
+        meta != null ? metaSize.height - metaBase : 0.0,
+      ),
+    );
+    final naturalW =
+        pctSize.width +
+        (statusVisible ? _gap + statusSize.width : 0) +
+        (meta != null ? _gap + metaSize.width : 0);
+    return (
+      size: constraints.constrain(
+        Size(finite ? maxW : naturalW, ascent + descent),
+      ),
+      ascent: ascent,
+      statusVisible: statusVisible,
+      pctBase: pctBase,
+      statusBase: statusBase,
+      metaBase: metaBase,
+      pctSize: pctSize,
+      statusSize: statusSize,
+      metaSize: metaSize,
+    );
+  }
+
+  @override
+  Size computeDryLayout(BoxConstraints constraints) =>
+      _computeMetrics(constraints, dry: true).size;
+
+  @override
+  void performLayout() {
+    final (pct, status, meta) = _slots();
+    final prevStatusVisible = _statusVisible;
+    final m = _computeMetrics(constraints, dry: false);
+    _statusVisible = m.statusVisible;
+    _hasBaseline = pct != null;
+    _ascent = m.ascent;
+    size = m.size;
+    if (prevStatusVisible != _statusVisible) markNeedsSemanticsUpdate();
+    if (pct == null) return;
+
+    final isRtl = _textDirection == TextDirection.rtl;
+    (pct.parentData! as _UptimerHeadlineParentData).offset = Offset(
+      isRtl ? size.width - m.pctSize.width : 0,
+      _ascent - m.pctBase,
+    );
+    if (status != null) {
+      (status.parentData! as _UptimerHeadlineParentData).offset = _statusVisible
+          ? Offset(
+              isRtl
+                  ? size.width - m.pctSize.width - _gap - m.statusSize.width
+                  : m.pctSize.width + _gap,
+              _ascent - m.statusBase,
+            )
+          : Offset.zero;
+    }
+    if (meta != null) {
+      (meta.parentData! as _UptimerHeadlineParentData).offset = Offset(
+        isRtl ? 0 : size.width - m.metaSize.width,
+        _ascent - m.metaBase,
+      );
+    }
+  }
+
+  @override
+  void visitChildrenForSemantics(RenderObjectVisitor visitor) {
+    final (pct, status, meta) = _slots();
+    if (pct != null) visitor(pct);
+    if (_statusVisible && status != null) visitor(status);
+    if (meta != null) visitor(meta);
+  }
+
+  @override
+  void paint(PaintingContext context, Offset offset) {
+    final (pct, status, meta) = _slots();
+    if (pct != null) {
+      context.paintChild(
+        pct,
+        (pct.parentData! as _UptimerHeadlineParentData).offset + offset,
+      );
+    }
+    if (_statusVisible && status != null) {
+      context.paintChild(
+        status,
+        (status.parentData! as _UptimerHeadlineParentData).offset + offset,
+      );
+    }
+    if (meta != null) {
+      context.paintChild(
+        meta,
+        (meta.parentData! as _UptimerHeadlineParentData).offset + offset,
+      );
+    }
+  }
+
+  @override
+  bool hitTestChildren(BoxHitTestResult result, {required Offset position}) {
+    final (pct, status, meta) = _slots();
+    for (final child in [?meta, if (_statusVisible) ?status, ?pct]) {
+      final parentData = child.parentData! as _UptimerHeadlineParentData;
+      final hit = result.addWithPaintOffset(
+        offset: parentData.offset,
+        position: position,
+        hitTest: (res, transformed) => child.hitTest(res, position: transformed),
+      );
+      if (hit) return true;
+    }
+    return false;
   }
 }
