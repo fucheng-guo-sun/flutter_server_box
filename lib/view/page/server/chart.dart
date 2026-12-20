@@ -107,10 +107,10 @@ class MetricChartSpec {
   final double axis;
 
   /// Whether a single-series chart draws a vertical gradient wash under its
-  /// line. True for Bento; false for Crisp's clean line-only style.
+  /// line.
   final bool areaFill;
 
-  /// Whether the newest sample point draws a crisp terminal dot.
+  /// Whether the newest sample point draws a terminal dot.
   final bool showEndDot;
 
   /// Optional explicit upper bound for the Y axis; falls back to `100` for

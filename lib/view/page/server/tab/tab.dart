@@ -305,7 +305,6 @@ class _ServerPageState extends ConsumerState<ServerPage>
 
   final _gridItemCache = <(double, ServerListDensity, int), Map<String, ({Object sig, Widget widget})>>{};
   ({
-    StatusLayoutStyle style,
     ServerGridFocusKind gridFocus,
     bool folded,
     bool opensInPlace,
@@ -366,11 +365,6 @@ class _ServerPageState extends ConsumerState<ServerPage>
     // `_globe` only notifies when its own value changes. Switching the feature
     // off while the list was showing left the button there — `_globe` was
     // already false — and switching it back on never brought it back.
-    _sortVersion.notify();
-  }
-
-  void _layoutStyleListener() {
-    _heightCache.invalidate();
     _sortVersion.notify();
   }
 
@@ -529,7 +523,6 @@ class _ServerPageState extends ConsumerState<ServerPage>
         }
         final staleAt = serverCardStaleSince(srv);
         final stale = staleAt != null;
-        final isCrisp = StatusLayoutPref.current == StatusLayoutStyle.crisp;
         final outerWidth =
             _heightCache.lastViewport?.width ?? MediaQuery.sizeOf(context).width;
         final roomForTwo = outerWidth >= AdaptivePanes.kSplitWidth;
@@ -547,9 +540,8 @@ class _ServerPageState extends ConsumerState<ServerPage>
             ? ServerCardSizes.openChart
             : ServerCardSizes.openChartNarrow;
         final contentW = math.min(expectedDetailW - 26, 1120.0);
-        final arrivingW = isCrisp
-            ? contentW.clamp(240.0, 1080.0)
-            : (wideDetail ? contentW * 16 / 26 : contentW).clamp(240.0, 680.0);
+        final arrivingW =
+            (wideDetail ? contentW * 16 / 26 : contentW).clamp(240.0, 680.0);
         return _elementFlight.start(
           context: context,
           cardKey: item.cardKey,
@@ -561,8 +553,6 @@ class _ServerPageState extends ConsumerState<ServerPage>
               staleAt: staleAt,
               height: ServerCardSizes.chart,
               axis: 0,
-              areaFill: !isCrisp,
-              showEndDot: isCrisp,
             ),
           ),
           arriving: MetricChart(
@@ -572,8 +562,6 @@ class _ServerPageState extends ConsumerState<ServerPage>
               staleAt: staleAt,
               height: detailChartH,
               axis: 1,
-              areaFill: !isCrisp,
-              showEndDot: isCrisp,
             ),
           ),
           arrivingSize: Size(arrivingW, detailChartH),
@@ -632,9 +620,9 @@ class _ServerPageState extends ConsumerState<ServerPage>
           context: context,
           cardKey: item.cardKey,
           opening: opening,
-          departing: BmcCard.buildMarkBadge(context, dotColor: dotColor),
+          departing: BmcCard.buildMark(dotColor: dotColor),
           arriving: arrivingOrb,
-          departingSize: const Size.square(kSideMarkSize),
+          departingSize: const Size.square(30),
           arrivingSize: const Size.square(38),
           fit: BoxFit.contain,
         );
@@ -761,9 +749,6 @@ class _ServerPageState extends ConsumerState<ServerPage>
     Stores.setting.serverListGroup.listenable().removeListener(
       _sortVersion.notify,
     );
-    Stores.setting.statusLayoutStyle.listenable().removeListener(
-      _layoutStyleListener,
-    );
     Stores.setting.serverGridMetric.listenable().removeListener(
       _sortVersion.notify,
     );
@@ -804,9 +789,6 @@ class _ServerPageState extends ConsumerState<ServerPage>
     Stores.setting.collapseUIDefault.listenable().addListener(_uiFoldListener);
     Stores.setting.serverListGroup.listenable().addListener(
       _sortVersion.notify,
-    );
-    Stores.setting.statusLayoutStyle.listenable().addListener(
-      _layoutStyleListener,
     );
     Stores.setting.serverGridMetric.listenable().addListener(
       _sortVersion.notify,

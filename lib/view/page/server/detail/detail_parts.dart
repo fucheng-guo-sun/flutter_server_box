@@ -25,9 +25,6 @@ import 'package:server_box/view/widget/surface_widgets.dart';
 /// multi-chart comparison matrix.
 enum DetailChartMode { focus, matrix }
 
-/// Subsystem category filter for Crisp's editorial detail layout.
-enum CrispSubsystemTab { all, compute, storage, network, hardware }
-
 /// Per-server focused metric on [ServerDetailPage], seeded from
 /// [ServerPromoted] so card and detail stay aligned.
 final detailFocusProvider = NotifierProvider.autoDispose
@@ -130,34 +127,15 @@ bool serverDetailTopBarHasControls(BuildContext context) {
   return width >= 920.0 * scale;
 }
 
-/// Per-server active subsystem filter tab in Crisp layout.
-final detailCrispTabProvider = NotifierProvider.autoDispose
-    .family<DetailCrispTabNotifier, CrispSubsystemTab, String>(
-      DetailCrispTabNotifier.new,
-    );
-
-final class DetailCrispTabNotifier extends Notifier<CrispSubsystemTab> {
-  DetailCrispTabNotifier(this.serverId);
-
-  final String serverId;
-
-  @override
-  CrispSubsystemTab build() => CrispSubsystemTab.all;
-
-  void select(CrispSubsystemTab tab) => state = tab;
-}
-
 /// Compact top host identity strip surfacing live transport/latency, OS,
 /// hostname, and uptime right above telemetry.
 class DetailHostStrip extends StatelessWidget {
   const DetailHostStrip({
     super.key,
     required this.srv,
-    required this.style,
   });
 
   final ServerState srv;
-  final StatusLayoutStyle style;
 
   @override
   Widget build(BuildContext context) {
@@ -177,22 +155,17 @@ class DetailHostStrip extends StatelessWidget {
       return UIs.placeholder;
     }
 
-    final isCrisp = style == StatusLayoutStyle.crisp;
     final stale = serverStaleSince(srv) != null;
     final statusColor = stale ? StatePalette.warn : StatePalette.running;
 
     final latencyBadge = latency == null
         ? null
         : Container(
-            padding: isCrisp
-                ? EdgeInsets.zero
-                : const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
-            decoration: isCrisp
-                ? null
-                : BoxDecoration(
-                    color: statusColor.withValues(alpha: 0.14),
-                    borderRadius: BorderRadius.circular(30),
-                  ),
+            padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+            decoration: BoxDecoration(
+              color: statusColor.withValues(alpha: 0.14),
+              borderRadius: BorderRadius.circular(30),
+            ),
             child: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
@@ -234,13 +207,6 @@ class DetailHostStrip extends StatelessWidget {
       ],
     );
 
-    if (isCrisp) {
-      return Padding(
-        padding: const EdgeInsets.fromLTRB(4, 2, 4, 10),
-        child: row,
-      );
-    }
-
     return Padding(
       padding: const EdgeInsets.fromLTRB(2, 0, 2, 10),
       child: row,
@@ -248,10 +214,10 @@ class DetailHostStrip extends StatelessWidget {
   }
 }
 
-/// Bento 4-up live KPI strip (4 columns on desktop, 2×2 on tablet/phone).
+/// 4-up live KPI strip (4 columns on desktop, 2×2 on tablet/phone).
 /// Clicking any tile promotes that metric into the main focus chart.
-class BentoKpiStrip extends StatelessWidget {
-  const BentoKpiStrip({
+class DetailKpiStrip extends StatelessWidget {
+  const DetailKpiStrip({
     super.key,
     required this.metrics,
     required this.selected,
@@ -395,7 +361,6 @@ class BentoKpiStrip extends StatelessWidget {
             color: lineColor,
             strokeWidth: 1.75,
             fill: true,
-            showEndDot: false,
             maxSamples: 24,
             ceiling: m.format == ReadingFmt.pct ? 100.0 : null,
           ),
@@ -475,14 +440,12 @@ class DetailMetricPills extends StatelessWidget {
     super.key,
     required this.metrics,
     required this.selected,
-    required this.style,
     required this.onSelect,
     this.showValues = true,
   });
 
   final List<DetailMetric> metrics;
   final ServerMetricKind selected;
-  final StatusLayoutStyle style;
   final ValueChanged<ServerMetricKind> onSelect;
   final bool showValues;
 
@@ -499,15 +462,8 @@ class DetailMetricPills extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final scheme = theme.colorScheme;
-    final isCrisp = style == StatusLayoutStyle.crisp;
-    final hairline = scheme.outlineVariant.withValues(alpha: 0.48);
-    final fadeColor = isCrisp
-        ? (!context.isDark
-              ? scheme.surfaceContainerLowest
-              : theme.scaffoldBackgroundColor)
-        : (CardTheme.of(context).color ?? scheme.surfaceContainerLow);
+    final scheme = Theme.of(context).colorScheme;
+    final fadeColor = CardTheme.of(context).color ?? scheme.surfaceContainerLow;
 
     return EdgeFadeScroll(
       fadeColor: fadeColor,
@@ -518,7 +474,7 @@ class DetailMetricPills extends StatelessWidget {
           children: [
             for (final (i, m) in metrics.indexed) ...[
               if (i > 0) const SizedBox(width: 5),
-              _pill(m, scheme, isCrisp, hairline),
+              _pill(m, scheme),
             ],
           ],
         ),
@@ -526,30 +482,23 @@ class DetailMetricPills extends StatelessWidget {
     );
   }
 
-  Widget _pill(
-    DetailMetric m,
-    ColorScheme scheme,
-    bool isCrisp,
-    Color hairline,
-  ) {
+  Widget _pill(DetailMetric m, ColorScheme scheme) {
     final active = m.kind == selected;
-    final radius = BorderRadius.circular(isCrisp ? 6 : 30);
+    final radius = BorderRadius.circular(30);
     return Semantics(
       button: true,
       selected: active,
       label: '${m.label} ${m.value}',
       child: Material(
         color: active
-            ? scheme.primary.withValues(alpha: isCrisp ? 0.14 : 0.16)
-            : (isCrisp
-                  ? Colors.transparent
-                  : scheme.surfaceContainerHighest.withValues(alpha: 0.55)),
+            ? scheme.primary.withValues(alpha: 0.16)
+            : scheme.surfaceContainerHighest.withValues(alpha: 0.55),
         shape: RoundedRectangleBorder(
           borderRadius: radius,
           side: BorderSide(
             color: active
                 ? scheme.primary.withValues(alpha: 0.55)
-                : (isCrisp ? hairline : Colors.transparent),
+                : Colors.transparent,
             width: 0.8,
           ),
         ),
@@ -600,23 +549,19 @@ class DetailChartModeToggle extends StatelessWidget {
   const DetailChartModeToggle({
     super.key,
     required this.mode,
-    required this.style,
     required this.onChanged,
   });
 
   final DetailChartMode mode;
-  final StatusLayoutStyle style;
   final ValueChanged<DetailChartMode> onChanged;
 
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
-    final isCrisp = style == StatusLayoutStyle.crisp;
-    final hairline = scheme.outlineVariant.withValues(alpha: 0.48);
 
     Widget btn(DetailChartMode target, IconData icon, String label) {
       final active = mode == target;
-      final radius = BorderRadius.circular(isCrisp ? 6 : 30);
+      final radius = BorderRadius.circular(30);
       return Semantics(
         button: true,
         selected: active,
@@ -624,11 +569,7 @@ class DetailChartModeToggle extends StatelessWidget {
         child: Tooltip(
           message: label,
           child: Material(
-            color: active
-                ? (isCrisp
-                      ? scheme.primary.withValues(alpha: 0.14)
-                      : scheme.secondaryContainer)
-                : Colors.transparent,
+            color: active ? scheme.secondaryContainer : Colors.transparent,
             borderRadius: radius,
             child: InkWell(
               borderRadius: radius,
@@ -639,7 +580,7 @@ class DetailChartModeToggle extends StatelessWidget {
                   icon,
                   size: 15,
                   color: active
-                      ? (isCrisp ? scheme.primary : scheme.onSecondaryContainer)
+                      ? scheme.onSecondaryContainer
                       : UIs.textGrey.color,
                 ),
               ),
@@ -652,9 +593,8 @@ class DetailChartModeToggle extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.all(2.5),
       decoration: BoxDecoration(
-        color: isCrisp ? Colors.transparent : scheme.surfaceContainerHighest,
-        borderRadius: BorderRadius.circular(isCrisp ? 8 : 30),
-        border: isCrisp ? Border.all(color: hairline, width: 0.8) : null,
+        color: scheme.surfaceContainerHighest,
+        borderRadius: BorderRadius.circular(30),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
@@ -677,7 +617,6 @@ class DetailMatrixCharts extends StatelessWidget {
     required this.metrics,
     required this.window,
     required this.axisOf,
-    required this.style,
     required this.onFocus,
     this.loading = false,
     this.neverSampled = false,
@@ -691,7 +630,6 @@ class DetailMatrixCharts extends StatelessWidget {
     DetailMetric,
   )
   axisOf;
-  final StatusLayoutStyle style;
   final ValueChanged<ServerMetricKind> onFocus;
   final bool loading;
   final bool neverSampled;
@@ -734,9 +672,7 @@ class DetailMatrixCharts extends StatelessWidget {
   Widget build(BuildContext context) {
     final chosen = pickMatrixMetrics(metrics, preferChartable: !loading);
     if (chosen.isEmpty) return UIs.placeholder;
-    final isCrisp = style == StatusLayoutStyle.crisp;
     final scheme = Theme.of(context).colorScheme;
-    final hairline = scheme.outlineVariant.withValues(alpha: 0.48);
 
     Widget noticeBox(String text, {bool waiting = false}) => SizedBox(
       height: 120,
@@ -784,8 +720,6 @@ class DetailMatrixCharts extends StatelessWidget {
               binaryScale: m.binary,
               height: 120,
               fill: false,
-              areaFill: !isCrisp,
-              showEndDot: isCrisp,
               animate: false,
             ),
           ),
@@ -805,26 +739,17 @@ class DetailMatrixCharts extends StatelessWidget {
           padding: const EdgeInsets.symmetric(vertical: 2),
           child: Row(
             children: [
-              if (!isCrisp) ...[
-                Icon(m.icon, size: 15, color: ChartPalette.accent),
-                const SizedBox(width: 6),
-              ],
+              Icon(m.icon, size: 15, color: ChartPalette.accent),
+              const SizedBox(width: 6),
               Expanded(
                 child: Text(
-                  isCrisp ? m.label.toUpperCase() : m.label,
+                  m.label,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: isCrisp
-                      ? TextStyle(
-                          fontSize: 10.5,
-                          fontWeight: FontWeight.w700,
-                          letterSpacing: 0.6,
-                          color: scheme.outline,
-                        )
-                      : const TextStyle(
-                          fontSize: 12,
-                          fontWeight: FontWeight.w600,
-                        ),
+                  style: const TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                  ),
                 ),
               ),
               const SizedBox(width: 6),
@@ -875,19 +800,6 @@ class DetailMatrixCharts extends StatelessWidget {
         ],
       );
 
-      if (isCrisp) {
-        return Container(
-          padding: const EdgeInsets.fromLTRB(12, 10, 12, 8),
-          decoration: BoxDecoration(
-            border: Border(
-              right: BorderSide(color: hairline, width: 0.8),
-              bottom: BorderSide(color: hairline, width: 0.8),
-            ),
-          ),
-          child: inner,
-        );
-      }
-
       return CardX(
         radius: BorderRadius.circular(14),
         child: Padding(
@@ -905,21 +817,8 @@ class DetailMatrixCharts extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               for (final (i, m) in chosen.indexed) ...[
-                if (i > 0 && !isCrisp) UIs.height7,
-                if (isCrisp)
-                  Container(
-                    decoration: BoxDecoration(
-                      border: Border(
-                        top: i == 0
-                            ? BorderSide(color: hairline, width: 0.8)
-                            : BorderSide.none,
-                        left: BorderSide(color: hairline, width: 0.8),
-                      ),
-                    ),
-                    child: tile(m),
-                  )
-                else
-                  tile(m),
+                if (i > 0) UIs.height7,
+                tile(m),
               ],
             ],
           );
@@ -933,7 +832,7 @@ class DetailMatrixCharts extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Expanded(child: tile(chosen[i])),
-                if (!isCrisp) const SizedBox(width: 9),
+                const SizedBox(width: 9),
                 if (second != null)
                   Expanded(child: tile(second))
                 else
@@ -941,21 +840,9 @@ class DetailMatrixCharts extends StatelessWidget {
               ],
             ),
           );
-          if (!isCrisp && i + 2 < chosen.length) {
+          if (i + 2 < chosen.length) {
             rows.add(const SizedBox(height: 9));
           }
-        }
-
-        if (isCrisp) {
-          return Container(
-            decoration: BoxDecoration(
-              border: Border(
-                top: BorderSide(color: hairline, width: 0.8),
-                left: BorderSide(color: hairline, width: 0.8),
-              ),
-            ),
-            child: Column(children: rows),
-          );
         }
 
         return Column(children: rows);
@@ -964,22 +851,20 @@ class DetailMatrixCharts extends StatelessWidget {
   }
 }
 
-/// Multi-segment proportional breakdown bars for CPU, Memory, and Swap, styled
-/// for Bento or Crisp. Can render standalone or inline inside a focus card.
+/// Multi-segment proportional breakdown bars for CPU, Memory, and Swap. Can
+/// render standalone or inline inside a focus card.
 class DetailBreakdownSection extends StatelessWidget {
   const DetailBreakdownSection({
     super.key,
     required this.status,
-    required this.style,
     this.embedded = false,
     this.onlyMetric,
   });
 
   final ServerStatus status;
-  final StatusLayoutStyle style;
 
   /// When true, omits the outer [CardX] wrapper so this section can live
-  /// cleanly inside a Bento focus or right-hand cores card.
+  /// cleanly inside a focus or right-hand cores card.
   final bool embedded;
 
   /// Optional filter to show only CPU, Memory, or Swap breakdown.
@@ -999,7 +884,6 @@ class DetailBreakdownSection extends StatelessWidget {
     if (!hasData(status)) return UIs.placeholder;
 
     final scheme = Theme.of(context).colorScheme;
-    final isCrisp = style == StatusLayoutStyle.crisp;
     final cpu = status.cpu;
     final mem = status.mem;
     final swap = status.swap;
@@ -1119,7 +1003,7 @@ class DetailBreakdownSection extends StatelessWidget {
       String title,
       List<({String label, double ratio, Color color})> segs,
     ) {
-      final barHeight = isCrisp ? 2.5 : 5.5;
+      const barHeight = 5.5;
       final track = scheme.onSurface.withValues(alpha: 0.09);
       return Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1131,21 +1015,14 @@ class DetailBreakdownSection extends StatelessWidget {
             runSpacing: 3,
             children: [
               Text(
-                isCrisp ? title.toUpperCase() : title,
+                title,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
-                style: isCrisp
-                    ? TextStyle(
-                        fontSize: 10,
-                        fontWeight: FontWeight.w700,
-                        letterSpacing: 0.7,
-                        color: scheme.outline,
-                      )
-                    : TextStyle(
-                        fontSize: 11.5,
-                        fontWeight: FontWeight.w600,
-                        color: scheme.onSurfaceVariant,
-                      ),
+                style: TextStyle(
+                  fontSize: 11.5,
+                  fontWeight: FontWeight.w600,
+                  color: scheme.onSurfaceVariant,
+                ),
               ),
               Wrap(
                 spacing: 10,
@@ -1233,7 +1110,7 @@ class DetailBreakdownSection extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Expanded(child: blocks[0]),
-                SizedBox(width: isCrisp ? 20 : 17),
+                const SizedBox(width: 17),
                 Expanded(child: blocks[1]),
               ],
             ),
@@ -1247,12 +1124,6 @@ class DetailBreakdownSection extends StatelessWidget {
     );
 
     if (embedded) return body;
-    if (isCrisp) {
-      return Padding(
-        padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 4),
-        child: body,
-      );
-    }
 
     return CardX(
       child: Padding(
@@ -1275,543 +1146,15 @@ class DetailBreakdownSection extends StatelessWidget {
   }
 }
 
-/// Swiss Crisp top headline telemetry strip: up to 5 hairline-divided hero
-/// figures with inline pure-line sparklines + terminal dots.
-class CrispHeroTelemetryStrip extends StatelessWidget {
-  const CrispHeroTelemetryStrip({
-    super.key,
-    required this.metrics,
-    required this.selected,
-    required this.onSelect,
-    this.staleAt,
-  });
-
-  final List<DetailMetric> metrics;
-  final ServerMetricKind selected;
-  final ValueChanged<ServerMetricKind> onSelect;
-  final DateTime? staleAt;
-
-  static List<DetailMetric> pickHeadline(List<DetailMetric> views) {
-    final byKind = {for (final m in views) m.kind: m};
-    final order = <ServerMetricKind>[
-      ServerMetricKind.cpu,
-      ServerMetricKind.mem,
-      ServerMetricKind.netSpeed,
-      ServerMetricKind.disk,
-      ServerMetricKind.temp,
-    ];
-    final out = <DetailMetric>[
-      for (final k in order) ?byKind[k],
-    ];
-    for (final m in views) {
-      if (out.length >= 5) break;
-      if (!out.any((e) => e.kind == m.kind)) out.add(m);
-    }
-    return out.take(5).toList();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final items = pickHeadline(metrics);
-    if (items.isEmpty) return UIs.placeholder;
-    final scheme = Theme.of(context).colorScheme;
-    final hairline = scheme.outlineVariant.withValues(alpha: 0.48);
-    final staleClock = staleAt == null
-        ? null
-        : l10n.atTimeFmt(ReadingFmt.clock(staleAt!.millisecondsSinceEpoch));
-
-    Widget cell(
-      DetailMetric m, {
-      required bool rightBorder,
-      required bool wide,
-    }) {
-      final isSelected = m.kind == selected;
-      final primarySeries = m.series.firstOrNull;
-      final samples =
-          m.sparkSamples ?? primarySeries?.values ?? const <double?>[];
-      final hasSpark = MiniSparkline.hasDrawableSamples(samples, 20);
-      final lineColor = m.error != null
-          ? scheme.error
-          : staleAt != null
-          ? StatePalette.idle
-          : (primarySeries?.color ?? ChartPalette.accent);
-      final sub = m.error != null
-          ? m.note
-          : staleClock ?? (m.bigNote.isNotEmpty ? m.bigNote : m.note);
-
-      return Semantics(
-        button: true,
-        selected: isSelected,
-        label: '${m.label} ${m.value}',
-        child: Material(
-          type: MaterialType.transparency,
-          child: Ink(
-            decoration: BoxDecoration(
-              color: isSelected
-                  ? scheme.primary.withValues(alpha: 0.06)
-                  : Colors.transparent,
-              border: Border(
-                right: rightBorder
-                    ? BorderSide(color: hairline, width: 0.8)
-                    : BorderSide.none,
-                bottom: BorderSide(
-                  color: isSelected ? scheme.primary : hairline,
-                  width: isSelected ? 2 : 0.8,
-                ),
-              ),
-            ),
-            child: InkWell(
-              onTap: () => onSelect(m.kind),
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(12, 11, 12, 10),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Row(
-                      children: [
-                        Expanded(
-                          child: Text(
-                            m.label.toUpperCase(),
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              fontSize: 9.5,
-                              fontWeight: FontWeight.w700,
-                              letterSpacing: 0.7,
-                              color: isSelected
-                                  ? scheme.primary
-                                  : scheme.outline,
-                            ),
-                          ),
-                        ),
-                        if (sub.isNotEmpty && wide) ...[
-                          const SizedBox(width: 6),
-                          Flexible(
-                            child: Text(
-                              sub,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              textAlign: TextAlign.right,
-                              style: UIs.text11Grey.copyWith(
-                                fontSize: 10,
-                                fontFeatures: kTabularFigures,
-                              ),
-                            ),
-                          ),
-                        ],
-                      ],
-                    ),
-                    const SizedBox(height: 5),
-                    Text(
-                      m.value,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        fontSize: wide ? 22 : 18,
-                        height: 1.05,
-                        fontWeight: FontWeight.w700,
-                        letterSpacing: -0.4,
-                        color: m.error != null
-                            ? scheme.error
-                            : staleAt != null
-                            ? UIs.textGrey.color
-                            : scheme.onSurface,
-                        fontFeatures: kTabularFigures,
-                      ),
-                    ),
-                    const SizedBox(height: 6),
-                    if (hasSpark)
-                      SizedBox(
-                        height: 20,
-                        child: MiniSparkline(
-                          samples: samples,
-                          color: lineColor,
-                          strokeWidth: 1.5,
-                          fill: false,
-                          showEndDot: true,
-                          maxSamples: 20,
-                          ceiling: m.format == ReadingFmt.pct ? 100.0 : null,
-                        ),
-                      )
-                    else if (m.percent case final p?)
-                      Padding(
-                        padding: const EdgeInsets.symmetric(vertical: 8),
-                        child: MiniProgressBar(
-                          value: p,
-                          height: 2,
-                          over: p * 100 >= kServerAlertPercent,
-                          stale: staleAt != null,
-                          color: lineColor,
-                        ),
-                      )
-                    else
-                      Text(
-                        sub.isEmpty ? ' ' : sub,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: UIs.text11Grey,
-                      ),
-                  ],
-                ),
-              ),
-            ),
-          ),
-        ),
-      );
-    }
-
-    return LayoutBuilder(
-      builder: (_, cons) {
-        final singleRow = cons.maxWidth >= 620;
-        if (singleRow) {
-          return Container(
-            decoration: BoxDecoration(
-              border: Border(top: BorderSide(color: hairline, width: 0.8)),
-            ),
-            child: IntrinsicHeight(
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  for (final (i, m) in items.indexed)
-                    Expanded(
-                      child: cell(
-                        m,
-                        rightBorder: i < items.length - 1,
-                        wide: true,
-                      ),
-                    ),
-                ],
-              ),
-            ),
-          );
-        }
-
-        final rows = <Widget>[];
-        for (var i = 0; i < items.length; i += 2) {
-          final second = i + 1 < items.length ? items[i + 1] : null;
-          rows.add(
-            IntrinsicHeight(
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Expanded(
-                    child: cell(
-                      items[i],
-                      rightBorder: second != null,
-                      wide: false,
-                    ),
-                  ),
-                  if (second != null)
-                    Expanded(
-                      child: cell(second, rightBorder: false, wide: false),
-                    )
-                  else
-                    Expanded(
-                      child: DecoratedBox(
-                        decoration: BoxDecoration(
-                          border: Border(
-                            bottom: BorderSide(color: hairline, width: 0.8),
-                          ),
-                        ),
-                        child: const SizedBox.shrink(),
-                      ),
-                    ),
-                ],
-              ),
-            ),
-          );
-        }
-        return Container(
-          decoration: BoxDecoration(
-            border: Border(top: BorderSide(color: hairline, width: 0.8)),
-          ),
-          child: Column(children: rows),
-        );
-      },
-    );
-  }
-}
-
-/// Swiss Crisp hairline metric table listing every metric the host reports.
-class CrispMetricList extends StatelessWidget {
-  const CrispMetricList({
-    super.key,
-    required this.metrics,
-    required this.selected,
-    required this.staleAt,
-    required this.onSelect,
-  });
-
-  final List<DetailMetric> metrics;
-  final ServerMetricKind selected;
-  final DateTime? staleAt;
-  final ValueChanged<ServerMetricKind> onSelect;
-
-  @override
-  Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    final hairline = scheme.outlineVariant.withValues(alpha: 0.45);
-    final staleClock = staleAt == null
-        ? null
-        : l10n.atTimeFmt(ReadingFmt.clock(staleAt!.millisecondsSinceEpoch));
-
-    return LayoutBuilder(
-      builder: (context, cons) {
-        final compact = cons.maxWidth < 380;
-        return Container(
-          decoration: BoxDecoration(
-            border: Border(
-              top: BorderSide(color: hairline, width: 0.8),
-              bottom: BorderSide(color: hairline, width: 0.8),
-            ),
-          ),
-          child: Column(
-            children: [
-              for (final (i, m) in metrics.indexed) ...[
-                if (i > 0) Divider(height: 1, thickness: 0.6, color: hairline),
-                _row(context, m, scheme, staleClock, compact: compact),
-              ],
-            ],
-          ),
-        );
-      },
-    );
-  }
-
-  Widget _row(
-    BuildContext context,
-    DetailMetric m,
-    ColorScheme scheme,
-    String? staleClock, {
-    required bool compact,
-  }) {
-    final isSelected = m.kind == selected;
-    final note = m.error != null || staleClock == null ? m.note : staleClock;
-
-    return Semantics(
-      button: true,
-      selected: isSelected,
-      label: '${m.label} ${m.value}',
-      child: Material(
-        type: MaterialType.transparency,
-        child: Ink(
-          decoration: BoxDecoration(
-            color: isSelected
-                ? scheme.primary.withValues(alpha: 0.06)
-                : Colors.transparent,
-            border: Border(
-              left: BorderSide(
-                color: isSelected ? scheme.primary : Colors.transparent,
-                width: 2.5,
-              ),
-            ),
-          ),
-          child: InkWell(
-            onTap: () => onSelect(m.kind),
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(10, 9, 8, 9),
-              child: Row(
-                children: [
-                  SizedBox(
-                    width: compact ? 74 : 96,
-                    child: Text(
-                      m.label,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        fontSize: 12.5,
-                        fontWeight: isSelected
-                            ? FontWeight.w700
-                            : FontWeight.w500,
-                        color: m.error != null
-                            ? scheme.error
-                            : isSelected
-                            ? scheme.primary
-                            : scheme.onSurface,
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    flex: 3,
-                    child: m.percent != null && m.error == null
-                        ? Row(
-                            children: [
-                              Expanded(
-                                child: MiniProgressBar(
-                                  value: m.percent!,
-                                  height: 2.5,
-                                  over: m.percent! * 100 >= kServerAlertPercent,
-                                  stale: staleAt != null,
-                                ),
-                              ),
-                              if (!compact && note.isNotEmpty) ...[
-                                const SizedBox(width: 10),
-                                Flexible(
-                                  child: Text(
-                                    note,
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: UIs.text11Grey,
-                                  ),
-                                ),
-                              ],
-                            ],
-                          )
-                        : Text(
-                            note,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: m.error != null
-                                ? UIs.text11Grey.copyWith(color: scheme.error)
-                                : UIs.text11Grey,
-                          ),
-                  ),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    flex: 2,
-                    child: Text(
-                      m.value,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      textAlign: TextAlign.right,
-                      style: TextStyle(
-                        fontSize: 13.5,
-                        fontWeight: FontWeight.w700,
-                        color: m.error != null
-                            ? scheme.error
-                            : staleAt != null
-                            ? UIs.textGrey.color
-                            : scheme.onSurface,
-                        fontFeatures: kTabularFigures,
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-/// Editorial underline filter tabs for Crisp's full-width layout.
-class CrispSubsystemFilterBar extends StatelessWidget {
-  const CrispSubsystemFilterBar({
-    super.key,
-    required this.active,
-    required this.available,
-    required this.onChanged,
-    this.trailing,
-  });
-
-  final CrispSubsystemTab active;
-  final Set<CrispSubsystemTab> available;
-  final ValueChanged<CrispSubsystemTab> onChanged;
-  final String? trailing;
-
-  @override
-  Widget build(BuildContext context) {
-    if (available.length < 2) return UIs.placeholder;
-    final scheme = Theme.of(context).colorScheme;
-    final hairline = scheme.outlineVariant.withValues(alpha: 0.48);
-
-    final tabs = <(CrispSubsystemTab, String)>[
-      (CrispSubsystemTab.all, libL10n.all),
-      if (available.contains(CrispSubsystemTab.compute))
-        (CrispSubsystemTab.compute, 'CPU'),
-      if (available.contains(CrispSubsystemTab.storage))
-        (CrispSubsystemTab.storage, libL10n.disk),
-      if (available.contains(CrispSubsystemTab.network))
-        (CrispSubsystemTab.network, libL10n.network),
-      if (available.contains(CrispSubsystemTab.hardware))
-        (CrispSubsystemTab.hardware, l10n.hardware),
-    ];
-
-    return Container(
-      decoration: BoxDecoration(
-        border: Border(bottom: BorderSide(color: hairline, width: 0.8)),
-      ),
-      child: Row(
-        children: [
-          Expanded(
-            child: SingleChildScrollView(
-              scrollDirection: Axis.horizontal,
-              child: Row(
-                children: [
-                  for (final (tab, label) in tabs)
-                    Padding(
-                      padding: const EdgeInsets.only(right: 18),
-                      child: Semantics(
-                        button: true,
-                        selected: active == tab,
-                        label: label,
-                        child: Material(
-                          type: MaterialType.transparency,
-                          child: InkWell(
-                            borderRadius: BorderRadius.circular(4),
-                            onTap: () => onChanged(tab),
-                            child: Container(
-                              padding: const EdgeInsets.fromLTRB(4, 7, 4, 9),
-                              decoration: BoxDecoration(
-                                border: Border(
-                                  bottom: BorderSide(
-                                    color: active == tab
-                                        ? scheme.primary
-                                        : Colors.transparent,
-                                    width: 2,
-                                  ),
-                                ),
-                              ),
-                              child: Text(
-                                label,
-                                style: TextStyle(
-                                  fontSize: 12,
-                                  fontWeight: active == tab
-                                      ? FontWeight.w700
-                                      : FontWeight.w500,
-                                  color: active == tab
-                                      ? scheme.primary
-                                      : scheme.outline,
-                                ),
-                              ),
-                            ),
-                          ),
-                        ),
-                      ),
-                    ),
-                ],
-              ),
-            ),
-          ),
-          if (trailing case final t? when t.isNotEmpty)
-            Padding(
-              padding: const EdgeInsets.only(left: 8, bottom: 2),
-              child: Text(
-                t,
-                style: UIs.text11Grey.copyWith(fontFeatures: kTabularFigures),
-              ),
-            ),
-        ],
-      ),
-    );
-  }
-}
-
 /// Compact multi-column sensor grid (3 columns on desktop, 2 on narrow phones)
-/// showcasing kernel thermal probes cleanly in both Bento & Crisp.
+/// showcasing thermal probes.
 class DetailSensorsGrid extends StatelessWidget {
   const DetailSensorsGrid({
     super.key,
     required this.temps,
-    required this.style,
   });
 
   final Map<String, double> temps;
-  final StatusLayoutStyle style;
 
   @override
   Widget build(BuildContext context) {
@@ -1826,8 +1169,6 @@ class DetailSensorsGrid extends StatelessWidget {
     if (items.isEmpty) return UIs.placeholder;
 
     final scheme = Theme.of(context).colorScheme;
-    final isCrisp = style == StatusLayoutStyle.crisp;
-    final hairline = scheme.outlineVariant.withValues(alpha: 0.48);
 
     Color valueColor(double t) {
       if (t >= 82) return const Color(0xFFF87171);
@@ -1837,12 +1178,8 @@ class DetailSensorsGrid extends StatelessWidget {
     }
 
     Widget cell(({String name, String value, double temp}) item) {
-      final valueFontSize = isCrisp ? 14.5 : 16.0;
       final body = Padding(
-        padding: EdgeInsets.symmetric(
-          horizontal: isCrisp ? 10 : 12,
-          vertical: isCrisp ? 9 : 10,
-        ),
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           mainAxisSize: MainAxisSize.min,
@@ -1864,14 +1201,14 @@ class DetailSensorsGrid extends StatelessWidget {
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: TextStyle(
-                fontSize: valueFontSize,
+                fontSize: 16,
                 height: 1.2,
                 fontWeight: FontWeight.w700,
                 color: valueColor(item.temp),
                 fontFeatures: kTabularFigures,
               ),
-              strutStyle: StrutStyle(
-                fontSize: valueFontSize,
+              strutStyle: const StrutStyle(
+                fontSize: 16,
                 height: 1.2,
                 forceStrutHeight: true,
               ),
@@ -1879,18 +1216,6 @@ class DetailSensorsGrid extends StatelessWidget {
           ],
         ),
       );
-
-      if (isCrisp) {
-        return Container(
-          decoration: BoxDecoration(
-            border: Border(
-              right: BorderSide(color: hairline, width: 0.8),
-              bottom: BorderSide(color: hairline, width: 0.8),
-            ),
-          ),
-          child: body,
-        );
-      }
 
       return Material(
         color: scheme.onSurface.withValues(alpha: 0.04),
@@ -1909,54 +1234,24 @@ class DetailSensorsGrid extends StatelessWidget {
     return LayoutBuilder(
       builder: (_, cons) {
         final cols = cons.maxWidth >= 420 ? 3 : 2;
-        final gap = isCrisp ? 0.0 : 7.0;
+        const gap = 7.0;
         final rows = <Widget>[];
         for (var start = 0; start < items.length; start += cols) {
-          if (start > 0 && gap > 0) rows.add(SizedBox(height: gap));
-          final needsIntrinsic = isCrisp && start + cols > items.length;
-          final row = Row(
-            crossAxisAlignment: needsIntrinsic
-                ? CrossAxisAlignment.stretch
-                : CrossAxisAlignment.start,
-            children: [
-              for (var i = start; i < start + cols; i++) ...[
-                if (i > start && gap > 0) SizedBox(width: gap),
-                Expanded(
-                  child: i < items.length
-                      ? cell(items[i])
-                      : (isCrisp
-                            ? DecoratedBox(
-                                decoration: BoxDecoration(
-                                  border: Border(
-                                    right: BorderSide(
-                                      color: hairline,
-                                      width: 0.8,
-                                    ),
-                                    bottom: BorderSide(
-                                      color: hairline,
-                                      width: 0.8,
-                                    ),
-                                  ),
-                                ),
-                              )
-                            : const SizedBox.shrink()),
-                ),
+          if (start > 0) rows.add(const SizedBox(height: gap));
+          rows.add(
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                for (var i = start; i < start + cols; i++) ...[
+                  if (i > start) const SizedBox(width: gap),
+                  Expanded(
+                    child: i < items.length
+                        ? cell(items[i])
+                        : const SizedBox.shrink(),
+                  ),
+                ],
               ],
-            ],
-          );
-          rows.add(needsIntrinsic ? IntrinsicHeight(child: row) : row);
-        }
-
-        if (isCrisp) {
-          return Container(
-            margin: const EdgeInsets.only(top: 4),
-            decoration: BoxDecoration(
-              border: Border(
-                top: BorderSide(color: hairline, width: 0.8),
-                left: BorderSide(color: hairline, width: 0.8),
-              ),
             ),
-            child: Column(children: rows),
           );
         }
 
@@ -1975,13 +1270,11 @@ class DetailMountRow extends StatelessWidget {
     super.key,
     required this.disk,
     required this.status,
-    required this.style,
     this.depth = 0,
   });
 
   final Disk disk;
   final ServerStatus status;
-  final StatusLayoutStyle style;
   final int depth;
 
   @override
@@ -1998,12 +1291,10 @@ class DetailMountRow extends StatelessWidget {
         disk.usedPercent,
         read,
         write,
-        style,
         depth,
       ],
       builder: (context) {
         final scheme = Theme.of(context).colorScheme;
-        final isCrisp = style == StatusLayoutStyle.crisp;
         final pct = (disk.usedPercent / 100).clamp(0.0, 1.0);
         final critical = disk.usedPercent >= 88;
         final warn = disk.usedPercent >= 75;
@@ -2116,7 +1407,7 @@ class DetailMountRow extends StatelessWidget {
                 const SizedBox(height: 6),
                 MiniProgressBar(
                   value: pct,
-                  height: isCrisp ? 2.5 : 3.5,
+                  height: 3.5,
                   color: barColor,
                 ),
                 if (io != null || freeStr != null) ...[
@@ -2152,13 +1443,6 @@ class DetailMountRow extends StatelessWidget {
           },
         );
 
-        if (isCrisp) {
-          return Padding(
-            padding: EdgeInsets.fromLTRB(4 + indent, 6, 4, 8),
-            child: inner,
-          );
-        }
-
         return Container(
           margin: EdgeInsets.fromLTRB(16 + indent, 0, 16, 8),
           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
@@ -2177,17 +1461,14 @@ class DetailMountRow extends StatelessWidget {
 class DetailNetTableHeader extends StatelessWidget {
   const DetailNetTableHeader({
     super.key,
-    required this.style,
     this.showLink = true,
   });
 
-  final StatusLayoutStyle style;
   final bool showLink;
 
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
-    final isCrisp = style == StatusLayoutStyle.crisp;
     final scale = MediaQuery.textScalerOf(context).scale(14) / 14;
     final headerStyle = TextStyle(
       fontSize: 10,
@@ -2199,14 +1480,12 @@ class DetailNetTableHeader extends StatelessWidget {
       builder: (_, cons) {
         final linkVisible = showLink && cons.maxWidth >= 360 * scale.clamp(1.0, 1.5);
         return Container(
-          margin: EdgeInsets.symmetric(horizontal: isCrisp ? 4 : 16),
+          margin: const EdgeInsets.symmetric(horizontal: 16),
           padding: const EdgeInsets.only(bottom: 6),
           decoration: BoxDecoration(
             border: Border(
               bottom: BorderSide(
-                color: scheme.outlineVariant.withValues(
-                  alpha: isCrisp ? 0.4 : 0.22,
-                ),
+                color: scheme.outlineVariant.withValues(alpha: 0.22),
                 width: 0.7,
               ),
             ),
@@ -2273,7 +1552,6 @@ class DetailIfaceRow extends StatelessWidget {
     required this.speedOut,
     required this.sizeIn,
     required this.sizeOut,
-    required this.style,
     this.subtitle,
     this.linkType,
     this.showDivider = false,
@@ -2284,7 +1562,6 @@ class DetailIfaceRow extends StatelessWidget {
   final String speedOut;
   final String sizeIn;
   final String sizeOut;
-  final StatusLayoutStyle style;
   final String? subtitle;
   final String? linkType;
   final bool showDivider;
@@ -2298,14 +1575,12 @@ class DetailIfaceRow extends StatelessWidget {
         speedOut,
         sizeIn,
         sizeOut,
-        style,
         subtitle,
         linkType,
         showDivider,
       ],
       builder: (context) {
         final scheme = Theme.of(context).colorScheme;
-        final isCrisp = style == StatusLayoutStyle.crisp;
         final scale = MediaQuery.textScalerOf(context).scale(14) / 14;
         final hairline = scheme.outlineVariant.withValues(alpha: 0.2);
         return LayoutBuilder(
@@ -2313,9 +1588,9 @@ class DetailIfaceRow extends StatelessWidget {
             final linkVisible =
                 linkType != null && cons.maxWidth >= 360 * scale.clamp(1.0, 1.5);
             return Container(
-              margin: EdgeInsets.symmetric(horizontal: isCrisp ? 4 : 16),
+              margin: const EdgeInsets.symmetric(horizontal: 16),
               padding: const EdgeInsets.symmetric(vertical: 5.5),
-              decoration: !isCrisp && showDivider
+              decoration: showDivider
                   ? BoxDecoration(
                       border: Border(
                         top: BorderSide(color: hairline, width: 0.6),
@@ -2461,12 +1736,10 @@ class DetailTcpPillBar extends StatelessWidget {
   const DetailTcpPillBar({
     super.key,
     required this.tcp,
-    required this.style,
     this.tcpStates = const [],
   });
 
   final Conn tcp;
-  final StatusLayoutStyle style;
   final List<({String state, int count})> tcpStates;
 
   static const _canonicalOrder = [
@@ -2498,7 +1771,6 @@ class DetailTcpPillBar extends StatelessWidget {
         if (entry.count > 0 && !_canonicalOrder.contains(entry.state)) entry,
     ];
     final scheme = Theme.of(context).colorScheme;
-    final isCrisp = style == StatusLayoutStyle.crisp;
 
     Color colorOf(String state) => switch (state) {
       'ESTAB' => StatePalette.running,
@@ -2509,20 +1781,10 @@ class DetailTcpPillBar extends StatelessWidget {
     Widget pill(String text, Color color, {bool neutral = false}) => Container(
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
       decoration: BoxDecoration(
-        color: isCrisp
-            ? Colors.transparent
-            : neutral
+        color: neutral
             ? scheme.onSurface.withValues(alpha: 0.06)
             : color.withValues(alpha: 0.14),
         borderRadius: BorderRadius.circular(6),
-        border: isCrisp
-            ? Border.all(
-                color: (neutral ? scheme.outlineVariant : color).withValues(
-                  alpha: 0.45,
-                ),
-                width: 0.8,
-              )
-            : null,
       ),
       child: Text(
         text,
@@ -2536,12 +1798,12 @@ class DetailTcpPillBar extends StatelessWidget {
     );
 
     return Container(
-      margin: EdgeInsets.fromLTRB(isCrisp ? 4 : 16, 6, isCrisp ? 4 : 16, 4),
+      margin: const EdgeInsets.fromLTRB(16, 6, 16, 4),
       padding: const EdgeInsets.only(top: 8),
       decoration: BoxDecoration(
         border: Border(
           top: BorderSide(
-            color: scheme.outlineVariant.withValues(alpha: isCrisp ? 0.4 : 0.22),
+            color: scheme.outlineVariant.withValues(alpha: 0.22),
             width: 0.7,
           ),
         ),
@@ -2570,20 +1832,18 @@ class DetailTcpPillBar extends StatelessWidget {
 }
 
 /// Inline multi-segment proportional bar + single-row legend rendered directly
-/// under the Focus chart, mirroring the Bento design mockup.
+/// under the Focus chart.
 class DetailFocusBreakdownBar extends StatelessWidget {
   const DetailFocusBreakdownBar({
     super.key,
     required this.status,
     required this.focus,
     required this.stats,
-    required this.style,
   });
 
   final ServerStatus status;
   final DetailMetric focus;
   final List<MetricStat> stats;
-  final StatusLayoutStyle style;
 
   static double? _pct(double? v) =>
       v != null && v.isFinite ? v.clamp(0.0, 100.0) : null;
@@ -2592,7 +1852,6 @@ class DetailFocusBreakdownBar extends StatelessWidget {
   Widget build(BuildContext context) {
     if (focus.error != null) return UIs.placeholder;
     final scheme = Theme.of(context).colorScheme;
-    final isCrisp = style == StatusLayoutStyle.crisp;
     final segs = <({String label, double ratio, Color color})>[];
 
     if (focus.kind == ServerMetricKind.cpu) {
@@ -2669,7 +1928,7 @@ class DetailFocusBreakdownBar extends StatelessWidget {
 
     if (segs.isEmpty && trailingText.isEmpty) return UIs.placeholder;
 
-    final barH = isCrisp ? 2.5 : 5.0;
+    const barH = 5.0;
     final track = scheme.onSurface.withValues(alpha: 0.09);
 
     int remainingFlex() {
@@ -2995,7 +2254,7 @@ class DetailTopProcsTable extends StatelessWidget {
 }
 
 /// Compact 3-column live resource summary table rendered under the CPU Cores
-/// heatmap inside the right-hand Bento hero card when no top-process telemetry
+/// heatmap inside the right-hand hero card when no top-process telemetry
 /// is available. Tapping any row switches the focused chart on the left.
 class DetailHeroResourceTable extends StatelessWidget {
   const DetailHeroResourceTable({
@@ -3140,22 +2399,17 @@ class DetailBlockDevicesTable extends StatelessWidget {
   const DetailBlockDevicesTable({
     super.key,
     required this.devices,
-    required this.style,
     required this.onTap,
   });
 
   final List<BlockDevice> devices;
-  final StatusLayoutStyle style;
   final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
     if (devices.isEmpty) return UIs.placeholder;
     final scheme = Theme.of(context).colorScheme;
-    final isCrisp = style == StatusLayoutStyle.crisp;
-    final hairline = scheme.outlineVariant.withValues(
-      alpha: isCrisp ? 0.45 : 0.22,
-    );
+    final hairline = scheme.outlineVariant.withValues(alpha: 0.22);
     final headStyle = TextStyle(
       fontSize: 10,
       fontWeight: FontWeight.w600,
@@ -3165,12 +2419,7 @@ class DetailBlockDevicesTable extends StatelessWidget {
     final scale = MediaQuery.textScalerOf(context).scale(14) / 14;
 
     return Padding(
-      padding: EdgeInsets.fromLTRB(
-        isCrisp ? 4 : 16,
-        6,
-        isCrisp ? 4 : 16,
-        4,
-      ),
+      padding: const EdgeInsets.fromLTRB(16, 6, 16, 4),
       child: LayoutBuilder(
         builder: (_, cons) {
           final showModel = cons.maxWidth >= 360.0 * scale.clamp(1.0, 1.5);
@@ -3333,13 +2582,11 @@ class DetailPveGuestsTable extends StatelessWidget {
     super.key,
     required this.guests,
     required this.statsOf,
-    required this.style,
     this.onTapGuest,
   });
 
   final List<VirtGuest> guests;
   final VirtStats? Function(String id) statsOf;
-  final StatusLayoutStyle style;
   final ValueChanged<VirtGuest>? onTapGuest;
 
   @override
@@ -3347,10 +2594,7 @@ class DetailPveGuestsTable extends StatelessWidget {
     final visible = guests.take(8).toList();
     if (visible.isEmpty) return UIs.placeholder;
     final scheme = Theme.of(context).colorScheme;
-    final isCrisp = style == StatusLayoutStyle.crisp;
-    final hairline = scheme.outlineVariant.withValues(
-      alpha: isCrisp ? 0.45 : 0.22,
-    );
+    final hairline = scheme.outlineVariant.withValues(alpha: 0.22);
     final headStyle = TextStyle(
       fontSize: 10,
       fontWeight: FontWeight.w600,
@@ -3376,12 +2620,7 @@ class DetailPveGuestsTable extends StatelessWidget {
     }
 
     return Padding(
-      padding: EdgeInsets.fromLTRB(
-        isCrisp ? 4 : 16,
-        2,
-        isCrisp ? 4 : 16,
-        6,
-      ),
+      padding: const EdgeInsets.fromLTRB(16, 2, 16, 6),
       child: LayoutBuilder(
         builder: (_, cons) {
           final showMem = cons.maxWidth >= 380 * scale.clamp(1.0, 1.5);

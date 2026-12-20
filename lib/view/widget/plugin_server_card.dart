@@ -15,7 +15,6 @@ import 'package:server_box/data/provider/plugin/plugins.dart';
 import 'package:server_box/src/rust/api/plugin.dart' as ffi;
 import 'package:server_box/view/page/plugin/error.dart';
 import 'package:server_box/view/page/plugin/run.dart';
-import 'package:server_box/view/page/server/card/style.dart';
 import 'package:server_box/view/widget/plugin_glyph.dart';
 import 'package:server_box/view/widget/plugin_ui.dart';
 import 'package:server_box/view/widget/surface_widgets.dart';
@@ -32,20 +31,18 @@ enum PluginCardPresentation {
 /// Native server-detail card slot rendered for any enabled plugin exporting `ui.card`.
 ///
 /// Mirrors the visual chrome of native detail cards ([ServerDetailInfoCard],
-/// `DetailTopProcsTable`) across Bento and Crisp styles, automatically refreshes
-/// in place when the plugin hot-reloads or gains newly approved permissions, and
-/// resets immediately when switching servers.
+/// `DetailTopProcsTable`), automatically refreshes in place when the plugin
+/// hot-reloads or gains newly approved permissions, and resets immediately when
+/// switching servers.
 class PluginServerCard extends ConsumerStatefulWidget {
   final ffi.PluginInfo plugin;
   final String serverId;
-  final StatusLayoutStyle style;
   final PluginCardPresentation presentation;
 
   const PluginServerCard({
     super.key,
     required this.plugin,
     required this.serverId,
-    this.style = StatusLayoutStyle.bento,
     this.presentation = PluginCardPresentation.standalone,
   });
 
@@ -57,13 +54,11 @@ class PluginServerCard extends ConsumerStatefulWidget {
 class PluginInlineSlotGroup extends StatelessWidget {
   final List<ffi.PluginInfo> plugins;
   final String serverId;
-  final StatusLayoutStyle style;
 
   const PluginInlineSlotGroup({
     super.key,
     required this.plugins,
     required this.serverId,
-    this.style = StatusLayoutStyle.bento,
   });
 
   @override
@@ -78,7 +73,6 @@ class PluginInlineSlotGroup extends StatelessWidget {
             key: ValueKey('plugin_inline_${plugin.id}'),
             plugin: plugin,
             serverId: serverId,
-            style: style,
             presentation: PluginCardPresentation.inline,
           ),
       ],
@@ -547,10 +541,6 @@ class _PluginServerCardState extends ConsumerState<PluginServerCard> {
       return _buildInlineSlot(context);
     }
     final scheme = Theme.of(context).colorScheme;
-    final isCrisp = widget.style == StatusLayoutStyle.crisp;
-    final hairline = scheme.outlineVariant.withValues(
-      alpha: isCrisp ? 0.48 : 0.28,
-    );
 
     final inner = Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -561,20 +551,13 @@ class _PluginServerCardState extends ConsumerState<PluginServerCard> {
           children: [
             Expanded(
               child: Text(
-                isCrisp ? widget.plugin.title.toUpperCase() : widget.plugin.title,
+                widget.plugin.title,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
-                style: isCrisp
-                    ? TextStyle(
-                        fontSize: 11,
-                        fontWeight: FontWeight.w700,
-                        letterSpacing: 0.7,
-                        color: scheme.onSurface,
-                      )
-                    : const TextStyle(
-                        fontSize: 13.5,
-                        fontWeight: FontWeight.w600,
-                      ),
+                style: const TextStyle(
+                  fontSize: 13.5,
+                  fontWeight: FontWeight.w600,
+                ),
               ),
             ),
             if (widget.plugin.isDev) ...[
@@ -628,28 +611,6 @@ class _PluginServerCardState extends ConsumerState<PluginServerCard> {
       ],
     );
 
-    if (isCrisp) {
-      return Padding(
-        padding: const EdgeInsets.only(bottom: 14),
-        child: DecoratedBox(
-          decoration: BoxDecoration(
-            border: Border(top: BorderSide(color: hairline, width: 1)),
-          ),
-          child: Material(
-            type: MaterialType.transparency,
-            child: InkWell(
-              onTap: _openPlugin,
-              borderRadius: BorderRadius.circular(8),
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(4, 11, 4, 4),
-                child: inner,
-              ),
-            ),
-          ),
-        ),
-      );
-    }
-
     return CardX(
       radius: kSurfaceCardRadius,
       child: InkWell(
@@ -670,11 +631,8 @@ class _PluginServerCardState extends ConsumerState<PluginServerCard> {
       return const SizedBox.shrink();
     }
     final scheme = Theme.of(context).colorScheme;
-    final isCrisp = widget.style == StatusLayoutStyle.crisp;
-    final hairline = scheme.outlineVariant.withValues(
-      alpha: isCrisp ? 0.34 : 0.24,
-    );
-    final hPad = isCrisp ? 4.0 : 16.0;
+    final hairline = scheme.outlineVariant.withValues(alpha: 0.24);
+    const hPad = 16.0;
     final node = _node;
     final rich = node != null && _nodeIsRich;
     final summary = node != null && !rich ? _nodeSummary : null;

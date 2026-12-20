@@ -2095,15 +2095,6 @@ class AppLocalizationsEs extends AppLocalizations {
   String get densityGrid => 'Cuadrícula';
 
   @override
-  String get statusLayoutStyle => 'Estilo de diseño';
-
-  @override
-  String get layoutStyleBento => 'Bento';
-
-  @override
-  String get layoutStyleCrisp => 'Crisp';
-
-  @override
   String get connect => 'Conectar';
 
   @override

@@ -1,26 +1,22 @@
 part of 'tab.dart';
 
 extension _Grid on _ServerPageState {
-  /// What a row has between the list's padding (and Bento's card inset).
-  double _rowInnerWidth(double width, StatusLayoutStyle style) =>
-      width -
-      MasonryList.kPadding.horizontal -
-      (style == StatusLayoutStyle.bento ? 8.0 : 0.0);
+  /// What a row has between the list's padding and the card inset.
+  double _rowInnerWidth(double width) =>
+      width - MasonryList.kPadding.horizontal - 8.0;
 
   /// Height the column headings over `rows` take, or 0 where there are none:
   /// too narrow for columns, or no server rows for CPU / memory / disk to be
   /// the headings of.
   double _rowsHeaderExtent(
     double width,
-    StatusLayoutStyle style,
     List<StatusCardItem> items,
   ) {
-    if (_rowInnerWidth(width, style) < ServerCardSizes.rowNarrowBreakpoint) {
+    if (_rowInnerWidth(width) < ServerCardSizes.rowNarrowBreakpoint) {
       return 0;
     }
     if (!items.any((i) => i is ServerCardItem)) return 0;
-    // Its padding (4 + 2), the 28 row and the Crisp hairline.
-    return 35;
+    return 34;
   }
 
   EdgeInsets _scrollPadding(BuildContext context) =>
@@ -64,14 +60,12 @@ extension _Grid on _ServerPageState {
     );
     final uptimer = ref.read(uptimerProvider);
 
-    final style = StatusLayoutPref.current;
     final gridFocus = ServerGridFocusPref.current;
     final folded = Stores.setting.collapseUIDefault.fetch();
     final opensInPlace = _opensInPlace(context);
     final prevGlobal = _gridItemCacheGlobal;
     final globalChanged =
         prevGlobal == null ||
-        prevGlobal.style != style ||
         prevGlobal.gridFocus != gridFocus ||
         prevGlobal.folded != folded ||
         prevGlobal.opensInPlace != opensInPlace ||
@@ -81,7 +75,6 @@ extension _Grid on _ServerPageState {
     if (globalChanged) {
       _gridItemCache.clear();
       _gridItemCacheGlobal = (
-        style: style,
         gridFocus: gridFocus,
         folded: folded,
         opensInPlace: opensInPlace,
@@ -95,7 +88,6 @@ extension _Grid on _ServerPageState {
       filtered: filtered,
       heroItem: heroItem,
       stored: ServerDensityPref.of(_tag.value),
-      style: style,
       gridFocus: gridFocus,
       textScale: _textScale,
       folded: folded,
@@ -125,7 +117,6 @@ extension _Grid on _ServerPageState {
                     ids: serverIds,
                     openId: openItem?.cardKey,
                     open: _open,
-                    style: spec.style,
                   )
                 : UIs.placeholder,
           ),
@@ -171,7 +162,6 @@ extension _Grid on _ServerPageState {
           spec.filtered,
           groups: spec.itemGroups,
           viewport: cons.biggest,
-          style: spec.style,
           textScale: spec.textScale,
           folded: spec.folded,
           unfolded: spec.unfolded,
@@ -185,7 +175,6 @@ extension _Grid on _ServerPageState {
                 spec.filtered,
                 groups: spec.itemGroups,
                 viewport: cons.biggest,
-                style: spec.style,
                 textScale: spec.textScale,
                 folded: spec.folded,
                 unfolded: spec.unfolded,
@@ -230,7 +219,6 @@ extension _Grid on _ServerPageState {
         final widget = _buildItemConsumer(
           item,
           density: density,
-          style: spec.style,
           rowPosition: rowPosition,
           gridFocus: spec.gridFocus,
           pageWidth: cons.maxWidth,
@@ -243,10 +231,10 @@ extension _Grid on _ServerPageState {
     bucket.removeWhere((k, _) => !liveKeys.contains(k));
 
     final hasServers = spec.filtered.any((i) => i is ServerCardItem);
-    final rowInnerWidth = _rowInnerWidth(cons.maxWidth, spec.style);
+    final rowInnerWidth = _rowInnerWidth(cons.maxWidth);
     final showRowsHeader =
         density == ServerListDensity.rows &&
-        _rowsHeaderExtent(cons.maxWidth, spec.style, spec.filtered) > 0;
+        _rowsHeaderExtent(cons.maxWidth, spec.filtered) > 0;
     final showGridFocusBar = density == ServerListDensity.grid && hasServers;
 
     Widget? topChrome;
@@ -259,7 +247,6 @@ extension _Grid on _ServerPageState {
           2,
         ),
         child: _StatusRowsHeader(
-          style: spec.style,
           tag: _tag.value,
           availableWidth: rowInnerWidth,
           selecting: _selecting,
@@ -275,7 +262,6 @@ extension _Grid on _ServerPageState {
           4,
         ),
         child: _GridFocusBar(
-          style: spec.style,
           current: spec.gridFocus,
           onPick: ServerGridFocusPref.put,
         ),
@@ -343,7 +329,6 @@ extension _Grid on _ServerPageState {
       _buildItemConsumer(
         item,
         density: density,
-        style: spec.style,
         rowPosition: spec.rowPositions[item.cardKey] ?? RowCardPosition.single,
         gridFocus: spec.gridFocus,
         pageWidth: cons.maxWidth,
@@ -364,10 +349,7 @@ extension _Grid on _ServerPageState {
     moveDuration: context.motion(_kOpenDuration),
     changeDuration: context.motion(Durations.medium2),
     columnWidth: switch (density) {
-      ServerListDensity.grid =>
-        spec.style == StatusLayoutStyle.crisp
-            ? ServerCardSizes.gridColumnCrisp
-            : ServerCardSizes.gridColumnBento,
+      ServerListDensity.grid => ServerCardSizes.gridColumn,
       ServerListDensity.rows => double.infinity,
       _ => UIs.columnWidth,
     },
@@ -394,7 +376,6 @@ extension _Grid on _ServerPageState {
     List<StatusCardItem> items, {
     required List<List<StatusCardItem>>? groups,
     required Size viewport,
-    required StatusLayoutStyle style,
     required double textScale,
     required bool folded,
     required bool Function(String id) unfolded,
@@ -404,7 +385,7 @@ extension _Grid on _ServerPageState {
     groups: groups,
     textScale: textScale,
     viewport: viewport,
-    rowsHeader: _rowsHeaderExtent(viewport.width, style, items),
+    rowsHeader: _rowsHeaderExtent(viewport.width, items),
     folded: folded,
     uptimerHasBanner: uptimer.hasBanner,
     heightOf: (item) => _cardHeightOf(
@@ -507,9 +488,7 @@ extension _Grid on _ServerPageState {
           return ServerListDensity.cardCompact;
         }
         return (manuallyUnfolded || !unfolded(id))
-            ? (StatusLayoutPref.current == StatusLayoutStyle.crisp
-                  ? ServerListDensity.cardFoldedCrisp
-                  : ServerListDensity.cardFolded)
+            ? ServerListDensity.cardFolded
             : ServerListDensity.cardUnfolded;
       }(),
       BmcCardItem(:final target) => () {
@@ -573,7 +552,6 @@ extension _Grid on _ServerPageState {
       _lastFiltered,
       groups: groups,
       viewport: viewport,
-      style: StatusLayoutPref.current,
       textScale: _textScale,
       folded: folded,
       unfolded: unfolded,
@@ -590,7 +568,6 @@ extension _Grid on _ServerPageState {
   Widget _buildItemConsumer(
     StatusCardItem item, {
     ServerListDensity density = ServerListDensity.cards,
-    StatusLayoutStyle style = StatusLayoutStyle.bento,
     RowCardPosition rowPosition = RowCardPosition.single,
     ServerGridFocusKind gridFocus = ServerGridFocusKind.cpu,
     double pageWidth = 0,
@@ -619,7 +596,6 @@ extension _Grid on _ServerPageState {
           return _buildEachServerCard(
             srv,
             density: density,
-            style: style,
             rowPosition: rowPosition,
             gridFocus: gridFocus,
             pageWidth: pageWidth,
@@ -635,13 +611,11 @@ extension _Grid on _ServerPageState {
       BmcCardItem(:final target) => _buildEachBmcCard(
         target,
         density: density,
-        style: style,
         rowPosition: rowPosition,
       ),
       UptimerCardItem(:final monitor) => _buildEachUptimerCard(
         monitor,
         density: density,
-        style: style,
         rowPosition: rowPosition,
       ),
     };
@@ -689,7 +663,6 @@ extension _Grid on _ServerPageState {
   Widget _buildEachServerCard(
     ServerState srv, {
     ServerListDensity density = ServerListDensity.cards,
-    StatusLayoutStyle style = StatusLayoutStyle.bento,
     RowCardPosition rowPosition = RowCardPosition.single,
     ServerGridFocusKind gridFocus = ServerGridFocusKind.cpu,
     double pageWidth = 0,
@@ -713,7 +686,6 @@ extension _Grid on _ServerPageState {
               : _onTapCard(context, srv),
           onLongPress: () => _onLongPressCard(context, srv, density: density),
           density: density,
-          style: style,
           rowPosition: rowPosition,
           gridFocus: gridFocus,
           pageWidth: pageWidth,
@@ -737,7 +709,6 @@ extension _Grid on _ServerPageState {
   Widget _buildEachBmcCard(
     BmcTarget target, {
     ServerListDensity density = ServerListDensity.cards,
-    StatusLayoutStyle style = StatusLayoutStyle.bento,
     RowCardPosition rowPosition = RowCardPosition.single,
   }) {
     final cardKey = BmcCardItem.keyOf(target.id);
@@ -747,7 +718,6 @@ extension _Grid on _ServerPageState {
           key: ValueKey(target.id),
           target: target,
           density: density,
-          style: style,
           rowPosition: rowPosition,
           onTap: () => _selecting
               ? _toggleSelected(cardKey)
@@ -768,7 +738,6 @@ extension _Grid on _ServerPageState {
   Widget _buildEachUptimerCard(
     UptimerMonitorCard monitor, {
     ServerListDensity density = ServerListDensity.cards,
-    StatusLayoutStyle style = StatusLayoutStyle.bento,
     RowCardPosition rowPosition = RowCardPosition.single,
   }) {
     final cardKey = UptimerCardItem.keyOf(monitor.id);
@@ -778,7 +747,6 @@ extension _Grid on _ServerPageState {
           key: ValueKey(cardKey),
           monitor: monitor,
           density: density,
-          style: style,
           rowPosition: rowPosition,
           onTap: () => _selecting
               ? _toggleSelected(cardKey)
@@ -803,14 +771,12 @@ extension _Grid on _ServerPageState {
 /// [ServerCardLine]'s columns.
 class _StatusRowsHeader extends StatelessWidget {
   const _StatusRowsHeader({
-    required this.style,
     required this.tag,
     required this.availableWidth,
     required this.selecting,
     required this.onSortChanged,
   });
 
-  final StatusLayoutStyle style;
   final String tag;
   final double availableWidth;
   final bool selecting;
@@ -828,9 +794,8 @@ class _StatusRowsHeader extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
-    final isCrisp = style == StatusLayoutStyle.crisp;
     final sort = ServerSortOrder.of(tag);
-    final cols = ServerCardSizes.rowLayout(availableWidth, isCrisp: isCrisp);
+    final cols = ServerCardSizes.rowLayout(availableWidth);
 
     Widget colLabel(
       String text, {
@@ -873,10 +838,6 @@ class _StatusRowsHeader extends StatelessWidget {
             child: colLabel(libL10n.server, field: ServerSortField.name),
           ),
           const SizedBox(width: 11),
-          if (cols.showSpark) ...[
-            const SizedBox(width: 52),
-            const SizedBox(width: 11),
-          ],
           Expanded(
             child: Row(
               children: [
@@ -914,16 +875,6 @@ class _StatusRowsHeader extends StatelessWidget {
       ),
     );
 
-    if (isCrisp) {
-      return Container(
-        padding: const EdgeInsets.symmetric(horizontal: 7),
-        decoration: BoxDecoration(
-          border: Border(bottom: BorderSide(color: Hairline.color(context))),
-        ),
-        child: row,
-      );
-    }
-
     return Container(
       margin: const EdgeInsets.symmetric(horizontal: 4),
       padding: const EdgeInsets.symmetric(horizontal: 13),
@@ -939,12 +890,10 @@ class _StatusRowsHeader extends StatelessWidget {
 /// Compact focus-metric selector shown above `grid` density tiles.
 class _GridFocusBar extends StatelessWidget {
   const _GridFocusBar({
-    required this.style,
     required this.current,
     required this.onPick,
   });
 
-  final StatusLayoutStyle style;
   final ServerGridFocusKind current;
   final ValueChanged<ServerGridFocusKind> onPick;
 
@@ -953,8 +902,7 @@ class _GridFocusBar extends StatelessWidget {
     final scheme = Theme.of(context).colorScheme;
     return LayoutBuilder(
       builder: (context, cons) {
-        final showLegend =
-            style == StatusLayoutStyle.bento && cons.maxWidth >= 460;
+        final showLegend = cons.maxWidth >= 460;
         return Row(
           children: [
             Flexible(
@@ -1144,7 +1092,6 @@ final class _GridSpec {
     required this.filtered,
     required this.heroItem,
     required this.stored,
-    required this.style,
     required this.gridFocus,
     required this.textScale,
     required this.folded,
@@ -1159,7 +1106,6 @@ final class _GridSpec {
   final List<StatusCardItem> filtered;
   final StatusCardItem? heroItem;
   final ServerListDensity stored;
-  final StatusLayoutStyle style;
   final ServerGridFocusKind gridFocus;
   final double textScale;
   final bool folded;

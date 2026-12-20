@@ -26,7 +26,6 @@ import 'package:server_box/generated/l10n/l10n.dart';
 import 'package:server_box/view/page/server/card/card.dart';
 import 'package:server_box/view/page/server/card/notices.dart';
 import 'package:server_box/view/page/server/card/overview.dart';
-import 'package:server_box/view/page/server/card/style.dart';
 import 'package:server_box/view/page/server/card/swap.dart';
 import 'package:server_box/view/page/server/chart.dart';
 import 'package:server_box/view/page/server/detail/detail_parts.dart';
@@ -439,7 +438,7 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('opening a card settles cleanly into the full-width Bento detail workspace', (
+  testWidgets('opening a card settles cleanly into the full-width detail workspace', (
     tester,
   ) async {
     addServers();
@@ -451,7 +450,7 @@ void main() {
 
     expect(find.byType(ServerDetailPage), findsOneWidget);
     expect(find.byType(AnimatedMasonry), findsNothing);
-    expect(find.byType(BentoKpiStrip), findsOneWidget);
+    expect(find.byType(DetailKpiStrip), findsOneWidget);
     expect(find.byType(DetailMetricPills), findsOneWidget);
     expect(find.byType(MetricChart), findsOneWidget);
     expect(find.text('CPU'), findsWidgets);
@@ -469,7 +468,7 @@ void main() {
     await tester.tap(find.text('web'));
     await settle(tester);
 
-    final kpiRect = tester.getRect(find.byType(BentoKpiStrip));
+    final kpiRect = tester.getRect(find.byType(DetailKpiStrip));
     expect(kpiRect.width, lessThanOrEqualTo(1120.5));
     expect(find.byType(MetricChart), findsOneWidget);
     expect(tester.takeException(), isNull);
@@ -538,7 +537,7 @@ void main() {
       expect(find.text('CPU'), findsWidgets);
       expect(
         tester.getRect(find.text(message)).bottom,
-        lessThanOrEqualTo(tester.getRect(find.byType(BentoKpiStrip)).top + 2),
+        lessThanOrEqualTo(tester.getRect(find.byType(DetailKpiStrip)).top + 2),
       );
       expect(tester.takeException(), isNull);
     },
@@ -590,14 +589,12 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  /// Verifies that both Bento and Crisp cards keep their resting grid geometry
-  /// intact during shared-element flight out and back without layout shifts.
+  /// Verifies that cards keep their resting grid geometry intact during
+  /// shared-element flight out and back without layout shifts.
   Future<void> flightPreservesCardGeometry(
     WidgetTester tester, {
-    required StatusLayoutStyle style,
     bool expanded = true,
   }) async {
-    StatusLayoutPref.put(style);
     addServers(expanded: expanded);
     await pump(tester, size: const Size(1200, 900));
     await answer(tester, everything: true);
@@ -635,26 +632,14 @@ void main() {
   }
 
   testWidgets(
-    'Bento card flies out and back cleanly without shifting grid geometry',
-    (tester) => flightPreservesCardGeometry(
-      tester,
-      style: StatusLayoutStyle.bento,
-    ),
-  );
-
-  testWidgets(
-    'Crisp card flies out and back cleanly without shifting grid geometry',
-    (tester) => flightPreservesCardGeometry(
-      tester,
-      style: StatusLayoutStyle.crisp,
-    ),
+    'card flies out and back cleanly without shifting grid geometry',
+    (tester) => flightPreservesCardGeometry(tester),
   );
 
   testWidgets(
     'folded card flies out and back cleanly without shifting grid geometry',
     (tester) => flightPreservesCardGeometry(
       tester,
-      style: StatusLayoutStyle.bento,
       expanded: false,
     ),
   );

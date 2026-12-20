@@ -2077,15 +2077,6 @@ class AppLocalizationsFa extends AppLocalizations {
   String get densityGrid => 'شبکه‌ای';
 
   @override
-  String get statusLayoutStyle => 'سبک چیدمان';
-
-  @override
-  String get layoutStyleBento => 'Bento';
-
-  @override
-  String get layoutStyleCrisp => 'Crisp';
-
-  @override
   String get connect => 'اتصال';
 
   @override

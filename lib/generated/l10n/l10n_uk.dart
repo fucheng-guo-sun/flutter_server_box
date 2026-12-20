@@ -2081,15 +2081,6 @@ class AppLocalizationsUk extends AppLocalizations {
   String get densityGrid => 'Сітка';
 
   @override
-  String get statusLayoutStyle => 'Стиль макета';
-
-  @override
-  String get layoutStyleBento => 'Bento';
-
-  @override
-  String get layoutStyleCrisp => 'Crisp';
-
-  @override
   String get connect => 'Підключити';
 
   @override

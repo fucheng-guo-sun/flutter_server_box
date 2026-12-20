@@ -154,19 +154,41 @@ abstract final class ServerCardSizes {
   /// Narrow rows switch to a two-line layout so names and all three core
   /// meters stay readable on phones without truncation.
   static const row = 44.0;
-  static const rowCrisp = 42.0;
   static const rowNarrow = 68.0;
   static const tile = 92.0;
   static const tileTouch = 94.0;
-  static const tileCrisp = 104.0;
-
-  /// A Crisp tile at [textScale]: [tileCrisp] until its three lines (title,
-  /// value, footnote: 47.6 at 1×) and the room between them outgrow it.
-  static double tileCrispFor(double textScale) =>
-      math.max(tileCrisp, 21 + 3 + 8 + 47.6 * textScale);
   static const tileCompact = 56.0;
-  static const gridColumnBento = 172.0;
-  static const gridColumnCrisp = 150.0;
+
+  /// Full grid-tile height at [scaler]: keeps [tile] / [tileTouch] until the
+  /// title row, value row, padding, gaps, and bottom strip outgrow it.
+  static double tileHeightFor(TextScaler scaler, {required bool mobile}) {
+    final base = mobile ? tileTouch : tile;
+    final titleH = math.max(
+      19.0,
+      math.max(scaler.scale(12.5) * 1.2, scaler.scale(9.5)).ceilToDouble(),
+    );
+    final valueH = math.max(
+      22.0,
+      math.max(scaler.scale(19.0) * 1.05, scaler.scale(10.0) * 1.1)
+          .ceilToDouble(),
+    );
+    // Vertical padding (18) + two gaps (12) + tallest built-in bottom strip (6).
+    return math.max(base, 36.0 + titleH + valueH);
+  }
+
+  /// Compact grid-tile height at [scaler], matching `StatusGridTileShell`.
+  static double tileCompactHeightFor(
+    TextScaler scaler, {
+    bool hasValue = true,
+  }) {
+    final titleH = math.max(6.0, (scaler.scale(12.5) * 1.2).ceilToDouble());
+    final valueH = hasValue
+        ? 4.0 + (scaler.scale(11.0) * 1.15).ceilToDouble()
+        : 0.0;
+    return math.max(tileCompact, 18.0 + math.max(action, titleH + valueH));
+  }
+
+  static const gridColumn = 172.0;
   static const rowNarrowBreakpoint = 480.0;
   static const rowNetBreakpoint = 960.0;
 
@@ -174,17 +196,15 @@ abstract final class ServerCardSizes {
   /// [ServerCardLine], [BmcCard], and [UptimerCard] align pixel-for-pixel.
   static ({
     bool showNet,
-    bool showSpark,
     double nameWidth,
     double netWidth,
     double statusWidth,
     double meterGap,
-  }) rowLayout(double width, {required bool isCrisp}) {
+  }) rowLayout(double width) {
     final tight = width < 620;
     return (
       showNet: width >= rowNetBreakpoint,
-      showSpark: isCrisp && width >= 700,
-      nameWidth: tight ? 120.0 : (isCrisp ? 148.0 : 164.0),
+      nameWidth: tight ? 120.0 : 164.0,
       netWidth: 88.0,
       statusWidth: tight ? 56.0 : 68.0,
       meterGap: tight ? 10.0 : 18.0,

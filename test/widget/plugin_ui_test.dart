@@ -1111,27 +1111,6 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('#4'), findsOneWidget);
     expect(adapter.cardCalls, 4);
-
-    // Crisp style renders uppercase title without nested CardX.
-    await tester.pumpWidget(
-      ProviderScope(
-        overrides: [pluginServiceProvider.overrideWithValue(svc)],
-        child: MaterialApp(
-          localizationsDelegates: appLocalizationsDelegates,
-          supportedLocales: AppLocalizations.supportedLocales,
-          home: Scaffold(
-            body: PluginServerCard(
-              plugin: makePlugin(2),
-              serverId: 'srv-2',
-              style: StatusLayoutStyle.crisp,
-            ),
-          ),
-        ),
-      ),
-    );
-    await tester.pumpAndSettle();
-    expect(find.text('NATIVE DEMO'), findsOneWidget);
-    expect(find.byType(CardX), findsNothing);
   });
 
   testWidgets('PluginUiView compact mode avoids nested CardX and SelectableText', (
@@ -2158,7 +2137,7 @@ void main() {
   );
 
   testWidgets(
-    'PluginReactiveView renders Bento unified hairline ItemList card, KPI stat tile, and framed TimeSeriesChart',
+    'PluginReactiveView renders unified hairline ItemList card, KPI stat tile, and framed TimeSeriesChart',
     (tester) async {
       final spec = PluginUiSpec(
         root: PluginUiColumn(
@@ -2238,7 +2217,7 @@ void main() {
             home: Scaffold(
               body: SingleChildScrollView(
                 child: PluginReactiveView(
-                  sessionId: 'bento-subpage-test',
+                  sessionId: 'subpage-layout-test',
                   spec: spec,
                   onRemoteAction: (_, _, {required isPoll}) async =>
                       const PluginUiActionResult(),
@@ -2275,7 +2254,7 @@ void main() {
   );
 
   testWidgets(
-    'Bento sub-page handles >50-row virtualized ItemList in ListView, long banner trailing, and narrow form grids without overflow',
+    'Sub-page handles >50-row virtualized ItemList in ListView, long banner trailing, and narrow form grids without overflow',
     (tester) async {
       tester.view.physicalSize = const Size(360, 720);
       tester.view.devicePixelRatio = 1.0;
@@ -2347,7 +2326,7 @@ void main() {
                 padding: const EdgeInsets.all(13),
                 children: [
                   PluginReactiveView(
-                    sessionId: 'bento-stress-test',
+                    sessionId: 'subpage-stress-test',
                     spec: spec,
                     onRemoteAction: (_, _, {required isPoll}) async =>
                         const PluginUiActionResult(),

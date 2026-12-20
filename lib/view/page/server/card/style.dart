@@ -1,79 +1,11 @@
 import 'dart:math' as math;
 
 import 'package:fl_lib/fl_lib.dart';
-import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:server_box/core/extension/context/locale.dart';
 import 'package:server_box/data/provider/server/metric.dart';
 import 'package:server_box/data/res/chart_palette.dart';
 import 'package:server_box/data/store/setting.dart';
 import 'package:server_box/data/store/stores.dart';
-
-/// Visual layout preset for the Status tab (Cards, Rows, Grid, and Overview).
-///
-/// Stored by [name] in [Stores.setting.statusLayoutStyle].
-enum StatusLayoutStyle {
-  /// Telemetry Bento: inset chart well, persistent tri-metric cells on cards,
-  /// grouped CardX row containers, and readable sparkline + tri-bar grid tiles.
-  bento(Icons.dashboard_outlined),
-
-  /// Swiss Crisp: flat high-contrast typography, split-horizon cards, hairline
-  /// tables, and bottom-edged square grid tiles.
-  crisp(Icons.view_stream_outlined);
-
-  const StatusLayoutStyle(this.icon);
-
-  final IconData icon;
-
-  String get label => switch (this) {
-    bento => l10n.layoutStyleBento,
-    crisp => l10n.layoutStyleCrisp,
-  };
-
-  static StatusLayoutStyle fromName(String? raw) =>
-      values.firstWhereOrNull((e) => e.name == raw) ?? bento;
-}
-
-/// Persistent accessor for [StatusLayoutStyle].
-abstract final class StatusLayoutPref {
-  static StatusLayoutStyle get current => getIt.isRegistered<SettingStore>()
-      ? StatusLayoutStyle.fromName(Stores.setting.statusLayoutStyle.fetch())
-      : StatusLayoutStyle.bento;
-
-  static void put(StatusLayoutStyle style) {
-    if (!getIt.isRegistered<SettingStore>()) return;
-    Stores.setting.statusLayoutStyle.put(style.name);
-  }
-}
-
-/// Riverpod provider synchronizing [StatusLayoutStyle] with
-/// [Stores.setting.statusLayoutStyle] so views watch it declaratively without
-/// manual `ValueListenableBuilder` boilerplate.
-final statusLayoutStyleProvider =
-    NotifierProvider<StatusLayoutStyleNotifier, StatusLayoutStyle>(
-      StatusLayoutStyleNotifier.new,
-    );
-
-final class StatusLayoutStyleNotifier extends Notifier<StatusLayoutStyle> {
-  @override
-  StatusLayoutStyle build() {
-    if (!getIt.isRegistered<SettingStore>()) return StatusLayoutStyle.bento;
-    final listenable = Stores.setting.statusLayoutStyle.listenable();
-    void sync() {
-      final next = StatusLayoutStyle.fromName(listenable.value);
-      if (state != next) state = next;
-    }
-
-    listenable.addListener(sync);
-    ref.onDispose(() => listenable.removeListener(sync));
-    return StatusLayoutStyle.fromName(listenable.value);
-  }
-
-  void setStyle(StatusLayoutStyle style) {
-    StatusLayoutPref.put(style);
-    state = style;
-  }
-}
 
 /// Primary metric displayed as the headline readout on Status grid tiles.
 enum ServerGridFocusKind {
@@ -109,8 +41,7 @@ abstract final class ServerGridFocusPref {
 }
 
 /// Position of a row inside a contiguous rows-density group so adjacent rows
-/// can merge visually into a single rounded [CardX] container (Bento) or render
-/// clean hairline dividers (Crisp).
+/// can merge visually into a single rounded [CardX] container.
 enum RowCardPosition {
   single,
   first,
@@ -127,7 +58,7 @@ enum RowCardPosition {
   bool get isFirst => this == single || this == first;
   bool get isLast => this == single || this == last;
 
-  BorderRadius get bentoRadius => switch (this) {
+  BorderRadius get rowRadius => switch (this) {
     single => CardX.borderRadius,
     first => const BorderRadius.vertical(top: Radius.circular(13)),
     middle => BorderRadius.zero,
@@ -135,8 +66,8 @@ enum RowCardPosition {
   };
 }
 
-/// Lightweight single-hue rounded progress bar used across Bento and Crisp
-/// overview, cards, rows, and grid tiles.
+/// Lightweight single-hue rounded progress bar used across overview, cards,
+/// rows, and grid tiles.
 class MiniProgressBar extends StatelessWidget {
   const MiniProgressBar({
     super.key,
@@ -184,7 +115,7 @@ class MiniProgressBar extends StatelessWidget {
 }
 
 /// Compact vector sparkline painted directly on a [CustomPaint] canvas so dozens
-/// of grid tiles and crisp rows stay cheap to lay out and repaint.
+/// of grid tiles stay cheap to lay out and repaint.
 class MiniSparkline extends StatelessWidget {
   const MiniSparkline({
     super.key,
@@ -291,8 +222,7 @@ class _MiniSparklinePainter extends CustomPainter {
     if (!range.isFinite || range <= 0) return;
 
     final padY = math.min(2.5, size.height / 4);
-    final padRight = showEndDot ? math.min(3.0, size.width / 4) : 0.0;
-    final plotW = math.max(1.0, size.width - padRight);
+    final plotW = math.max(1.0, size.width);
     final plotH = math.max(1.0, size.height - padY * 2);
 
     double yFor(double v) =>
@@ -341,7 +271,9 @@ class _MiniSparklinePainter extends CustomPainter {
     for (final points in runs) {
       if (points.length == 1) {
         dotPaint ??= Paint()..color = color;
-        canvas.drawCircle(points.first, 2.2, dotPaint);
+        final isEndDot =
+            showEndDot && _tail.last != null && identical(points, runs.last);
+        canvas.drawCircle(points.first, isEndDot ? 2.5 : 2.2, dotPaint);
         continue;
       }
       final path = _monotoneCubicPath(points);
@@ -354,8 +286,7 @@ class _MiniSparklinePainter extends CustomPainter {
       }
       canvas.drawPath(path, stroke);
     }
-
-    if (showEndDot && _tail.last != null) {
+    if (showEndDot && _tail.last != null && runs.last.length > 1) {
       dotPaint ??= Paint()..color = color;
       canvas.drawCircle(runs.last.last, 2.5, dotPaint);
     }

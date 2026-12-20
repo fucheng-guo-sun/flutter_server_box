@@ -2064,15 +2064,6 @@ class AppLocalizationsTr extends AppLocalizations {
   String get densityGrid => 'Izgara';
 
   @override
-  String get statusLayoutStyle => 'Düzen stili';
-
-  @override
-  String get layoutStyleBento => 'Bento';
-
-  @override
-  String get layoutStyleCrisp => 'Crisp';
-
-  @override
   String get connect => 'Bağlan';
 
   @override

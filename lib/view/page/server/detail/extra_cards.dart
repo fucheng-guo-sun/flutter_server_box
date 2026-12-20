@@ -26,7 +26,6 @@ extension on _ServerDetailPageState {
       icon: icon,
       title: title,
       meta: meta,
-      style: _layoutStyle,
       mark: mark,
       verdict: verdict,
       headline: headline,
@@ -128,7 +127,6 @@ extension on _ServerDetailPageState {
         DetailMountRow(
           disk: entry.disk,
           status: ss,
-          style: _layoutStyle,
           depth: entry.depth,
         ),
     ];
@@ -136,7 +134,6 @@ extension on _ServerDetailPageState {
       if (blocks.isNotEmpty)
         DetailBlockDevicesTable(
           devices: blocks,
-          style: _layoutStyle,
           onTap: openBlockDevicesSheet,
         ),
     ];
@@ -145,7 +142,6 @@ extension on _ServerDetailPageState {
         : PluginInlineSlotGroup(
             plugins: inlinePlugins,
             serverId: srv.spi.id,
-            style: _layoutStyle,
           );
     final initiallyExpanded = _getInitExpand(flat.length, 6);
     if (!hasStorageInline) {
@@ -282,7 +278,7 @@ extension on _ServerDetailPageState {
       icon: Icons.lan_outlined,
       title: 'Network Interfaces & TCP',
       meta: '${ifaces.length} interfaces',
-      header: DetailNetTableHeader(style: _layoutStyle),
+      header: const DetailNetTableHeader(),
       rows: [
         for (final (i, dev) in ifaces.indexed)
           DetailIfaceRow(
@@ -298,7 +294,6 @@ extension on _ServerDetailPageState {
             sizeIn: ns.sizeIn(device: dev),
             sizeOut: ns.sizeOut(device: dev),
             showDivider: i > 0,
-            style: _layoutStyle,
           ),
       ],
       extra: [
@@ -306,7 +301,6 @@ extension on _ServerDetailPageState {
           DetailTcpPillBar(
             tcp: ss.tcp,
             tcpStates: ss.tcpStates,
-            style: _layoutStyle,
           ),
       ],
       inlineFooter: inlinePlugins.isEmpty
@@ -314,20 +308,15 @@ extension on _ServerDetailPageState {
           : PluginInlineSlotGroup(
               plugins: inlinePlugins,
               serverId: srv.spi.id,
-              style: _layoutStyle,
             ),
       initiallyExpanded: _getInitExpand(ifaces.length, 6),
     );
   }
 
   /// Core kernel thermal zones (`/sys/class/thermal`, `hwmon`), rendered as a
-  /// multi-column grid in both Bento and Crisp styles.
-  ///
-  /// [withWebApps] puts the detected web apps in this card too; Crisp keeps
-  /// them in a card of their own, under its Network filter.
+  /// multi-column grid alongside detected web apps.
   ({Widget card, bool inlinedWebApps})? _buildSensorsWithServices(
     ServerState srv, {
-    required bool withWebApps,
     List<ffi.PluginInfo> inlinePlugins = const [],
   }) {
     final ss = srv.status;
@@ -338,15 +327,13 @@ extension on _ServerDetailPageState {
 
     final temps = {for (final d in ss.temps.devices) d: ?ss.temps.get(d)};
     final count = temps.length;
-    final webAppState =
-        withWebApps && !_cardsOff.contains(ServerDetailCards.webApps.name)
+    final webAppState = !_cardsOff.contains(ServerDetailCards.webApps.name)
         ? ref.watch(webAppsProvider(srv.spi.id))
         : null;
     final apps = webAppState?.error == null ? webAppState?.apps : null;
     final inlineApps = apps != null && apps.isNotEmpty;
     final locale = Localizations.localeOf(context).toLanguageTag();
     final scheme = Theme.of(context).colorScheme;
-    final isCrisp = _layoutStyle == StatusLayoutStyle.crisp;
 
     return (
       card: _buildReadoutCard(
@@ -357,16 +344,10 @@ extension on _ServerDetailPageState {
         extra: [
           DetailSensorsGrid(
             temps: temps,
-            style: _layoutStyle,
           ),
           if (inlineApps)
             Padding(
-              padding: EdgeInsets.fromLTRB(
-                isCrisp ? 4 : 16,
-                4,
-                isCrisp ? 4 : 16,
-                8,
-              ),
+              padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
@@ -447,7 +428,6 @@ extension on _ServerDetailPageState {
             : PluginInlineSlotGroup(
                 plugins: inlinePlugins,
                 serverId: srv.spi.id,
-                style: _layoutStyle,
               ),
         initiallyExpanded: inlineApps ? true : _getInitExpand(count, 6),
       ),
@@ -514,7 +494,6 @@ extension on _ServerDetailPageState {
         DetailPveGuestsTable(
           guests: guests,
           statsOf: virt.statsOf,
-          style: _layoutStyle,
           onTapGuest: (_) => openVirt(),
         ),
       ],
@@ -552,7 +531,6 @@ extension on _ServerDetailPageState {
     return ServerDetailReadoutRow(
       k: cmd.key,
       v: lines.first,
-      style: _layoutStyle,
       onTap: lines.length > 1 ? () => _onTapCustomItem(cmd) : null,
     );
   }

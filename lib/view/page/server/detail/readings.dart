@@ -57,14 +57,12 @@ extension on _ServerDetailPageState {
   }
 }
 
-// --- The full-width Bento & Crisp telemetry sections ---
+// --- Full-width telemetry sections ---
 
 extension on _ServerDetailPageState {
   Widget _buildMetrics(
     ServerState srv, {
     required bool wide,
-    required StatusLayoutStyle style,
-    Widget? crispFilterBar,
     MetricWindow? precomputedWindow,
     List<DetailMetric>? precomputedViews,
   }) {
@@ -88,20 +86,7 @@ extension on _ServerDetailPageState {
         final focus =
             views.firstWhereOrNull((e) => e.kind == chosen) ?? views.first;
 
-        if (style == StatusLayoutStyle.crisp) {
-          return _buildCrispTelemetry(
-            srv,
-            views,
-            window,
-            focus: focus,
-            mode: mode,
-            canMatrix: canMatrix,
-            wide: wide,
-            crispFilterBar: crispFilterBar,
-          );
-        }
-
-        return _buildBentoTelemetry(
+        return _buildTelemetry(
           srv,
           views,
           window,
@@ -130,14 +115,14 @@ extension on _ServerDetailPageState {
     }
   }
 
-  /// Complete Bento telemetry cockpit:
-  /// - Focus mode: 4-up KPI Bento strip + 2-column Hero (Focus chart card on
+  /// Telemetry cockpit:
+  /// - Focus mode: 4-up KPI strip + 2-column Hero (Focus chart card on
   ///   left, persistent CPU Cores heatmap or Resource Breakdown card on right).
   ///   When high-core threads are expanded on wide viewports, the CPU Cores card
   ///   promotes to a full-width strip below the Hero with animated sizing so the
   ///   focus chart never leaves dead space beside a tall grid.
   /// - 2×2 mode: 2×2 synchronized chart grid + full-width Cores/Breakdown card.
-  Widget _buildBentoTelemetry(
+  Widget _buildTelemetry(
     ServerState srv,
     List<DetailMetric> views,
     MetricWindow window, {
@@ -220,7 +205,6 @@ extension on _ServerDetailPageState {
                       '${srv.spi.id}:${inHeroSide ? 'side' : 'full'}',
                     ),
                     cores: cores,
-                    style: StatusLayoutStyle.bento,
                     // The hero side slot always stays folded so retiring it
                     // during promotion never expands the Hero Row vertically.
                     expanded: inHeroSide ? false : coresExpanded,
@@ -242,7 +226,6 @@ extension on _ServerDetailPageState {
                 if (cores == null && hasBreakdown)
                   DetailBreakdownSection(
                     status: srv.status,
-                    style: StatusLayoutStyle.bento,
                     embedded: true,
                   ),
               ],
@@ -260,13 +243,12 @@ extension on _ServerDetailPageState {
       return Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          _buildMatrixHeader(srv, style: StatusLayoutStyle.bento),
+          _buildMatrixHeader(srv),
           UIs.height7,
           DetailMatrixCharts(
             metrics: views,
             window: window,
             axisOf: (m) => _chartWindow(srv, m, window),
-            style: StatusLayoutStyle.bento,
             loading: loading,
             neverSampled: serverNeverSampled(srv),
             isLiveRange: _custom == null && _range == HistoryRange.live,
@@ -278,7 +260,7 @@ extension on _ServerDetailPageState {
       );
     }
 
-    final focusCard = _buildBentoFocusCard(
+    final focusCard = _buildFocusCard(
       srv,
       focus,
       views,
@@ -292,7 +274,7 @@ extension on _ServerDetailPageState {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        BentoKpiStrip(
+        DetailKpiStrip(
           metrics: views,
           selected: focus.kind,
           status: srv.status,
@@ -401,197 +383,6 @@ extension on _ServerDetailPageState {
     );
   }
 
-  /// Complete Crisp full-width telemetry stage:
-  /// - 5-up hairline Hero strip (with pure-line sparklines + terminal dots)
-  /// - Subsystem anchor filter bar (`All / CPU / Disk / Network / Hardware`)
-  /// - Full-width precision chart (Focus or 2×2 hairline matrix)
-  /// - Side-by-side 2.5px CPU / Memory / Swap breakdown bars.
-  Widget _buildCrispTelemetry(
-    ServerState srv,
-    List<DetailMetric> views,
-    MetricWindow window, {
-    required DetailMetric focus,
-    required DetailChartMode mode,
-    required bool canMatrix,
-    required bool wide,
-    Widget? crispFilterBar,
-  }) {
-    final loading =
-        _customBusy || (_custom == null && _rangeBusy.contains(_range));
-
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        CrispHeroTelemetryStrip(
-          metrics: views,
-          selected: focus.kind,
-          staleAt: serverStaleSince(srv),
-          onSelect: _selectMetric,
-        ),
-        if (crispFilterBar != null) ...[
-          UIs.height13,
-          crispFilterBar,
-        ],
-        UIs.height13,
-        if (mode == DetailChartMode.matrix) ...[
-          _buildMatrixHeader(srv, style: StatusLayoutStyle.crisp),
-          UIs.height7,
-          DetailMatrixCharts(
-            metrics: views,
-            window: window,
-            axisOf: (m) => _chartWindow(srv, m, window),
-            style: StatusLayoutStyle.crisp,
-            loading: loading,
-            neverSampled: serverNeverSampled(srv),
-            isLiveRange: _custom == null && _range == HistoryRange.live,
-            rangeLabel: _rangeLabel(wide: true),
-            onFocus: _selectMetric,
-          ),
-        ] else
-          _buildCrispFocusSection(
-            srv,
-            focus,
-            views,
-            window,
-            wide: wide,
-            canMatrix: canMatrix,
-          ),
-        if (DetailBreakdownSection.hasData(srv.status)) ...[
-          UIs.height7,
-          DetailBreakdownSection(
-            status: srv.status,
-            style: StatusLayoutStyle.crisp,
-          ),
-        ],
-      ],
-    );
-  }
-
-  /// Crisp Compute section: side-by-side per-core hairline matrix & full
-  /// hairline metric table so every reported metric remains scannable.
-  Widget _buildCrispComputeSection(
-    ServerState srv, {
-    required bool wide,
-    List<ffi.PluginInfo> inlinePlugins = const [],
-    MetricWindow? precomputedWindow,
-    List<DetailMetric>? precomputedViews,
-  }) {
-    final window = precomputedWindow ?? _window(srv);
-    final views =
-        precomputedViews ??
-        serverDetailMetrics(
-          srv,
-          window,
-          deviceSeries: (kind) => _deviceSeries(srv, window, kind),
-        );
-    final cores = _cpuCores(srv.status);
-    final staleAt = serverStaleSince(srv);
-    final scheme = Theme.of(context).colorScheme;
-    final hairline = scheme.outlineVariant.withValues(alpha: 0.48);
-    final brand = srv.status.cpu.brandLabel;
-
-    return Consumer(
-      builder: (_, innerRef, _) {
-        final chosen = innerRef.watch(detailFocusProvider(srv.spi.id));
-        final focus =
-            views.firstWhereOrNull((e) => e.kind == chosen) ??
-            views.firstOrNull;
-        final selectedKind = focus?.kind ?? ServerMetricKind.cpu;
-
-        final metricTable = CrispMetricList(
-          metrics: views,
-          selected: selectedKind,
-          staleAt: staleAt,
-          onSelect: _selectMetric,
-        );
-
-        final coreWidget = cores == null
-            ? null
-            : ServerCpuCoreBars(
-                key: ValueKey(srv.spi.id),
-                cores: cores,
-                style: StatusLayoutStyle.crisp,
-                expanded: _cardsFull.contains(_kCpuCoresFullKey),
-                onToggleExpand: _toggleCpuCores,
-              );
-
-        return KeyedSubtree(
-          key: cores != null ? _coresCardKey : null,
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-            Container(
-              padding: const EdgeInsets.fromLTRB(4, 10, 4, 6),
-              decoration: BoxDecoration(
-                border: Border(
-                  bottom: BorderSide(color: hairline, width: 0.8),
-                ),
-              ),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: Text(
-                      cores != null
-                          ? 'CPU · ${l10n.threadsFmt(cores.length)}'
-                                .toUpperCase()
-                          : 'METRICS',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        fontSize: 11,
-                        fontWeight: FontWeight.w700,
-                        letterSpacing: 0.7,
-                        color: scheme.onSurface,
-                      ),
-                    ),
-                  ),
-                  if (brand != null) ...[
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: Text(
-                        brand,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        textAlign: TextAlign.right,
-                        style: UIs.text11Grey,
-                      ),
-                    ),
-                  ],
-                ],
-              ),
-            ),
-            const SizedBox(height: 10),
-            if (wide && coreWidget != null)
-              Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Expanded(child: coreWidget),
-                  const SizedBox(width: 20),
-                  Expanded(child: metricTable),
-                ],
-              )
-            else ...[
-              if (coreWidget != null) ...[
-                coreWidget,
-                UIs.height13,
-              ],
-              metricTable,
-            ],
-            if (srv.status.topProcs.isNotEmpty) ...[
-              UIs.height13,
-              ..._buildComputeProcsAndSlots(
-                srv,
-                inlinePlugins: inlinePlugins,
-                standalone: false,
-              ),
-            ],
-            ],
-          ),
-        );
-      },
-    );
-  }
-
   Widget _topProcsTable(
     ServerState srv, {
     bool standalone = false,
@@ -610,11 +401,11 @@ extension on _ServerDetailPageState {
         : null,
   );
 
-  List<Widget> _buildComputeProcsAndSlots(
+  Widget? _buildTopProcsCard(
     ServerState srv, {
-    required List<ffi.PluginInfo> inlinePlugins,
-    required bool standalone,
+    List<ffi.PluginInfo> inlinePlugins = const [],
   }) {
+    if (srv.status.topProcs.isEmpty) return null;
     final hasShell = ServerCapabilities.ofSpi(
       srv.spi,
       granted: srv.agentAccess,
@@ -628,317 +419,96 @@ extension on _ServerDetailPageState {
     final remainingInline = hasShell
         ? inlinePlugins.where((p) => p.id != 'serverbox.process').toList()
         : inlinePlugins;
-    return [
-      if (hasProcessInline)
-        Consumer(
-          builder: (ctx, procRef, _) => _topProcsTable(
-            srv,
-            standalone: standalone,
-            meta: readProcessSummary(procRef, srv.spi.id)?.badgeText(ctx.l10n),
-          ),
-        )
-      else
-        _topProcsTable(srv, standalone: standalone),
-      if (remainingInline.isNotEmpty)
-        PluginInlineSlotGroup(
-          plugins: remainingInline,
-          serverId: srv.spi.id,
-          style: _layoutStyle,
-        ),
-    ];
-  }
-
-  Widget? _buildBentoTopProcsCard(
-    ServerState srv, {
-    List<ffi.PluginInfo> inlinePlugins = const [],
-  }) {
-    if (srv.status.topProcs.isEmpty) return null;
-    final hasShell = ServerCapabilities.ofSpi(
-      srv.spi,
-      granted: srv.agentAccess,
-    ).shell;
-    final hasProcessInline = inlinePlugins.any((p) => p.id == 'serverbox.process');
-    final remainingInline = hasShell
-        ? inlinePlugins.where((p) => p.id != 'serverbox.process').toList()
-        : inlinePlugins;
     return CardX(
       radius: BorderRadius.circular(14),
       child: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-            Padding(
-              padding: EdgeInsets.fromLTRB(
-                16,
-                14,
-                16,
-                remainingInline.isNotEmpty ? 10 : 13,
-              ),
-              child: hasProcessInline
-                  ? Consumer(
-                      builder: (ctx, procRef, _) => _topProcsTable(
-                        srv,
-                        standalone: true,
-                        meta: readProcessSummary(
-                          procRef,
-                          srv.spi.id,
-                        )?.badgeText(ctx.l10n),
-                      ),
-                    )
-                  : _topProcsTable(srv, standalone: true),
+          Padding(
+            padding: EdgeInsets.fromLTRB(
+              16,
+              14,
+              16,
+              remainingInline.isNotEmpty ? 10 : 13,
             ),
-            if (remainingInline.isNotEmpty)
-              PluginInlineSlotGroup(
-                plugins: remainingInline,
-                serverId: srv.spi.id,
-                style: _layoutStyle,
-              ),
-          ],
-        ),
-      );
+            child: hasProcessInline
+                ? Consumer(
+                    builder: (ctx, procRef, _) => _topProcsTable(
+                      srv,
+                      standalone: true,
+                      meta: readProcessSummary(
+                        procRef,
+                        srv.spi.id,
+                      )?.badgeText(ctx.l10n),
+                    ),
+                  )
+                : _topProcsTable(srv, standalone: true),
+          ),
+          if (remainingInline.isNotEmpty)
+            PluginInlineSlotGroup(
+              plugins: remainingInline,
+              serverId: srv.spi.id,
+            ),
+        ],
+      ),
+    );
   }
 
-  Widget _buildMatrixHeader(
-    ServerState srv, {
-    required StatusLayoutStyle style,
-  }) {
+  Widget _buildMatrixHeader(ServerState srv) {
     if (widget.barHostsControls) {
       return UIs.placeholder;
     }
     return LayoutBuilder(
       builder: (context, cons) {
         final wideChips = cons.maxWidth >= 460;
-        return Padding(
-          padding: const EdgeInsets.fromLTRB(4, 2, 4, 4),
-          child: Row(
-            children: [
-              DetailChartModeToggle(
-                mode: DetailChartMode.matrix,
-                style: style,
-                onChanged: (m) => ref
-                    .read(detailChartModeProvider(srv.spi.id).notifier)
-                    .setMode(m),
-              ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: Align(
-                  alignment: AlignmentDirectional.centerEnd,
-                  child: SingleChildScrollView(
-                    scrollDirection: Axis.horizontal,
-                    reverse: true,
-                    child: _buildRangeChips(srv, wide: wideChips, style: style),
-                  ),
+        final row = Row(
+          children: [
+            const Expanded(
+              child: Text(
+                '2×2',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w600,
                 ),
               ),
-            ],
+            ),
+            const SizedBox(width: 8),
+            Flexible(
+              flex: 4,
+              child: SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                reverse: true,
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    DetailChartModeToggle(
+                      mode: DetailChartMode.matrix,
+                      onChanged: (m) => ref
+                          .read(detailChartModeProvider(srv.spi.id).notifier)
+                          .setMode(m),
+                    ),
+                    const SizedBox(width: 7),
+                    _buildRangeChips(srv, wide: wideChips),
+                  ],
+                ),
+              ),
+            ),
+          ],
+        );
+        return CardX(
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 8),
+            child: row,
           ),
         );
       },
     );
   }
 
-  Widget _buildCrispFocusSection(
-    ServerState srv,
-    DetailMetric m,
-    List<DetailMetric> allMetrics,
-    MetricWindow w, {
-    required bool wide,
-    required bool canMatrix,
-  }) {
-    final scheme = Theme.of(context).colorScheme;
-    final hairline = scheme.outlineVariant.withValues(alpha: 0.48);
-    final axis = _chartWindow(srv, m, w);
-    final chart = ServerChartHero(
-      id: srv.spi.id,
-      enabled: !widget.bare,
-      child: _buildFocusChart(
-        srv,
-        m,
-        w,
-        axis,
-        wide: wide,
-        style: StatusLayoutStyle.crisp,
-      ),
-    );
-    final stats = _focusStats(m, w, axis, wide: wide);
-    final device = _buildDeviceControl(srv, m, w);
-    final note = _historyNote(srv, wide: wide);
-
-    final controlsInTopBar = widget.barHostsControls;
-    return KeyedSubtree(
-      key: _focusCardKey,
-      child: LayoutBuilder(
-        builder: (_, cons) {
-          final wideChips = wide && cons.maxWidth >= 540;
-          final fullToggle = cons.maxWidth >= 520;
-          final showHeadNote = wide && note != null && cons.maxWidth >= 680;
-          final hasTrailing =
-              (wide && device != null) || showHeadNote || !controlsInTopBar;
-          return Container(
-            padding: const EdgeInsets.fromLTRB(4, 2, 4, 12),
-            decoration: BoxDecoration(
-              border: Border(bottom: BorderSide(color: hairline, width: 0.8)),
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Row(
-                  children: [
-                    Expanded(
-                      flex: 3,
-                      child: DetailMetricPills(
-                        metrics: allMetrics,
-                        selected: m.kind,
-                        style: StatusLayoutStyle.crisp,
-                        onSelect: _selectMetric,
-                      ),
-                    ),
-                    if (hasTrailing) ...[
-                      const SizedBox(width: 8),
-                      Flexible(
-                        flex: 2,
-                        child: Align(
-                          alignment: Alignment.centerRight,
-                          child: SingleChildScrollView(
-                            scrollDirection: Axis.horizontal,
-                            reverse: true,
-                            child: Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                if (wide && device != null) ...[
-                                  device,
-                                  const SizedBox(width: 8),
-                                ],
-                                if (showHeadNote) ...[
-                                  Text(note, style: UIs.text11Grey),
-                                  const SizedBox(width: 8),
-                                ],
-                                if (!controlsInTopBar) ...[
-                                  if (canMatrix) ...[
-                                    _buildCompactModeBtn(
-                                      full: fullToggle,
-                                      style: StatusLayoutStyle.crisp,
-                                    ),
-                                    const SizedBox(width: 6),
-                                  ],
-                                  _buildRangeChips(
-                                    srv,
-                                    wide: wideChips,
-                                    style: StatusLayoutStyle.crisp,
-                                  ),
-                                ],
-                              ],
-                            ),
-                          ),
-                        ),
-                      ),
-                    ],
-                  ],
-                ),
-                const SizedBox(height: 10),
-                ServerDetailEased(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      if (wide)
-                        Row(
-                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                          crossAxisAlignment: CrossAxisAlignment.end,
-                          children: [
-                            Flexible(
-                              child: Row(
-                                mainAxisSize: MainAxisSize.min,
-                                crossAxisAlignment: CrossAxisAlignment.end,
-                                children: [
-                                  ConstrainedBox(
-                                    constraints: const BoxConstraints(
-                                      maxWidth: 180,
-                                    ),
-                                    child: Text(
-                                      m.value,
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: UIs.text27.copyWith(
-                                        fontWeight: FontWeight.w700,
-                                        fontFeatures: kTabularFigures,
-                                      ),
-                                    ),
-                                  ),
-                                  const SizedBox(width: 9),
-                                  Flexible(
-                                    child: ServerDetailFacts(
-                                      note: m.bigNote,
-                                      stats: const [],
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                            if (stats.isNotEmpty)
-                              Flexible(
-                                child: SingleChildScrollView(
-                                  scrollDirection: Axis.horizontal,
-                                  reverse: true,
-                                  child: ServerDetailStats(stats: stats),
-                                ),
-                              ),
-                          ],
-                        )
-                      else ...[
-                        Row(
-                          crossAxisAlignment: CrossAxisAlignment.end,
-                          children: [
-                            ConstrainedBox(
-                              constraints: const BoxConstraints(maxWidth: 168),
-                              child: Text(
-                                m.value,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: UIs.text27.copyWith(
-                                  fontWeight: FontWeight.w700,
-                                  fontFeatures: kTabularFigures,
-                                ),
-                              ),
-                            ),
-                            const SizedBox(width: 9),
-                            Expanded(
-                              child: ServerDetailFacts(
-                                note: m.bigNote,
-                                stats: stats,
-                              ),
-                            ),
-                          ],
-                        ),
-                        if (note != null || device != null) ...[
-                          UIs.height7,
-                          Row(
-                            children: [
-                              Expanded(
-                                child: Text(
-                                  note ?? '',
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: UIs.text11Grey,
-                                ),
-                              ),
-                              ?device,
-                            ],
-                          ),
-                        ],
-                      ],
-                    ],
-                  ),
-                ),
-                ServerDetailEased(child: chart),
-              ],
-            ),
-          );
-        },
-      ),
-    );
-  }
-
-  Widget _buildBentoFocusCard(
+  Widget _buildFocusCard(
     ServerState srv,
     DetailMetric m,
     List<DetailMetric> allMetrics,
@@ -956,7 +526,6 @@ extension on _ServerDetailPageState {
         w,
         axis,
         wide: wide,
-        style: StatusLayoutStyle.bento,
         heightOverride: wide ? 184.0 : null,
       ),
     );
@@ -991,7 +560,7 @@ extension on _ServerDetailPageState {
                 final showNote = wide && note != null && box.maxWidth >= 560;
                 final rangeTag = _rangeLabel(wide: false).toUpperCase();
                 final controlsInTopBar = widget.barHostsControls;
-                final inTop4Kpi = BentoKpiStrip.pickTop4(
+                final inTop4Kpi = DetailKpiStrip.pickTop4(
                   allMetrics,
                 ).any((e) => e.kind == m.kind);
                 return Column(
@@ -1068,7 +637,6 @@ extension on _ServerDetailPageState {
                                 child: DetailMetricPills(
                                   metrics: allMetrics,
                                   selected: m.kind,
-                                  style: StatusLayoutStyle.bento,
                                   showValues: false,
                                   onSelect: _selectMetric,
                                 ),
@@ -1147,14 +715,12 @@ extension on _ServerDetailPageState {
                                       if (canMatrix) ...[
                                         _buildCompactModeBtn(
                                           full: fullToggle,
-                                          style: StatusLayoutStyle.bento,
                                         ),
                                         const SizedBox(width: 6),
                                       ],
                                       _buildRangeChips(
                                         srv,
                                         wide: wideChips,
-                                        style: StatusLayoutStyle.bento,
                                       ),
                                     ],
                                   ),
@@ -1168,7 +734,6 @@ extension on _ServerDetailPageState {
                       DetailMetricPills(
                         metrics: allMetrics,
                         selected: m.kind,
-                        style: StatusLayoutStyle.bento,
                         onSelect: _selectMetric,
                       ),
                     ],
@@ -1218,7 +783,6 @@ extension on _ServerDetailPageState {
                         status: srv.status,
                         focus: m,
                         stats: stats,
-                        style: StatusLayoutStyle.bento,
                       ),
                   ],
                 );
@@ -1231,7 +795,6 @@ extension on _ServerDetailPageState {
 
   Widget _buildCompactModeBtn({
     required bool full,
-    required StatusLayoutStyle style,
   }) {
     final serverId = widget.args.spi.id;
     final mode = ref.read(detailChartModeProvider(serverId));
@@ -1241,11 +804,9 @@ extension on _ServerDetailPageState {
     if (full) {
       return DetailChartModeToggle(
         mode: mode,
-        style: style,
         onChanged: setMode,
       );
     }
-    final isCrisp = style == StatusLayoutStyle.crisp;
     final scheme = Theme.of(context).colorScheme;
     return Semantics(
       button: true,
@@ -1254,18 +815,10 @@ extension on _ServerDetailPageState {
       child: Tooltip(
         message: '2×2',
         child: Material(
-          color: isCrisp ? Colors.transparent : scheme.surfaceContainerHighest,
-          shape: isCrisp
-              ? RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(7),
-                  side: BorderSide(
-                    color: scheme.outlineVariant.withValues(alpha: 0.48),
-                    width: 0.8,
-                  ),
-                )
-              : const StadiumBorder(),
+          color: scheme.surfaceContainerHighest,
+          shape: const StadiumBorder(),
           child: InkWell(
-            borderRadius: BorderRadius.circular(isCrisp ? 7 : 30),
+            borderRadius: BorderRadius.circular(30),
             onTap: () => setMode(DetailChartMode.matrix),
             child: Padding(
               padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
@@ -1308,7 +861,6 @@ extension on _ServerDetailPageState {
     MetricWindow w,
     ({({int from, int to})? window, List<ChartBand> bands}) axis, {
     required bool wide,
-    StatusLayoutStyle style = StatusLayoutStyle.bento,
     double? heightOverride,
   }) {
     final height =
@@ -1339,7 +891,6 @@ extension on _ServerDetailPageState {
             : l10n.noStoredHistoryFor(m.label),
       );
     }
-    final isCrisp = style == StatusLayoutStyle.crisp;
     return FlightAnchor(
       binding: widget.chartAnchor,
       child: Visibility(
@@ -1358,8 +909,6 @@ extension on _ServerDetailPageState {
               binaryScale: m.binary,
               height: height,
               fill: true,
-              areaFill: !isCrisp,
-              showEndDot: isCrisp,
             ),
           ),
         ),
