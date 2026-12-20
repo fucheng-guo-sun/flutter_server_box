@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:server_box/core/extension/context/locale.dart' as app_locale;
+import 'package:server_box/data/model/app/menu/server_func.dart';
 import 'package:server_box/data/model/server/server.dart';
 import 'package:server_box/data/provider/server/single.dart';
 import 'package:server_box/data/res/status.dart';
@@ -162,5 +163,28 @@ void main() {
     await tester.tap(find.byIcon(Icons.visibility_outlined));
     await tester.pump();
     expect(find.text('192.168.1.9'), findsOneWidget);
+  });
+
+  testWidgets('topStrip does not emphasize the first available button', (
+    tester,
+  ) async {
+    final spi = seedSshServer(id: 'fb-4', name: 'Node', host: '10.0.0.9');
+    final state = ServerState(
+      spi: spi,
+      conn: ServerConn.finished,
+      status: InitStatus.status,
+    );
+
+    await pumpBar(tester, state: state, topStrip: true);
+
+    final termTextFinder = find.descendant(
+      of: find.byType(ServerFuncBar),
+      matching: find.text(ServerFuncBtn.terminal.toStr),
+    );
+    expect(termTextFinder, findsOneWidget);
+    final termText = tester.widget<Text>(termTextFinder);
+    final scheme = Theme.of(tester.element(termTextFinder)).colorScheme;
+    expect(termText.style?.fontWeight, FontWeight.w500);
+    expect(termText.style?.color, scheme.onSurface);
   });
 }

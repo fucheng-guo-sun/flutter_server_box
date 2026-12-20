@@ -642,10 +642,8 @@ extension _Bar on _ServerPageState {
     // with.
     if (ref.read(serversProvider).serverOrder.isEmpty) return;
     if (!context.isOnScreen) return;
-    // The tab is kept alive behind the others, so the wait above can finish
-    // after the user has moved on — and the overlay draws above every route,
-    // so it would point at a button on a page nobody is looking at. Null is
-    // "nobody said", which is this widget mounted outside the home page.
+    // Also honor currentHomeTabProvider when mounted outside HomePage's
+    // per-tab BackScope (e.g. standalone widget tests).
     final tab = ref.read(currentHomeTabProvider);
     if (tab != null && tab != AppTab.server) return;
 

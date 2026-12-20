@@ -2,7 +2,6 @@ import 'package:fl_lib/fl_lib.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:server_box/core/extension/context/locale.dart';
-import 'package:server_box/core/service/self_addr.dart';
 import 'package:server_box/data/model/app/scripts/cmd_types.dart';
 import 'package:server_box/data/model/server/block_device.dart';
 import 'package:server_box/data/model/server/server.dart';
@@ -17,7 +16,6 @@ import 'package:server_box/data/res/chart_palette.dart';
 import 'package:server_box/data/store/stores.dart';
 import 'package:server_box/view/page/server/card/style.dart';
 import 'package:server_box/view/page/server/chart.dart';
-import 'package:server_box/view/page/server/detail/info_card.dart';
 import 'package:server_box/view/page/server/detail/metric_model.dart';
 import 'package:server_box/view/widget/built_from.dart';
 import 'package:server_box/view/widget/edge_fade_scroll.dart';
@@ -150,7 +148,7 @@ final class DetailCrispTabNotifier extends Notifier<CrispSubsystemTab> {
 }
 
 /// Compact top host identity strip surfacing live transport/latency, OS,
-/// kernel, uptime, and a masked public IP quick toggle right above telemetry.
+/// hostname, and uptime right above telemetry.
 class DetailHostStrip extends StatelessWidget {
   const DetailHostStrip({
     super.key,
@@ -167,7 +165,6 @@ class DetailHostStrip extends StatelessWidget {
     final os = ss.more[StatusCmdType.sys];
     final uptime = ss.more[StatusCmdType.uptime];
     final host = ss.more[StatusCmdType.host];
-    final publicIp = SelfAddr.pick(ss.ips)?.address;
     final latency = srv.latencyMs;
 
     final facts = <String>[
@@ -176,13 +173,11 @@ class DetailHostStrip extends StatelessWidget {
       if (uptime != null && uptime.isNotEmpty) uptime,
       srv.transportBadge,
     ];
-    if (facts.isEmpty && latency == null && publicIp == null) {
+    if (facts.isEmpty && latency == null) {
       return UIs.placeholder;
     }
 
-    final scheme = Theme.of(context).colorScheme;
     final isCrisp = style == StatusLayoutStyle.crisp;
-    final hairline = scheme.outlineVariant.withValues(alpha: 0.48);
     final stale = serverStaleSince(srv) != null;
     final statusColor = stale ? StatePalette.warn : StatePalette.running;
 
@@ -224,37 +219,17 @@ class DetailHostStrip extends StatelessWidget {
           );
 
     final row = Wrap(
-      alignment: WrapAlignment.spaceBetween,
       crossAxisAlignment: WrapCrossAlignment.center,
-      spacing: 10,
-      runSpacing: 6,
+      spacing: 8,
+      runSpacing: 4,
       children: [
-        Wrap(
-          crossAxisAlignment: WrapCrossAlignment.center,
-          spacing: 8,
-          runSpacing: 4,
-          children: [
-            ?latencyBadge,
-            if (facts.isNotEmpty)
-              Text(
-                facts.join(' · '),
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: UIs.text12Grey.copyWith(fontFeatures: kTabularFigures),
-              ),
-          ],
-        ),
-        if (publicIp != null)
-          Container(
-            padding: const EdgeInsets.only(left: 8, right: 2),
-            decoration: BoxDecoration(
-              color: isCrisp
-                  ? Colors.transparent
-                  : scheme.surfaceContainerHighest.withValues(alpha: 0.55),
-              borderRadius: BorderRadius.circular(isCrisp ? 7 : 30),
-              border: isCrisp ? Border.all(color: hairline, width: 0.8) : null,
-            ),
-            child: SecretText(publicIp),
+        ?latencyBadge,
+        if (facts.isNotEmpty)
+          Text(
+            facts.join(' · '),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: UIs.text12Grey.copyWith(fontFeatures: kTabularFigures),
           ),
       ],
     );
