@@ -213,7 +213,11 @@ impl PluginStoreManager {
             .into_iter()
             .filter(|d| !d.is_zero())
             .fold(self.config.busy_timeout, Duration::min);
-        let acquire_timeout = self.config.read_timeout.max(self.config.write_timeout);
+        let acquire_timeout = [self.config.read_timeout, self.config.write_timeout]
+            .into_iter()
+            .filter(|d| !d.is_zero())
+            .max()
+            .unwrap_or(self.config.busy_timeout);
         let max_pages = (self.config.max_bytes / PAGE_SIZE).max(MIN_MAX_PAGES);
         let journal_limit = (self.config.max_bytes / 4).max(256 * 1024);
 
@@ -319,8 +323,8 @@ impl PluginStoreManager {
             .bind(updated_at_ms)
             .execute(&mut *tx)
             .await
-            .map(|r| r.rows_affected())
-            .unwrap_or(0);
+            .map_err(|e| map_sqlx_error("store purge", e))?
+            .rows_affected();
 
             // Exact UTF-8 byte accounting for overwrite delta and total quota.
             // Never write uncommitted figures back to `slot`'s cache before commit.
@@ -963,6 +967,18 @@ impl PluginStoreManager {
     pub fn root(&self) -> &Path {
         &self.root
     }
+
+    #[cfg(test)]
+    async fn close_all(&self) {
+        let slots: Vec<Arc<PluginSlot>> = self.slots.write().await.drain().map(|(_, s)| s).collect();
+        for slot in slots {
+            let _oguard = slot.open_lock.lock().await;
+            let store = slot.store.write().await.take();
+            if let Some(store) = store {
+                store.pool.close().await;
+            }
+        }
+    }
 }
 
 async fn init_schema(pool: &SqlitePool) -> Result<(), AppError> {
@@ -1546,15 +1562,18 @@ mod tests {
             },
         );
         setup_mgr.set("acme.slow", "b", "k", b"v1", None).await.unwrap();
-        drop(setup_mgr);
+        setup_mgr.close_all().await;
 
         let cfg = PluginStoreConfig {
             max_bytes: 1024 * 1024,
-            read_timeout: Duration::from_millis(300),
+            read_timeout: STORE_READ_TIMEOUT,
             write_timeout: Duration::from_millis(300),
             busy_timeout: Duration::from_millis(50),
         };
         let mgr = PluginStoreManager::with_config(root.clone(), cfg);
+        // Warm the pool before asserting on reads so CI cold-open / schema-init
+        // latency does not race against query deadlines.
+        assert!(mgr.open_existing("acme.slow").await.unwrap().is_some());
         assert_eq!(
             mgr.get("acme.slow", "b", "k").await.unwrap().as_deref(),
             Some(&b"v1"[..])
@@ -1575,6 +1594,22 @@ mod tests {
         assert!(matches!(write_err, AppError::DeadlineExceeded));
         assert!(t0.elapsed() < Duration::from_secs(2));
 
+        // Verify a non-zero read_timeout triggers DeadlineExceeded on a stalled read.
+        let short_read = PluginStoreManager::with_config(
+            root.clone(),
+            PluginStoreConfig {
+                read_timeout: Duration::from_millis(50),
+                ..cfg
+            },
+        );
+        let t_read = std::time::Instant::now();
+        let stalled_err = short_read
+            .run_read(std::future::pending::<Result<(), AppError>>())
+            .await
+            .unwrap_err();
+        assert!(matches!(stalled_err, AppError::DeadlineExceeded));
+        assert!(t_read.elapsed() < Duration::from_secs(2));
+
         // Verify a zero read_timeout fails immediately with DeadlineExceeded.
         let zero_read = PluginStoreManager::with_config(
             root.clone(),
@@ -1587,7 +1622,8 @@ mod tests {
         assert!(matches!(read_err, AppError::DeadlineExceeded));
 
         sqlx::query("ROLLBACK").execute(&mut blocker).await.unwrap();
-        drop(blocker);
+        blocker.close().await.unwrap();
+        mgr.close_all().await;
         let _ = std::fs::remove_dir_all(&root);
     }
 }

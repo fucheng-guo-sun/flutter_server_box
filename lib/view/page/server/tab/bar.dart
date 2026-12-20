@@ -609,7 +609,7 @@ extension _Bar on _ServerPageState {
     if (Stores.setting.globeGuided.fetch()) return;
     if (!Stores.setting.globeEnabled.fetch()) return;
     // Long enough for the launch notices to be up if there are any, so the
-    // `isCurrent` check below has something to see. They are dialogs on the
+    // `isOnScreen` check below has something to see. They are dialogs on the
     // root navigator and the guide draws above every route, so it would cover
     // one rather than wait for it.
     _globeGuideTimer = Timer(
@@ -642,6 +642,12 @@ extension _Bar on _ServerPageState {
     // with.
     if (ref.read(serversProvider).serverOrder.isEmpty) return;
     if (!context.isOnScreen) return;
+    // The tab is kept alive behind the others, so the wait above can finish
+    // after the user has moved on — and the overlay draws above every route,
+    // so it would point at a button on a page nobody is looking at. Null is
+    // "nobody said", which is this widget mounted outside the home page.
+    final tab = ref.read(currentHomeTabProvider);
+    if (tab != null && tab != AppTab.server) return;
 
     final overlay = Overlay.maybeOf(context, rootOverlay: true);
     if (overlay == null) return;

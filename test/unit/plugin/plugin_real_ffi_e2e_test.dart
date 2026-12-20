@@ -19,6 +19,7 @@ Future<Directory> _prepareNativeDemoDir(Directory tmp) async {
     final res = await Process.run('cargo', [
       'build',
       '--release',
+      '--locked',
       '--target',
       'wasm32-wasip2',
       '--manifest-path',
@@ -202,5 +203,6 @@ void main() {
         isFalse,
       );
     },
+    timeout: const Timeout(Duration(minutes: 3)),
   );
 }

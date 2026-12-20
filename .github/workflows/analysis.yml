@@ -178,7 +178,7 @@ jobs:
           # (`ios_multitasking_test.dart`, `privacy_manifest_test.dart`), the
           # Android backup policy (`android_backup_policy_test.dart`) and the
           # DMG release script (`macos_entitlements_test.dart`).
-          dart="$shared|^lib/|^test/|^integration_test/|^hook/|^native/tailscale/|^crates/|^third_party/|^plugins/|^scripts/plugin-dev\.py$|^macos/|^Cargo\.(toml|lock)$|^analysis_options\.yaml$|^docs/(schemas|examples)/|^gone:docs/src/content/docs/|^store/|^assets/|^\.claude/skills/serverbox-help/|^ios/[^/]+/(Info(-[A-Za-z]+)?\.plist|PrivacyInfo\.xcprivacy)$|^ios/Runner\.xcodeproj/project\.pbxproj$|^android/app/src/main/(AndroidManifest\.xml|res/xml/)|^scripts/release/(release-macos-dmg\.sh|verify_android_version_codes\.dart)$"
+          dart="$shared|^lib/|^test/|^integration_test/|^hook/|^native/tailscale/|^crates/|^third_party/|^plugins/|^monitor/examples/plugin-native-demo/|^scripts/plugin-dev\.py$|^macos/|^Cargo\.(toml|lock)$|^analysis_options\.yaml$|^docs/(schemas|examples)/|^gone:docs/src/content/docs/|^store/|^assets/|^\.claude/skills/serverbox-help/|^ios/[^/]+/(Info(-[A-Za-z]+)?\.plist|PrivacyInfo\.xcprivacy)$|^ios/Runner\.xcodeproj/project\.pbxproj$|^android/app/src/main/(AndroidManifest\.xml|res/xml/)|^scripts/release/(release-macos-dmg\.sh|verify_android_version_codes\.dart)$"
           emit dart "$dart"
           # What the plan below selects tests from; absent for everything.
           if [[ -n "$strict" ]]; then
@@ -1185,13 +1185,27 @@ jobs:
         with:
           step: restore
 
-      # `test/unit/plugin/plugin_real_ffi_e2e_test.dart` builds the guest demo
-      # component for wasm32-wasip2; install that target only for the shard that
-      # actually runs it.
-      - name: Add wasm32-wasip2 target for plugin E2E shard
+      # `test/unit/plugin/plugin_real_ffi_e2e_test.dart` runs the guest demo
+      # component for wasm32-wasip2; pin the toolchain, restore its cache, and
+      # pre-build it so cold compilation never eats the Dart test timeout.
+      - if: contains(matrix.files, 'plugin_real_ffi_e2e_test.dart')
+        uses: ./.github/actions/setup-rust-pinned
+
+      - if: contains(matrix.files, 'plugin_real_ffi_e2e_test.dart')
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          key: plugin-e2e-guest
+          workspaces: monitor/examples/plugin-native-demo -> ../../../target/app-guests
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+
+      - name: Build plugin E2E guest demo for wasm32-wasip2
         if: contains(matrix.files, 'plugin_real_ffi_e2e_test.dart')
         shell: bash
-        run: rustup target add wasm32-wasip2
+        run: |
+          rustup target add wasm32-wasip2
+          cargo build --release --locked --target wasm32-wasip2 \
+            --manifest-path monitor/examples/plugin-native-demo/Cargo.toml \
+            --target-dir target/app-guests
 
       # Through the environment: the paths are the pull request's.
       - name: Run tests
