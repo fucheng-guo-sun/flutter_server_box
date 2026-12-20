@@ -551,13 +551,16 @@ class SshExec implements CommandByteExec {
     final errDone = errSub.asFuture<void>().catchError((_) {});
 
     var cancelled = false;
+    var finished = false;
     unawaited(
       cancel.then((_) async {
+        if (finished) return;
         cancelled = true;
         try {
           session.kill(SSHSignal.TERM);
         } catch (_) {}
         await Future<void>.delayed(const Duration(milliseconds: 250));
+        if (finished) return;
         try {
           session.kill(SSHSignal.KILL);
         } catch (_) {}
@@ -590,6 +593,7 @@ class SshExec implements CommandByteExec {
         onTimeout: () => const <void>[],
       );
     } finally {
+      finished = true;
       await outSub.cancel();
       await errSub.cancel();
       try {

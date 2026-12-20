@@ -7343,4 +7343,61 @@ class AppLocalizationsFa extends AppLocalizations {
 
   @override
   String get snippetExited => 'خارج شد';
+
+  @override
+  String mountsFmt(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count نقطه اتصال',
+      one: '1 نقطه اتصال',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get networkInterfacesAndTcp => 'رابط‌های شبکه و TCP';
+
+  @override
+  String interfacesFmt(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count رابط',
+      one: '1 رابط',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String probesFmt(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count حسگر',
+      one: '1 حسگر',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String guestsFmt(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count مهمان',
+      one: '1 مهمان',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String runningCountFmt(int count) {
+    return '$count در حال اجرا';
+  }
+
+  @override
+  String shownGuestsOfFmt(int shown, int total) {
+    return '$shown از $total مهمان';
+  }
 }

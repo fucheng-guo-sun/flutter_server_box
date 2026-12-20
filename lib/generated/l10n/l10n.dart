@@ -12478,6 +12478,48 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Exited'**
   String get snippetExited;
+
+  /// Formatted count of mounted filesystems.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =1{1 mount} other{{count} mounts}}'**
+  String mountsFmt(int count);
+
+  /// Title of the network interfaces and TCP summary card.
+  ///
+  /// In en, this message translates to:
+  /// **'Network Interfaces & TCP'**
+  String get networkInterfacesAndTcp;
+
+  /// Formatted count of network interfaces.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =1{1 interface} other{{count} interfaces}}'**
+  String interfacesFmt(int count);
+
+  /// Formatted count of sensor probes.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =1{1 probe} other{{count} probes}}'**
+  String probesFmt(int count);
+
+  /// Formatted count of virtual machines and containers.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =1{1 guest} other{{count} guests}}'**
+  String guestsFmt(int count);
+
+  /// Formatted count of currently running guests.
+  ///
+  /// In en, this message translates to:
+  /// **'{count} running'**
+  String runningCountFmt(int count);
+
+  /// Footer noting how many guests are shown out of the total.
+  ///
+  /// In en, this message translates to:
+  /// **'{shown} of {total} guests'**
+  String shownGuestsOfFmt(int shown, int total);
 }
 
 class _AppLocalizationsDelegate

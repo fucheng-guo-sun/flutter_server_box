@@ -101,7 +101,7 @@ extension on _ServerDetailPageState {
 
     final title = l10n.filesystems;
     final meta = [
-      if (flat.isNotEmpty) '${flat.length} mounts',
+      if (flat.isNotEmpty) l10n.mountsFmt(flat.length),
       if (blocks.isNotEmpty) l10n.devicesFmt(blocks.length),
     ].join(' · ');
     final hasStorageInline = inlinePlugins.any((p) => p.id == 'serverbox.storage');
@@ -276,8 +276,8 @@ extension on _ServerDetailPageState {
     return _buildReadoutCard(
       cardKey: 'net_ifaces',
       icon: Icons.lan_outlined,
-      title: 'Network Interfaces & TCP',
-      meta: '${ifaces.length} interfaces',
+      title: l10n.networkInterfacesAndTcp,
+      meta: l10n.interfacesFmt(ifaces.length),
       header: const DetailNetTableHeader(),
       rows: [
         for (final (i, dev) in ifaces.indexed)
@@ -339,8 +339,8 @@ extension on _ServerDetailPageState {
       card: _buildReadoutCard(
         cardKey: 'sensor',
         icon: Icons.thermostat,
-        title: libL10n.temperature,
-        meta: '$count probes',
+        title: libL10n.sensors,
+        meta: l10n.probesFmt(count),
         extra: [
           DetailSensorsGrid(
             temps: temps,
@@ -485,9 +485,9 @@ extension on _ServerDetailPageState {
       cardKey: 'pve',
       icon: FontAwesome.server_solid,
       title: 'PVE',
-      meta: '${guests.length} guests',
+      meta: l10n.guestsFmt(guests.length),
       verdict: (
-        text: '$running running',
+        text: l10n.runningCountFmt(running),
         tone: running > 0 ? ReadoutVerdict.ok : ReadoutVerdict.idle,
       ),
       extra: [
@@ -498,7 +498,7 @@ extension on _ServerDetailPageState {
         ),
       ],
       footer: guests.length > 8
-          ? l10n.shownOfFmt(8, guests.length, 'guests')
+          ? l10n.shownGuestsOfFmt(8, guests.length)
           : '',
       onTap: openVirt,
       initiallyExpanded: true,

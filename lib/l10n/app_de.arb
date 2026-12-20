@@ -2056,5 +2056,12 @@
   "snippetSearchHint": "Name oder Befehl suchen",
   "snippetUntrustedWarn": "Über serverbox://-Link geöffnet — vor der Ausführung prüfen",
   "snippetRunAgain": "Erneut ausführen",
-  "snippetExited": "Beendet"
+  "snippetExited": "Beendet",
+  "mountsFmt": "{count, plural, =1{1 Einhängepunkt} other{{count} Einhängepunkte}}",
+  "networkInterfacesAndTcp": "Netzwerkschnittstellen & TCP",
+  "interfacesFmt": "{count, plural, =1{1 Schnittstelle} other{{count} Schnittstellen}}",
+  "probesFmt": "{count, plural, =1{1 Messfühler} other{{count} Messfühler}}",
+  "guestsFmt": "{count, plural, =1{1 Gast} other{{count} Gäste}}",
+  "runningCountFmt": "{count} aktiv",
+  "shownGuestsOfFmt": "{shown} von {total} Gästen"
 }

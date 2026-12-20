@@ -5,9 +5,15 @@
 import { ApiError, errorFrom, errorFromBody, fetchFor, readEventStream, requestFor } from '../lib/api'
 import type { ErrorBody } from '../lib/api'
 import type { InstalledApp } from '../types'
-import type { JobView as AppJobView } from '../../../sdk/serverbox-desk/src/protocol'
+import type { JobView as BaseAppJobView } from '../../../sdk/serverbox-desk/src/protocol'
 import type { ServerEntry } from '../lib/servers.svelte'
 import type { StoredWindow } from './windows.svelte'
+
+/// Monitor's `AppJobView`, including `hasOutput` when reported by newer agents
+/// so callers can distinguish plugin output from the backend's synthetic error line.
+export interface AppJobView extends BaseAppJobView {
+  hasOutput?: boolean
+}
 
 export interface PluginMetricValue {
   kind: 'gauge' | 'counter' | 'ratio' | 'text' | 'state'

@@ -100,7 +100,9 @@ class ServerOpenFuncBar extends ConsumerWidget {
         ? 0.0
         : (topStrip
               ? -kTopFuncStripHeight * 0.35
-              : kFuncBarHeight + MediaQuery.paddingOf(context).bottom + 16);
+              : funcBarHeightOf(context) +
+                    MediaQuery.paddingOf(context).bottom +
+                    24);
     return AnimatedBuilder(
       animation: open,
       child: RepaintBoundary(
@@ -120,14 +122,19 @@ class ServerOpenFuncBar extends ConsumerWidget {
       ),
       builder: (_, child) {
         final t = open.value;
+        final hidden = t <= 0.01;
         final translated = Transform.translate(
           offset: Offset(0, (1 - t) * rise),
-          child: IgnorePointer(ignoring: t <= 0.01, child: child),
+          child: IgnorePointer(ignoring: hidden, child: child),
         );
         // Only apply Opacity to the solid topStrip; floatingDock carries a
         // BackdropFilter and sliding it avoids a full-size offscreen saveLayer.
-        if (!topStrip) return translated;
-        return Opacity(opacity: t.clamp(0.0, 1.0), child: translated);
+        final visual = topStrip
+            ? Opacity(opacity: t.clamp(0.0, 1.0), child: translated)
+            : translated;
+        // Keep the dock offstage when closed so reduced motion (rise == 0)
+        // never leaves it painted over the server list.
+        return Offstage(offstage: hidden, child: visual);
       },
     );
   }

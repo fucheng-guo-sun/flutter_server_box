@@ -7300,4 +7300,37 @@ class AppLocalizationsTr extends AppLocalizations {
 
   @override
   String get snippetExited => 'Çıkıldı';
+
+  @override
+  String mountsFmt(int count) {
+    return '$count bağlama';
+  }
+
+  @override
+  String get networkInterfacesAndTcp => 'Ağ Arayüzleri ve TCP';
+
+  @override
+  String interfacesFmt(int count) {
+    return '$count arayüz';
+  }
+
+  @override
+  String probesFmt(int count) {
+    return '$count algılayıcı';
+  }
+
+  @override
+  String guestsFmt(int count) {
+    return '$count guest';
+  }
+
+  @override
+  String runningCountFmt(int count) {
+    return '$count çalışıyor';
+  }
+
+  @override
+  String shownGuestsOfFmt(int shown, int total) {
+    return '$total guest\'ten $shown';
+  }
 }

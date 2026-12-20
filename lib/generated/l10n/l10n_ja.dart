@@ -7039,4 +7039,37 @@ class AppLocalizationsJa extends AppLocalizations {
 
   @override
   String get snippetExited => '終了';
+
+  @override
+  String mountsFmt(int count) {
+    return '$count 個のマウント';
+  }
+
+  @override
+  String get networkInterfacesAndTcp => 'ネットワークインターフェースと TCP';
+
+  @override
+  String interfacesFmt(int count) {
+    return '$count 個のインターフェース';
+  }
+
+  @override
+  String probesFmt(int count) {
+    return '$count 個のプローブ';
+  }
+
+  @override
+  String guestsFmt(int count) {
+    return '$count 台のゲスト';
+  }
+
+  @override
+  String runningCountFmt(int count) {
+    return '$count 台稼働中';
+  }
+
+  @override
+  String shownGuestsOfFmt(int shown, int total) {
+    return '$total 台中 $shown 台のゲスト';
+  }
 }

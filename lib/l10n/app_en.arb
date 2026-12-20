@@ -8681,5 +8681,66 @@
   "snippetExited": "Exited",
   "@snippetExited": {
     "description": "Status label after a snippet shell finishes running."
+  },
+  "mountsFmt": "{count, plural, =1{1 mount} other{{count} mounts}}",
+  "@mountsFmt": {
+    "description": "Formatted count of mounted filesystems.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "networkInterfacesAndTcp": "Network Interfaces & TCP",
+  "@networkInterfacesAndTcp": {
+    "description": "Title of the network interfaces and TCP summary card."
+  },
+  "interfacesFmt": "{count, plural, =1{1 interface} other{{count} interfaces}}",
+  "@interfacesFmt": {
+    "description": "Formatted count of network interfaces.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "probesFmt": "{count, plural, =1{1 probe} other{{count} probes}}",
+  "@probesFmt": {
+    "description": "Formatted count of sensor probes.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "guestsFmt": "{count, plural, =1{1 guest} other{{count} guests}}",
+  "@guestsFmt": {
+    "description": "Formatted count of virtual machines and containers.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "runningCountFmt": "{count} running",
+  "@runningCountFmt": {
+    "description": "Formatted count of currently running guests.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "shownGuestsOfFmt": "{shown} of {total} guests",
+  "@shownGuestsOfFmt": {
+    "description": "Footer noting how many guests are shown out of the total.",
+    "placeholders": {
+      "shown": {
+        "type": "int"
+      },
+      "total": {
+        "type": "int"
+      }
+    }
   }
 }

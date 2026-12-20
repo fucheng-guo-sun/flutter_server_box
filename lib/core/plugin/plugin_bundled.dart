@@ -131,18 +131,49 @@ Future<Uint8List?> defaultBundledAssetLoader(String assetPath) async {
 final class BundledPluginTracker {
   final File _file;
   final File _autoGrantedFile;
-  Future<void> _serial = Future<void>.value();
+  final String _rootDir;
+  static final Map<String, Future<void>> _serialByRoot = {};
   static int _tmpSeq = 0;
 
   BundledPluginTracker(String pluginRootDir)
-    : _file = File(p.join(pluginRootDir, 'bundled_dismissed.json')),
+    : _rootDir = pluginRootDir,
+      _file = File(p.join(pluginRootDir, 'bundled_dismissed.json')),
       _autoGrantedFile = File(
         p.join(pluginRootDir, 'bundled_auto_granted.json'),
       );
 
+  /// Resolves symlinks via the nearest existing parent directory so paths like
+  /// `/var/.../plugins` and `/private/var/.../plugins` share the same key even
+  /// before the directory exists.
+  static String canonicalizeDirSync(String rawPath) {
+    var current = p.normalize(p.absolute(rawPath));
+    final tail = <String>[];
+    while (true) {
+      try {
+        final resolved = Directory(current).resolveSymbolicLinksSync();
+        return tail.isEmpty
+            ? resolved
+            : p.joinAll([resolved, ...tail.reversed]);
+      } on FileSystemException {
+        final parent = p.dirname(current);
+        if (parent == current) return p.canonicalize(rawPath);
+        tail.add(p.basename(current));
+        current = parent;
+      }
+    }
+  }
+
   Future<T> _serialized<T>(Future<T> Function() fn) {
-    final next = _serial.then((_) => fn());
-    _serial = next.then((_) {}, onError: (_) {});
+    final key = canonicalizeDirSync(_rootDir);
+    final prev = _serialByRoot[key] ?? Future<void>.value();
+    final next = prev.then((_) => fn());
+    final tail = next.then((_) {}, onError: (_) {});
+    _serialByRoot[key] = tail;
+    tail.whenComplete(() {
+      if (identical(_serialByRoot[key], tail)) {
+        _serialByRoot.remove(key);
+      }
+    });
     return next;
   }
 
@@ -186,6 +217,10 @@ final class BundledPluginTracker {
     await _saveSetUnlocked(_autoGrantedFile, set);
   });
 
+  Future<void> replaceDismissed(Set<String> pluginIds) => _serialized(() async {
+    await _saveSetUnlocked(_file, pluginIds);
+  });
+
   Future<void> _saveSetUnlocked(File target, Set<String> set) async {
     await target.parent.create(recursive: true);
     final tmp = File('${target.path}.tmp.$pid.${++_tmpSeq}');
@@ -212,6 +247,11 @@ final class BundledPluginTracker {
       return false;
     }
     if (installedVersion == null) return true;
+    if (installedSigner == null &&
+        bundledSigner != null &&
+        installedVersion == def.version) {
+      return true;
+    }
     return PluginCatalog.isUpdateAvailable(def.version, installedVersion);
   }
 }

@@ -52,6 +52,32 @@ pub enum ServiceManagerType {
     Openrc,
 }
 
+pub fn is_safe_init_name(name: &str) -> bool {
+    !name.is_empty()
+        && !name.starts_with('-')
+        && !name.contains(['/', '\\', '\n', '\r', '\0'])
+        && name != "."
+        && name != ".."
+}
+
+/// Validates that `unit.name` is safe to pass to `manager`'s CLI commands.
+/// systemd accepts leading dashes (e.g. `-.mount`) because commands pass `--`.
+pub fn validate_unit_name(
+    manager: ServiceManagerType,
+    unit: &ServiceUnit,
+) -> Result<(), &'static str> {
+    match manager {
+        ServiceManagerType::Systemd => Ok(()),
+        ServiceManagerType::Openrc | ServiceManagerType::Procd => {
+            if is_safe_init_name(&unit.name) {
+                Ok(())
+            } else {
+                Err("invalid service unit name")
+            }
+        }
+    }
+}
+
 impl ServiceManagerType {
     pub fn display_name(self) -> &'static str {
         match self {
@@ -555,6 +581,8 @@ impl ServiceManagerType {
                 action.as_str()
             ),
             Self::Openrc => {
+                // OpenRC `rc-service`/`rc-update` do not consistently accept `--`
+                // across versions; leading `-` and `/` are rejected by `validate_unit_name`.
                 let name = shell_quote_unix(&unit.name);
                 match action {
                     ServiceAction::Enable => format!("rc-update add {name} default"),
@@ -636,6 +664,7 @@ impl ServiceManagerType {
                 "{} status",
                 shell_quote_unix(&format!("/etc/init.d/{}", unit.name))
             ),
+            // OpenRC `rc-service` does not consistently accept `--`; names are validated first.
             Self::Openrc => format!("rc-service {} status", shell_quote_unix(&unit.name)),
         }
     }
@@ -871,7 +900,7 @@ pub fn parse_details(output: &str) -> SystemdDetails {
     let lines: Vec<&str> = output.split('\n').collect();
     let (mut sampled_at_millis, start) = match lines.first() {
         Some(first) => match first.trim().parse::<i64>() {
-            Ok(seconds) => (Some(seconds * 1000), 1),
+            Ok(seconds) => (seconds.checked_mul(1000), 1),
             Err(_) => (None, 0),
         },
         None => (None, 0),
@@ -894,8 +923,10 @@ pub fn parse_details(output: &str) -> SystemdDetails {
             continue;
         }
         if let Some(ts_str) = trimmed.strip_prefix("__SBM_NOW__=") {
-            if let Ok(seconds) = ts_str.trim().parse::<i64>() {
-                sampled_at_millis = Some(seconds * 1000);
+            if let Ok(seconds) = ts_str.trim().parse::<i64>()
+                && let Some(ms) = seconds.checked_mul(1000)
+            {
+                sampled_at_millis = Some(ms);
             }
             continue;
         }
@@ -962,7 +993,15 @@ pub fn parse_timestamp(value: &str) -> Option<i64> {
     let hour: u32 = parse_ascii_digits(&tail[11..13])?;
     let minute: u32 = parse_ascii_digits(&tail[14..16])?;
     let second: u32 = parse_ascii_digits(&tail[17..19])?;
-    if !(1..=12).contains(&month) || !(1..=31).contains(&day) || hour > 23 || minute > 59 || second > 60 {
+    let is_leap = (year % 4 == 0 && year % 100 != 0) || year % 400 == 0;
+    let max_day = match month {
+        1 | 3 | 5 | 7 | 8 | 10 | 12 => 31,
+        4 | 6 | 9 | 11 => 30,
+        2 if is_leap => 29,
+        2 => 28,
+        _ => return None,
+    };
+    if day < 1 || day > max_day || hour > 23 || minute > 59 || second > 60 {
         return None;
     }
     Some(utc_millis(year, month, day, hour, minute, second))
@@ -1170,7 +1209,7 @@ pub fn parse_procd_catalog(output: &str) -> BTreeMap<String, bool> {
     let mut services = BTreeMap::new();
     for line in output.split('\n') {
         let parts: Vec<&str> = line.trim().split('\t').collect();
-        if parts.len() != 2 || parts[0].is_empty() {
+        if parts.len() != 2 || !is_safe_init_name(parts[0]) {
             continue;
         }
         services.insert(parts[0].to_string(), parts[1] == "1");
@@ -1339,7 +1378,7 @@ pub fn parse_openrc_catalog(output: &str) -> BTreeSet<String> {
     output
         .split('\n')
         .map(str::trim)
-        .filter(|line| !line.is_empty())
+        .filter(|line| is_safe_init_name(line))
         .map(str::to_string)
         .collect()
 }
@@ -1360,7 +1399,7 @@ pub fn parse_openrc_status(output: &str) -> HashMap<String, ServiceState> {
             continue;
         }
         let name = left.trim();
-        if name.is_empty() || name.contains(char::is_whitespace) {
+        if !is_safe_init_name(name) || name.contains(char::is_whitespace) {
             continue;
         }
         let state_trimmed = state_raw.trim();
@@ -1381,7 +1420,7 @@ pub fn parse_openrc_enabled(output: &str) -> BTreeSet<String> {
             continue;
         };
         let name = left.trim();
-        if name.is_empty()
+        if !is_safe_init_name(name)
             || name.contains(char::is_whitespace)
             || name.eq_ignore_ascii_case("service")
         {
@@ -1533,8 +1572,14 @@ __SBM_NOW__=1770000000
         assert_eq!(parse_timestamp("Thu 1970-01-01 00:00:00 UTC"), Some(0));
         assert_eq!(parse_timestamp("Wed 2026-09-16 04:04:31 UTC"), Some(1_789_531_471_000));
         assert_eq!(parse_timestamp("Wed 2026-09-16 04:04:31 CST"), None);
+        assert_eq!(parse_timestamp("Sat 2024-02-29 00:00:00 UTC"), Some(1_709_164_800_000));
+        assert_eq!(parse_timestamp("Sun 2026-02-29 00:00:00 UTC"), None);
+        assert_eq!(parse_timestamp("Thu 1900-02-29 00:00:00 UTC"), None);
+        assert_eq!(parse_timestamp("Tue 2000-02-29 00:00:00 UTC"), Some(951_782_400_000));
+        assert_eq!(parse_timestamp("Fri 2026-04-31 00:00:00 UTC"), None);
         assert_eq!(parse_timestamp("n/a"), None);
         assert_eq!(parse_timestamp(""), None);
+        assert_eq!(parse_details("9999999999999999999\n").sampled_at_millis, None);
     }
 
     #[test]
@@ -1606,6 +1651,14 @@ __SBM_NOW__=1770000000
             ServiceManagerType::Systemd.unit_status_command(&root_mount),
             "systemctl status --no-pager --full -- '-.mount'"
         );
+        assert!(validate_unit_name(ServiceManagerType::Systemd, &root_mount).is_ok());
+        let bad_openrc = ServiceUnit::new("-help", ServiceUnitType::Service, ServiceScope::System, ServiceState::Unknown);
+        assert!(validate_unit_name(ServiceManagerType::Openrc, &bad_openrc).is_err());
+        let bad_procd = ServiceUnit::new("../etc/passwd", ServiceUnitType::Service, ServiceScope::System, ServiceState::Unknown);
+        assert!(validate_unit_name(ServiceManagerType::Procd, &bad_procd).is_err());
+        for bad in ["a\nb", "a\rb", "a\0b", "a\\b"] {
+            assert!(!is_safe_init_name(bad));
+        }
     }
 
     #[test]

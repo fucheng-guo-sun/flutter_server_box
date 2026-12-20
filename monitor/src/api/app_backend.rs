@@ -30,7 +30,7 @@ use super::authz;
 use super::server::AppState;
 use super::ws::audit::{Action, Event, Kind as AuditKind, Outcome as AuditOutcome, peer_ip};
 use crate::apps::runtime::{Ctx, Failure, Grant, Kind, LoadError, error_code};
-use crate::apps::{Outcome, Refusal};
+use crate::apps::{BeginError, Outcome, Refusal};
 use crate::stacks::job::JobState;
 
 async fn as_root(state: &AppState, script: &str, password: Option<&str>) -> Result<(), HttpResponse> {
@@ -146,11 +146,20 @@ async fn password(state: &AppState, user: i64, sudo: Option<Sudo>) -> Result<Opt
 
 /// What a request runs with: the app, the account, the permissions, the
 /// link it came by, and the sudo password it was given.
-async fn prepare(req: &HttpRequest, state: &Arc<AppState>, id: &str, body: &mut CallBody) -> Result<(Arc<crate::apps::runtime::Backend>, Ctx), HttpResponse> {
+async fn prepare(
+    req: &HttpRequest,
+    state: &Arc<AppState>,
+    id: &str,
+    body: &mut CallBody,
+    kind: Kind,
+) -> Result<(Arc<crate::apps::runtime::Backend>, Ctx), HttpResponse> {
     let caller = authz::jwt_caller(req, state).await?;
     if !(1..=64).contains(&body.function.len()) {
         return Err(refusal(400, "invalidArgument", "function"));
     }
+    // Capture lifecycle epoch before loading DB state so concurrent removal
+    // invalidates this invocation before it touches plugin storage or dirs.
+    let epoch = state.apps.probe_app_epoch(id);
     let (sha, permissions) = match approved(state, id).await {
         Ok(Some(v)) => v,
         Ok(None) => return Err(refusal(404, "notFound", "")),
@@ -167,6 +176,13 @@ async fn prepare(req: &HttpRequest, state: &Arc<AppState>, id: &str, body: &mut 
             LoadError::Invalid(_) => refusal(500, "internal", ""),
         }
     })?;
+    if state.apps.probe_app_epoch(id) != epoch {
+        return Err(refusal(404, "notFound", ""));
+    }
+    let ui_ok = kind != Kind::Ui || matches!(body.function.as_str(), "spec" | "action" | "card");
+    if !ui_ok || !backend.names(kind).contains(&body.function.as_str()) {
+        return Err(refusal(404, "unknownFunction", ""));
+    }
     let reach = caller.check(state, authz::is_secure(req, state)).map_err(|why| why.as_str().to_string());
     if body.sudo.is_some() {
         if let Err(ref why) = reach {
@@ -177,8 +193,11 @@ async fn prepare(req: &HttpRequest, state: &Arc<AppState>, id: &str, body: &mut 
         }
     }
     let password = password(state, caller.id, body.sudo.take()).await?;
+    if state.apps.probe_app_epoch(id) != epoch {
+        return Err(refusal(404, "notFound", ""));
+    }
     let grant = Grant { state: state.clone(), app: id.to_string(), user: caller.id, permissions, reach };
-    Ok((backend, Ctx::new(grant, password, None)))
+    Ok((backend, Ctx::new(grant, password, None, epoch)))
 }
 
 pub async fn call(
@@ -192,7 +211,7 @@ pub async fn call(
         return Ok(refusal(429, "unavailable", "busy"));
     };
     let sudo = body.sudo.is_some();
-    let (backend, ctx) = match prepare(&req, &state, &id, &mut body).await {
+    let (backend, ctx) = match prepare(&req, &state, &id, &mut body, Kind::Call).await {
         Ok(v) => v,
         Err(r) => return Ok(r),
     };
@@ -223,7 +242,7 @@ pub async fn ui(
         return Ok(refusal(429, "unavailable", "busy"));
     };
     let sudo = body.sudo.is_some();
-    let (backend, ctx) = match prepare(&req, &state, &id, &mut body).await {
+    let (backend, ctx) = match prepare(&req, &state, &id, &mut body, Kind::Ui).await {
         Ok(v) => v,
         Err(r) => return Ok(r),
     };
@@ -301,19 +320,20 @@ pub async fn start_job(
 ) -> Result<HttpResponse, WebError> {
     let mut body = body.into_inner();
     let sudo = body.sudo.is_some();
-    let (backend, ctx) = match prepare(&req, &state, &id, &mut body).await {
+    let (backend, ctx) = match prepare(&req, &state, &id, &mut body, Kind::Job).await {
         Ok(v) => v,
         Err(r) => return Ok(r),
     };
-    if !backend.names(Kind::Job).contains(&body.function.as_str()) {
-        return Ok(refusal(404, "unknownFunction", ""));
-    }
     let Ok(slot) = state.apps.job_slots.clone().try_acquire_owned() else {
         return Ok(refusal(429, "unavailable", "busy"));
     };
-    let Some(app_job) = state.apps.begin(&id, &body.function) else { return Ok(refusal(409, "unavailable", "busy")) };
+    let app_job = match state.apps.begin_if_epoch(&id, &body.function, ctx.expected_epoch()) {
+        Ok(job) => job,
+        Err(BeginError::StaleEpoch) => return Ok(refusal(404, "notFound", "")),
+        Err(BeginError::Busy) => return Ok(refusal(409, "unavailable", "busy")),
+    };
     record(&req, &state, format!("app {} job {}{}", id.as_str(), body.function, if sudo { " as root" } else { "" })).await;
-    let ctx = ctx.with_job(app_job.job.clone());
+    let ctx = ctx.with_job(app_job.clone());
     let (run, args, function) = (app_job.clone(), body.args, body.function);
     tokio::spawn(async move {
         let _slot = slot;

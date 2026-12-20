@@ -263,7 +263,8 @@ pub fn gpu_tone(util: Option<f64>, temp: Option<i64>) -> UiTone {
     }
 }
 
-pub fn build_rows(gpus: &[GpuItem]) -> Vec<Value> {
+pub fn build_rows(gpus: &[GpuItem], lang: Lang) -> Vec<Value> {
+    let fan_label = pick_zh_tw(lang, "Fan", "风扇", "風扇");
     gpus.iter()
         .take(MAX_UI_GPUS)
         .map(|g| {
@@ -276,7 +277,7 @@ pub fn build_rows(gpus: &[GpuItem]) -> Vec<Value> {
             }
             if let Some(f) = g.fan_speed {
                 let unit = if g.vendor == "nvidia" { "%" } else { " RPM" };
-                parts.push(format!("Fan {f}{unit}"));
+                parts.push(format!("{fan_label} {f}{unit}"));
             }
             if let Some(c) = g.clock_speed {
                 parts.push(format!("{c} MHz"));
@@ -300,7 +301,7 @@ pub fn build_rows(gpus: &[GpuItem]) -> Vec<Value> {
         .collect()
 }
 
-pub fn build_refresh_patch(gpus: &[GpuItem]) -> UiActionResult {
+pub fn build_refresh_patch(gpus: &[GpuItem], lang: Lang) -> UiActionResult {
     let bounded: Vec<GpuItem> = gpus
         .iter()
         .take(MAX_UI_GPUS)
@@ -316,12 +317,12 @@ pub fn build_refresh_patch(gpus: &[GpuItem]) -> UiActionResult {
         .collect();
     let raw_json = serde_json::to_string(&bounded).unwrap_or_else(|_| "[]".into());
     patch_from(json!({
-        "rows": build_rows(&bounded),
+        "rows": build_rows(&bounded, lang),
         "rawGpusJson": raw_json,
     }))
 }
 
-pub fn build_inspect_patch(payload: &Value) -> UiActionResult {
+pub fn build_inspect_patch(payload: &Value, lang: Lang) -> UiActionResult {
     let target_id = payload
         .get("id")
         .and_then(Value::as_str)
@@ -343,12 +344,22 @@ pub fn build_inspect_patch(payload: &Value) -> UiActionResult {
         })
         .and_then(|raw| serde_json::from_str(raw).ok())
         .unwrap_or_default();
-    let Some(gpu) = gpus
-        .iter()
-        .find(|g| g.id == target_id || truncate_utf8(&g.id, 64) == target_id)
-        .or_else(|| gpus.first())
-    else {
-        return UiActionResult::new();
+    let gpu = if target_id.is_empty() {
+        gpus.first()
+    } else {
+        gpus.iter()
+            .find(|g| g.id == target_id || truncate_utf8(&g.id, 64) == target_id)
+    };
+    let Some(gpu) = gpu else {
+        return UiActionResult::new().toast(
+            UiTone::Warning,
+            pick_zh_tw(
+                lang,
+                "Selected GPU is no longer available.",
+                "所选 GPU 已不可用。",
+                "所選 GPU 已無法使用。",
+            ),
+        );
     };
     let mut facts = Vec::new();
     let mut push_fact = |idx: usize, k: &str, v: String| {
@@ -358,26 +369,42 @@ pub fn build_inspect_patch(payload: &Value) -> UiActionResult {
             "v": truncate_utf8(&v, 96),
         }));
     };
-    push_fact(0, "Vendor", gpu.vendor.to_uppercase());
+    push_fact(
+        0,
+        pick_zh_tw(lang, "Vendor", "厂商", "廠商"),
+        gpu.vendor.to_uppercase(),
+    );
     push_fact(1, "ID", gpu.id.clone());
     if let Some(u) = gpu.utilization {
-        push_fact(2, "Utilization", format!("{u:.1}%"));
+        push_fact(
+            2,
+            pick_zh_tw(lang, "Utilization", "利用率", "使用率"),
+            format!("{u:.1}%"),
+        );
     }
     if let Some(t) = gpu.temperature {
-        push_fact(3, "Temperature", format!("{t}°C"));
+        push_fact(
+            3,
+            pick_zh_tw(lang, "Temperature", "温度", "溫度"),
+            format!("{t}°C"),
+        );
     }
     if let Some(m) = &gpu.memory {
-        push_fact(4, "Memory", format!("{} / {} {}", m.used, m.total, m.unit));
+        push_fact(
+            4,
+            pick_zh_tw(lang, "Memory", "显存", "顯示記憶體"),
+            format!("{} / {} {}", m.used, m.total, m.unit),
+        );
     }
     if let Some(p) = &gpu.power {
-        push_fact(5, "Power", p.clone());
+        push_fact(5, pick_zh_tw(lang, "Power", "功耗", "功耗"), p.clone());
     }
     if let Some(f) = gpu.fan_speed {
         let unit = if gpu.vendor == "nvidia" { "%" } else { " RPM" };
-        push_fact(6, "Fan", format!("{f}{unit}"));
+        push_fact(6, pick_zh_tw(lang, "Fan", "风扇", "風扇"), format!("{f}{unit}"));
     }
     if let Some(c) = gpu.clock_speed {
-        push_fact(7, "Clock", format!("{c} MHz"));
+        push_fact(7, pick_zh_tw(lang, "Clock", "频率", "時脈"), format!("{c} MHz"));
     }
 
     let procs: Vec<Value> = gpu
@@ -453,10 +480,13 @@ pub fn build_card_node(
             tone: Some(gpu_tone(None, Some(t.round() as i64))),
         });
     }
-    let mut caption = if count == 1 {
-        "1 GPU".to_string()
-    } else {
-        format!("{count} GPUs")
+    let mut caption = match (count, lang) {
+        (1, Lang::Zh) => "1 张 GPU".to_string(),
+        (1, Lang::ZhTw) => "1 張 GPU".to_string(),
+        (1, _) => "1 GPU".to_string(),
+        (n, Lang::Zh) => format!("{n} 张 GPU"),
+        (n, Lang::ZhTw) => format!("{n} 張 GPU"),
+        (n, _) => format!("{n} GPUs"),
     };
     if let Some(vp) = vram_pct.filter(|v| v.is_finite()) {
         caption.push_str(&format!(" · VRAM {vp:.0}%"));
@@ -604,15 +634,16 @@ mod guest {
         }
 
         fn action(action_id: String, payload_json: String) -> Result<String, Error> {
+            let lang = Lang::from_tag(&sbm::app::host::locale());
             let payload: Value =
                 serde_json::from_str(&payload_json).unwrap_or(Value::Object(Default::default()));
             let res = match action_id.as_str() {
                 "refresh" => {
                     let gpus = probe_live_gpus()?;
                     let _ = publish_gpus(&gpus);
-                    build_refresh_patch(&gpus)
+                    build_refresh_patch(&gpus, lang)
                 }
-                "inspect_gpu" => build_inspect_patch(&payload),
+                "inspect_gpu" => build_inspect_patch(&payload, lang),
                 _ => UiActionResult::new(),
             };
             res.to_json().map_err(|e| Error::Internal(e.to_string()))
@@ -736,6 +767,10 @@ mod guest {
             for item in results {
                 match item.payload {
                     probes::ProbePayload::CmdOutput(out) => {
+                        if out.status != 0 {
+                            saw_failed = true;
+                            continue;
+                        }
                         saw_ok = true;
                         let stdout = String::from_utf8_lossy(&out.stdout);
                         match item.probe_id.as_str() {
@@ -789,12 +824,15 @@ mod tests {
             fan_speed: Some(40),
             clock_speed: Some(2100),
         }];
-        let refresh = build_refresh_patch(&gpus);
+        let refresh = build_refresh_patch(&gpus, Lang::En);
         let raw_json = refresh.patch.get("rawGpusJson").unwrap().clone();
-        let inspect = build_inspect_patch(&json!({
-            "id": "0000:01:00.0",
-            "rawGpusJson": raw_json,
-        }));
+        let inspect = build_inspect_patch(
+            &json!({
+                "id": "0000:01:00.0",
+                "rawGpusJson": raw_json,
+            }),
+            Lang::En,
+        );
         assert_eq!(
             inspect.patch.get("sheetTitle").and_then(Value::as_str),
             Some("RTX 4090")
@@ -803,5 +841,21 @@ mod tests {
             .effects
             .iter()
             .any(|e| matches!(e, UiEffect::OpenSheet { sheet } if sheet == "gpu_detail")));
+
+        let missing = build_inspect_patch(
+            &json!({
+                "id": "missing:99",
+                "rawGpusJson": raw_json,
+            }),
+            Lang::En,
+        );
+        assert!(!missing
+            .effects
+            .iter()
+            .any(|e| matches!(e, UiEffect::OpenSheet { .. })));
+        assert!(missing
+            .effects
+            .iter()
+            .any(|e| matches!(e, UiEffect::Toast { message, .. } if message.contains("no longer available"))));
     }
 }

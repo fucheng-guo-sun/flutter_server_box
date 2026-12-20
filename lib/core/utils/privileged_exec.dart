@@ -6,6 +6,7 @@ import 'package:server_box/src/rust/api/exec_session.dart' show SudoEntry, sudoE
 
 abstract final class PrivilegedExec {
   static const _passwordlessProbe = 'true';
+  static const _streamDrainTimeout = Duration(seconds: 5);
 
   // The shell the script is fed to, in each of the ways into root
   // (`sbm_parser::sudo`).
@@ -157,9 +158,14 @@ abstract final class PrivilegedExec {
   }) async {
     final session = await exec.start(command);
     var finished = false;
+    var completed = false;
     unawaited(
       cancel?.then((_) {
-        if (!finished) session.kill();
+        if (!finished) {
+          try {
+            session.kill();
+          } catch (_) {}
+        }
       }),
     );
     final outSub = session.stdout.listen(
@@ -179,10 +185,16 @@ abstract final class PrivilegedExec {
       await Future.wait([
         outSub.asFuture<void>().catchError((_) {}),
         errSub.asFuture<void>().catchError((_) {}),
-      ]);
+      ]).timeout(_streamDrainTimeout, onTimeout: () => const <void>[]);
+      completed = true;
       return exitCode;
     } finally {
       finished = true;
+      if (!completed) {
+        try {
+          session.kill();
+        } catch (_) {}
+      }
       await outSub.cancel();
       await errSub.cancel();
     }

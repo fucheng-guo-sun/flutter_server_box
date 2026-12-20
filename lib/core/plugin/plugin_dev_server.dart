@@ -4,8 +4,11 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:flutter/foundation.dart';
+import 'package:logging/logging.dart';
 import 'package:server_box/core/utils/secure_token.dart';
 import 'package:server_box/src/rust/api/plugin.dart' as ffi;
+
+final _log = Logger('PluginDevServer');
 
 /// Callback invoked by [PluginDevServer] when a `.fsba` package is pushed for
 /// hot reload. Implementations must pass `approvePermissions: false` so pushed
@@ -32,6 +35,8 @@ final class PluginDevServer {
   static const _maxLogPayloadChars = 8192;
   static const _maxLogMessageChars = 1024;
   static const _maxRecentLogs = 40;
+  static const _maxWsInboundBytes = 1024;
+  static const _maxWsInboundFramesPerMin = 60;
 
   final ValueNotifier<bool> _running = ValueNotifier<bool>(false);
   final ValueNotifier<int> _logRevision = ValueNotifier<int>(0);
@@ -189,7 +194,12 @@ final class PluginDevServer {
     _armIdleTimer(seq);
 
     if (logStream != null) {
-      _logSub = logStream.listen((evt) => _broadcastJson(seq, evt));
+      _logSub = logStream.listen(
+        (evt) => _broadcastJson(seq, evt),
+        onError: (Object e, StackTrace s) {
+          _log.warning('Plugin dev log stream error', e, s);
+        },
+      );
     }
 
     _sub = server.listen(
@@ -249,14 +259,29 @@ final class PluginDevServer {
     }
   }
 
+  static String _formatUrlHost(String host) {
+    if (host.startsWith('[') && host.endsWith(']')) return host;
+    final parsed = InternetAddress.tryParse(host);
+    final firstColon = host.indexOf(':');
+    final hasMultipleColons =
+        firstColon != -1 && host.indexOf(':', firstColon + 1) != -1;
+    if (parsed?.type == InternetAddressType.IPv6 ||
+        hasMultipleColons ||
+        host.contains('%')) {
+      return '[$host]';
+    }
+    return host;
+  }
+
   /// Ready-to-paste curl snippet using the active address and ephemeral token.
   String? curlCommand({String? host}) {
     final target = host ?? _bindHost;
     if (!isRunning || _token == null || target == null || port == null) {
       return null;
     }
+    final formatted = _formatUrlHost(target);
     return 'curl -X POST -H "Authorization: Bearer $_token" '
-        '--data-binary @plugin.fsba http://$target:$port/reload';
+        '--data-binary @plugin.fsba http://$formatted:$port/reload';
   }
 
   /// Ready-to-paste dev CLI command supporting watch + hot reload + WS logs.
@@ -265,8 +290,9 @@ final class PluginDevServer {
     if (!isRunning || _token == null || target == null || port == null) {
       return null;
     }
+    final formatted = _formatUrlHost(target);
     return 'python3 scripts/plugin-dev.py watch '
-        '--url http://$target:$port --token $_token --build ./my-plugin';
+        '--url http://$formatted:$port --token $_token --build ./my-plugin';
   }
 
   /// Identifies valid Tailscale / CGNAT IPv4 addresses (`100.64.0.0/10`).
@@ -410,9 +436,44 @@ final class PluginDevServer {
     }
     ws.pingInterval = const Duration(seconds: 20);
     _logSockets.add(ws);
+    var inboundWindowStart = DateTime.now();
+    var inboundFrames = 0;
     ws.listen(
-      (_) {
-        if (seq == _lifecycleSeq) _armIdleTimer(seq);
+      (msg) {
+        if (seq != _lifecycleSeq) return;
+        final size = switch (msg) {
+          final String s =>
+            s.length > _maxWsInboundBytes
+                ? _maxWsInboundBytes + 1
+                : utf8.encode(s).length,
+          final List<int> b => b.length,
+          _ => _maxWsInboundBytes + 1,
+        };
+        if (size > _maxWsInboundBytes) {
+          _logSockets.remove(ws);
+          unawaited(
+            ws
+                .close(WebSocketStatus.messageTooBig, 'inbound frame rejected')
+                .catchError((_) {}),
+          );
+          return;
+        }
+        final now = DateTime.now();
+        if (now.difference(inboundWindowStart) >= const Duration(minutes: 1)) {
+          inboundWindowStart = now;
+          inboundFrames = 0;
+        }
+        inboundFrames++;
+        if (inboundFrames > _maxWsInboundFramesPerMin) {
+          _logSockets.remove(ws);
+          unawaited(
+            ws
+                .close(WebSocketStatus.policyViolation, 'rate limit exceeded')
+                .catchError((_) {}),
+          );
+          return;
+        }
+        _armIdleTimer(seq);
       },
       onError: (_) => _logSockets.remove(ws),
       onDone: () => _logSockets.remove(ws),
@@ -513,14 +574,15 @@ final class PluginDevServer {
         'message': 'reload rejected: ${e.runtimeType}',
       });
       await reply(422, {'error': e.runtimeType.toString()});
-    } catch (e) {
+    } catch (e, s) {
+      _log.warning('Plugin dev reload failed', e, s);
       _broadcastJson(seq, {
         'ts': DateTime.now().toUtc().toIso8601String(),
         'pluginId': 'dev-server',
         'level': 'error',
-        'message': 'reload error: $e',
+        'message': 'reload error: internalError',
       });
-      await reply(500, {'error': e.toString()});
+      await reply(500, const {'error': 'internalError'});
     }
   }
 }

@@ -7,6 +7,7 @@
 //! Task IDs embed a 64-bit content fingerprint (`line-<idx>-<fp>`) so concurrent
 //! external crontab modifications can never silently mutate or execute the wrong entry.
 
+use sbm_plugin_sdk::i18n::{Lang, pick_zh_tw};
 use serde::{Deserialize, Serialize};
 
 const CRON_MACROS: &[&str] = &[
@@ -196,10 +197,14 @@ impl CrontabDoc {
     }
 
     pub fn tasks_at(&self, now: Option<WallClock>) -> Vec<CronTask> {
+        self.tasks_at_lang(now, Lang::En)
+    }
+
+    pub fn tasks_at_lang(&self, now: Option<WallClock>, lang: Lang) -> Vec<CronTask> {
         let mut out = Vec::new();
         for (idx, line) in self.lines.iter().enumerate() {
             if let CrontabLine::Task { schedule, command, comment, enabled } = line {
-                out.push(build_cron_task(idx, schedule, command, comment, *enabled, now));
+                out.push(build_cron_task(idx, schedule, command, comment, *enabled, now, lang));
             }
         }
         out
@@ -216,12 +221,16 @@ impl CrontabDoc {
     }
 
     pub fn find_task(&self, id: &str) -> Result<CronTask, String> {
+        self.find_task_lang(id, Lang::En)
+    }
+
+    pub fn find_task_lang(&self, id: &str, lang: Lang) -> Result<CronTask, String> {
         let idx = self.resolve_index(id)?;
         let Some(CrontabLine::Task { schedule, command, comment, enabled }) = self.lines.get(idx)
         else {
             return Err("crontab changed concurrently; refresh and retry".into());
         };
-        Ok(build_cron_task(idx, schedule, command, comment, *enabled, None))
+        Ok(build_cron_task(idx, schedule, command, comment, *enabled, None, lang))
     }
 
     fn resolve_index(&self, id: &str) -> Result<usize, String> {
@@ -369,20 +378,46 @@ pub fn validate_comment(raw: &str) -> Result<String, String> {
     Ok(comment)
 }
 
-fn has_unescaped_percent(s: &str) -> bool {
+enum CronChar {
+    Char(char),
+    EscapedPercent,
+    PercentSplit,
+}
+
+/// Shared `crontab(5)` backslash/percent scanner so validation, comment
+/// splitting, and manual execution agree on `\\%` vs `\%`.
+fn scan_crontab_percent(s: &str, mut on_char: impl FnMut(CronChar)) {
     let mut escaped = false;
-    for b in s.bytes() {
+    for c in s.chars() {
         if escaped {
             escaped = false;
+            if c == '%' {
+                on_char(CronChar::EscapedPercent);
+            } else {
+                on_char(CronChar::Char('\\'));
+                on_char(CronChar::Char(c));
+            }
             continue;
         }
-        match b {
-            b'\\' => escaped = true,
-            b'%' => return true,
-            _ => {}
+        match c {
+            '\\' => escaped = true,
+            '%' => on_char(CronChar::PercentSplit),
+            _ => on_char(CronChar::Char(c)),
         }
     }
-    false
+    if escaped {
+        on_char(CronChar::Char('\\'));
+    }
+}
+
+fn has_unescaped_percent(s: &str) -> bool {
+    let mut found = false;
+    scan_crontab_percent(s, |ev| {
+        if matches!(ev, CronChar::PercentSplit) {
+            found = true;
+        }
+    });
+    found
 }
 
 pub fn validate_schedule(raw: &str) -> Result<String, String> {
@@ -533,9 +568,14 @@ fn split_five_fields(s: &str) -> Option<([&str; 5], &str)> {
     Some((fields, rest))
 }
 
-/// Splits an inline ` # comment` suffix outside quotes and before any unescaped
-/// `crontab(5)` `%` stdin delimiter.
+/// Splits an inline ` # comment` suffix outside quotes and only when the line
+/// contains no unescaped `crontab(5)` `%` stdin delimiter (even inside quotes).
 fn split_trailing_comment(s: &str) -> (String, String) {
+    if has_unescaped_percent(s) {
+        // Under crontab(5), any unescaped `%` anywhere on the line splits stdin,
+        // even inside quotes or after `#`.
+        return (s.trim().to_string(), String::new());
+    }
     let bytes = s.as_bytes();
     let mut in_single = false;
     let mut in_double = false;
@@ -548,10 +588,6 @@ fn split_trailing_comment(s: &str) -> (String, String) {
         }
         match b {
             b'\\' if !in_single => escaped = true,
-            b'%' if !in_single && !in_double => {
-                // Everything after an unescaped `%` is stdin for cron, never a comment.
-                return (s.trim().to_string(), String::new());
-            }
             b'\'' if !in_double => in_single = !in_single,
             b'"' if !in_single => in_double = !in_double,
             b'#' if !in_single && !in_double && i > 0 && bytes[i - 1].is_ascii_whitespace() => {
@@ -569,32 +605,34 @@ fn split_trailing_comment(s: &str) -> (String, String) {
 }
 
 /// Applies `crontab(5)` `%` semantics when running a cron command manually:
-/// `\%` becomes literal `%`; the first unescaped `%` splits command from stdin
-/// (with subsequent unescaped `%` turning into newlines).
+/// `\%` becomes literal `%`; consecutive backslashes are tracked via the
+/// shared scanner so `\\%` keeps both backslashes and still splits stdin.
 pub fn render_crontab_command_for_sh(raw: &str) -> String {
     let mut cmd = String::with_capacity(raw.len());
     let mut stdin: Option<String> = None;
-    let mut chars = raw.chars().peekable();
-    while let Some(c) = chars.next() {
-        if c == '\\' && chars.peek() == Some(&'%') {
-            chars.next();
+    scan_crontab_percent(raw, |ev| match ev {
+        CronChar::Char(c) => {
+            if let Some(ref mut s) = stdin {
+                s.push(c);
+            } else {
+                cmd.push(c);
+            }
+        }
+        CronChar::EscapedPercent => {
             if let Some(ref mut s) = stdin {
                 s.push('%');
             } else {
                 cmd.push('%');
             }
-        } else if c == '%' {
+        }
+        CronChar::PercentSplit => {
             if let Some(ref mut s) = stdin {
                 s.push('\n');
             } else {
                 stdin = Some(String::new());
             }
-        } else if let Some(ref mut s) = stdin {
-            s.push(c);
-        } else {
-            cmd.push(c);
         }
-    }
+    });
     let Some(input) = stdin else {
         return cmd;
     };
@@ -617,13 +655,43 @@ pub fn is_missing_crontab_error(stderr: &str) -> bool {
 }
 
 pub fn summarize_schedule(schedule: &str) -> String {
+    summarize_schedule_lang(schedule, Lang::En)
+}
+
+pub fn summarize_schedule_lang(schedule: &str, lang: Lang) -> String {
     match schedule {
-        "@reboot" => return "At reboot".into(),
-        "@yearly" | "@annually" => return "Yearly · Jan 1 00:00".into(),
-        "@monthly" => return "Monthly · 1st 00:00".into(),
-        "@weekly" => return "Weekly · Sun 00:00".into(),
-        "@daily" | "@midnight" => return "Daily at 00:00".into(),
-        "@hourly" => return "Every hour".into(),
+        "@reboot" => return pick_zh_tw(lang, "At reboot", "重启时", "重新開機時").into(),
+        "@yearly" | "@annually" => {
+            return pick_zh_tw(
+                lang,
+                "Yearly · Jan 1 00:00",
+                "每年 · 1月1日 00:00",
+                "每年 · 1月1日 00:00",
+            )
+            .into();
+        }
+        "@monthly" => {
+            return pick_zh_tw(
+                lang,
+                "Monthly · 1st 00:00",
+                "每月 · 1日 00:00",
+                "每月 · 1日 00:00",
+            )
+            .into();
+        }
+        "@weekly" => {
+            return pick_zh_tw(
+                lang,
+                "Weekly · Sun 00:00",
+                "每周 · 周日 00:00",
+                "每週 · 週日 00:00",
+            )
+            .into();
+        }
+        "@daily" | "@midnight" => {
+            return pick_zh_tw(lang, "Daily at 00:00", "每天 00:00", "每天 00:00").into();
+        }
+        "@hourly" => return pick_zh_tw(lang, "Every hour", "每小时", "每小時").into(),
         _ => {}
     }
     let parts: Vec<&str> = schedule.split_whitespace().collect();
@@ -632,7 +700,7 @@ pub fn summarize_schedule(schedule: &str) -> String {
     }
     let (m, h, dom, mon, dow) = (parts[0], parts[1], parts[2], parts[3], parts[4]);
     if m == "*" && h == "*" && dom == "*" && mon == "*" && dow == "*" {
-        return "Every minute".into();
+        return pick_zh_tw(lang, "Every minute", "每分钟", "每分鐘").into();
     }
     if let Some(step_s) = m.strip_prefix("*/")
         && let Ok(step) = step_s.parse::<u8>()
@@ -643,9 +711,13 @@ pub fn summarize_schedule(schedule: &str) -> String {
         && dow == "*"
     {
         return if step == 1 {
-            "Every minute".into()
+            pick_zh_tw(lang, "Every minute", "每分钟", "每分鐘").into()
         } else {
-            format!("Every {step} minutes")
+            match lang {
+                Lang::Zh => format!("每 {step} 分钟"),
+                Lang::ZhTw => format!("每 {step} 分鐘"),
+                _ => format!("Every {step} minutes"),
+            }
         };
     }
     if h == "*" && dom == "*" && mon == "*" && dow == "*"
@@ -653,9 +725,13 @@ pub fn summarize_schedule(schedule: &str) -> String {
         && mm <= 59
     {
         return if mm == 0 {
-            "Every hour".into()
+            pick_zh_tw(lang, "Every hour", "每小时", "每小時").into()
         } else {
-            format!("Hourly at :{mm:02}")
+            match lang {
+                Lang::Zh => format!("每小时 :{mm:02}"),
+                Lang::ZhTw => format!("每小時 :{mm:02}"),
+                _ => format!("Hourly at :{mm:02}"),
+            }
         };
     }
     if let Some(step_s) = h.strip_prefix("*/")
@@ -667,9 +743,13 @@ pub fn summarize_schedule(schedule: &str) -> String {
         && dow == "*"
     {
         return if step == 1 {
-            "Every hour".into()
+            pick_zh_tw(lang, "Every hour", "每小时", "每小時").into()
         } else {
-            format!("Every {step} hours")
+            match lang {
+                Lang::Zh => format!("每 {step} 小时"),
+                Lang::ZhTw => format!("每 {step} 小時"),
+                _ => format!("Every {step} hours"),
+            }
         };
     }
     if let (Ok(mm), Ok(hh)) = (m.parse::<u8>(), h.parse::<u8>())
@@ -678,16 +758,29 @@ pub fn summarize_schedule(schedule: &str) -> String {
         && mon == "*"
     {
         if dom == "*" && dow == "*" {
-            return format!("Daily at {hh:02}:{mm:02}");
+            return match lang {
+                Lang::Zh | Lang::ZhTw => format!("每天 {hh:02}:{mm:02}"),
+                _ => format!("Daily at {hh:02}:{mm:02}"),
+            };
         }
         if dom == "*" && matches!(dow, "1-5" | "mon-fri") {
-            return format!("Weekdays at {hh:02}:{mm:02}");
+            return match lang {
+                Lang::Zh => format!("工作日 {hh:02}:{mm:02}"),
+                Lang::ZhTw => format!("平日 {hh:02}:{mm:02}"),
+                _ => format!("Weekdays at {hh:02}:{mm:02}"),
+            };
         }
         if dom == "*" {
-            return format!("{dow} at {hh:02}:{mm:02}");
+            return match lang {
+                Lang::Zh | Lang::ZhTw => format!("{dow} {hh:02}:{mm:02}"),
+                _ => format!("{dow} at {hh:02}:{mm:02}"),
+            };
         }
         if dow == "*" && let Ok(dd) = dom.parse::<u8>() {
-            return format!("Monthly on day {dd} at {hh:02}:{mm:02}");
+            return match lang {
+                Lang::Zh | Lang::ZhTw => format!("每月 {dd} 日 {hh:02}:{mm:02}"),
+                _ => format!("Monthly on day {dd} at {hh:02}:{mm:02}"),
+            };
         }
     }
     schedule.to_string()
@@ -700,6 +793,7 @@ fn build_cron_task(
     comment: &str,
     enabled: bool,
     now: Option<WallClock>,
+    lang: Lang,
 ) -> CronTask {
     let fp = task_fingerprint(schedule, command, comment, enabled);
     let next = if enabled {
@@ -709,7 +803,7 @@ fn build_cron_task(
     };
     let (next_run, next_epoch_min) = match (now, next) {
         (Some(clock), Some(target)) => (
-            format_next_run(clock, target),
+            format_next_run_lang(clock, target, lang),
             Some(target.to_epoch_minutes()),
         ),
         _ => (String::new(), None),
@@ -721,12 +815,17 @@ fn build_cron_task(
         command: command.to_string(),
         comment: comment.to_string(),
         enabled,
+        // Keep `status` locale-independent because UiDerivedOp::FilterEq matches "Active"/"Paused".
         status: if enabled { "Active".into() } else { "Paused".into() },
         status_tone: if enabled { "success".into() } else { "neutral".into() },
-        summary: summarize_schedule(schedule),
+        summary: summarize_schedule_lang(schedule, lang),
         next_run,
         next_epoch_min,
-        disabled_tag: if enabled { String::new() } else { "Commented out".into() },
+        disabled_tag: if enabled {
+            String::new()
+        } else {
+            pick_zh_tw(lang, "Commented out", "已注释", "已註解").into()
+        },
     }
 }
 
@@ -856,26 +955,57 @@ pub fn compute_next_run(schedule: &str, now: WallClock) -> Option<WallClock> {
 }
 
 pub fn format_next_run(now: WallClock, target: WallClock) -> String {
+    format_next_run_lang(now, target, Lang::En)
+}
+
+pub fn format_next_run_lang(now: WallClock, target: WallClock, lang: Lang) -> String {
     let diff = (target.to_epoch_minutes() - now.to_epoch_minutes()).max(0);
     let rel = if diff < 60 {
-        format!("in {diff}m")
+        match lang {
+            Lang::Zh => format!("{diff} 分钟后"),
+            Lang::ZhTw => format!("{diff} 分鐘後"),
+            _ => format!("in {diff}m"),
+        }
     } else if diff < 24 * 60 {
         let h = diff / 60;
         let m = diff % 60;
-        if m == 0 { format!("in {h}h") } else { format!("in {h}h {m}m") }
+        if m == 0 {
+            match lang {
+                Lang::Zh => format!("{h} 小时后"),
+                Lang::ZhTw => format!("{h} 小時後"),
+                _ => format!("in {h}h"),
+            }
+        } else {
+            match lang {
+                Lang::Zh => format!("{h} 小时 {m} 分钟后"),
+                Lang::ZhTw => format!("{h} 小時 {m} 分鐘後"),
+                _ => format!("in {h}h {m}m"),
+            }
+        }
     } else {
         let d = diff / (24 * 60);
-        format!("in {d}d")
+        match lang {
+            Lang::Zh => format!("{d} 天后"),
+            Lang::ZhTw => format!("{d} 天後"),
+            _ => format!("in {d}d"),
+        }
     };
     let now_day = days_from_civil(now.year, now.month, now.day);
     let target_day = days_from_civil(target.year, target.month, target.day);
     let clock = if target_day == now_day {
         format!("{:02}:{:02}", target.hour, target.minute)
     } else if target_day == now_day + 1 {
-        format!("Tomorrow {:02}:{:02}", target.hour, target.minute)
+        match lang {
+            Lang::Zh | Lang::ZhTw => format!("明天 {:02}:{:02}", target.hour, target.minute),
+            _ => format!("Tomorrow {:02}:{:02}", target.hour, target.minute),
+        }
     } else if target_day - now_day < 7 {
-        const WK: [&str; 7] = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
-        format!("{} {:02}:{:02}", WK[usize::from(target.weekday % 7)], target.hour, target.minute)
+        let wk = match lang {
+            Lang::Zh => ["周日", "周一", "周二", "周三", "周四", "周五", "周六"],
+            Lang::ZhTw => ["週日", "週一", "週二", "週三", "週四", "週五", "週六"],
+            _ => ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"],
+        };
+        format!("{} {:02}:{:02}", wk[usize::from(target.weekday % 7)], target.hour, target.minute)
     } else {
         format!("{:02}-{:02} {:02}:{:02}", target.month, target.day, target.hour, target.minute)
     };
@@ -965,6 +1095,21 @@ MAILTO=ops@example.com
         let t = &doc.tasks()[0];
         assert_eq!(t.command, "mail -s test user%hello # not a comment");
         assert!(t.comment.is_empty());
+
+        // `%` inside quotes still splits stdin under crontab(5), and `\\%` preserves both backslashes.
+        let quoted_pct = CrontabDoc::parse("0 1 * * * echo \"a%b\" # not a comment\n");
+        assert!(quoted_pct.tasks()[0].comment.is_empty());
+        assert_eq!(quoted_pct.tasks()[0].command, "echo \"a%b\" # not a comment");
+        assert!(has_unescaped_percent("echo foo\\\\%bar"));
+        assert!(!has_unescaped_percent("echo foo\\\\\\%bar"));
+        assert_eq!(
+            render_crontab_command_for_sh("echo foo\\\\%bar"),
+            "(echo foo\\\\) <<'SBM_CRON_EOF'\nbar\nSBM_CRON_EOF"
+        );
+        assert_eq!(
+            render_crontab_command_for_sh("echo foo\\\\\\%bar"),
+            "echo foo\\\\%bar"
+        );
 
         // Missing crontab error classification must never swallow permission/I/O failures.
         assert!(is_missing_crontab_error("no crontab for alice\n"));

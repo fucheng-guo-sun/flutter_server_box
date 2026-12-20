@@ -113,7 +113,7 @@ pub fn parse_nvidia_xml(raw: &str) -> Vec<GpuItem> {
             let temp = gpu
                 .children()
                 .find(|c| c.has_tag_name("temperature"))
-                .and_then(|t| child_text(t, "gpu_temp"))?;
+                .and_then(|t| child_text(t, "gpu_temp"));
 
             let power = gpu
                 .children()
@@ -163,7 +163,7 @@ pub fn parse_nvidia_xml(raw: &str) -> Vec<GpuItem> {
                 vendor: "nvidia".to_string(),
                 name,
                 utilization: parse_first_int(percent.as_deref()).map(|v| v as f64),
-                temperature: parse_first_int(Some(&temp)),
+                temperature: parse_first_int(temp.as_deref()),
                 power: match (power_draw, power_limit) {
                     (None, None) => None,
                     (draw, limit) => Some(format!(
@@ -267,12 +267,63 @@ pub fn parse_amd_json(raw: &str) -> Vec<GpuItem> {
         .collect()
 }
 
+fn finite_f64_to_i64(f: f64) -> Option<i64> {
+    if !f.is_finite() {
+        return None;
+    }
+    let rounded = f.round();
+    if rounded >= i64::MIN as f64 && rounded < 9_223_372_036_854_775_808.0 {
+        Some(rounded as i64)
+    } else {
+        None
+    }
+}
+
 fn amd_int(value: Option<&Value>) -> Option<i64> {
     match value {
-        Some(Value::Number(n)) => n.as_i64().or_else(|| n.as_f64().map(|v| v as i64)),
+        Some(Value::Number(n)) => n.as_i64().or_else(|| n.as_f64().and_then(finite_f64_to_i64)),
         Some(Value::String(s)) => {
-            let digits: String = s.chars().filter(|c| c.is_ascii_digit()).collect();
-            (!digits.is_empty()).then(|| digits.parse().ok()).flatten()
+            let trimmed = s.trim();
+            let bytes = trimmed.as_bytes();
+            let mut i = 0;
+            if i < bytes.len() && matches!(bytes[i], b'+' | b'-') {
+                i += 1;
+            }
+            let mut saw_digit = false;
+            let mut saw_dot = false;
+            while i < bytes.len() {
+                let b = bytes[i];
+                if b.is_ascii_digit() {
+                    saw_digit = true;
+                    i += 1;
+                } else if b == b'.' && !saw_dot {
+                    saw_dot = true;
+                    i += 1;
+                } else {
+                    break;
+                }
+            }
+            if !saw_digit {
+                return None;
+            }
+            let mut end = i;
+            if end < bytes.len() && matches!(bytes[end], b'e' | b'E') {
+                let mut exp = end + 1;
+                if exp < bytes.len() && matches!(bytes[exp], b'+' | b'-') {
+                    exp += 1;
+                }
+                let exp_start = exp;
+                while exp < bytes.len() && bytes[exp].is_ascii_digit() {
+                    exp += 1;
+                }
+                if exp > exp_start {
+                    end = exp;
+                }
+            }
+            let num = &trimmed[..end];
+            num.parse::<i64>()
+                .ok()
+                .or_else(|| num.parse::<f64>().ok().and_then(finite_f64_to_i64))
         }
         _ => None,
     }
@@ -590,5 +641,23 @@ __SBM_GPU_END__";
         assert_eq!(gpus.len(), 1);
         assert_eq!(gpus[0].utilization, None);
         assert_eq!(gpus[0].power, None);
+    }
+
+    #[test]
+    fn amd_int_parses_leading_signed_number_and_nvidia_allows_missing_temp() {
+        let raw = r#"[{"name":"RX 7900","temperature":"-5 C","power_draw":"210.50 W","power_cap":"355.20 W","utilization":"42.4%"}]"#;
+        let amd = parse_amd_json(raw);
+        assert_eq!(amd[0].temperature, Some(-5));
+        assert_eq!(amd[0].power.as_deref(), Some("211W / 355W"));
+        assert_eq!(amd[0].utilization, Some(42.0));
+        assert_eq!(amd_int(Some(&serde_json::json!(1e30))), None);
+        assert_eq!(amd_int(Some(&serde_json::json!("-1e30"))), None);
+
+        let xml = r#"<nvidia_smi_log><gpu><product_name>Tesla T4</product_name><utilization><gpu_util>15 %</gpu_util></utilization></gpu></nvidia_smi_log>"#;
+        let nv = parse_nvidia_xml(xml);
+        assert_eq!(nv.len(), 1);
+        assert_eq!(nv[0].name, "Tesla T4");
+        assert_eq!(nv[0].temperature, None);
+        assert_eq!(nv[0].utilization, Some(15.0));
     }
 }

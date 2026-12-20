@@ -203,6 +203,12 @@ fn compose(runtime: ContainerType, id: &str, dir: &Path, package: &Package) -> S
 /// Linux DRM sysfs PCI vendor IDs and NVIDIA device/driver presence (decoupled
 /// from `current_metrics`, since GPU telemetry moved to the `serverbox.gpu` plugin).
 pub async fn gpus_seen(_state: &AppState) -> Vec<String> {
+    tokio::task::spawn_blocking(detect_gpus_seen)
+        .await
+        .unwrap_or_default()
+}
+
+fn detect_gpus_seen() -> Vec<String> {
     let mut gpus: Vec<String> = Vec::new();
     if let Ok(entries) = std::fs::read_dir("/sys/class/drm") {
         for entry in entries.flatten() {

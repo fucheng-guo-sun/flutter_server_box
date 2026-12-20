@@ -4,6 +4,7 @@ import 'dart:math' as math;
 import 'package:fl_lib/fl_lib.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:server_box/core/extension/context/locale.dart';
 import 'package:server_box/core/plugin/plugin_metrics.dart';
 import 'package:server_box/core/route/dial_cancel.dart';
 import 'package:server_box/core/route/route_dial_service.dart';
@@ -199,8 +200,8 @@ class PluginSparklineWidget extends ConsumerWidget {
 /// Preset time windows offered on Monitor-backed plugin time-series charts.
 /// SSH and local servers only retain in-memory live points and never show
 /// historical range selectors.
-const _kMonitorWindowPresets = <({String label, int secs})>[
-  (label: 'Live', secs: 300),
+const _kMonitorWindowPresets = <({String? label, int secs})>[
+  (label: null, secs: 300),
   (label: '1h', secs: 3600),
   (label: '24h', secs: 86400),
   (label: '7d', secs: 86400 * 7),
@@ -269,9 +270,15 @@ class _PluginTimeSeriesChartWidgetState
       _pollTimer = null;
       _activeCancel?.cancel();
       _activeCancel = null;
-    } else if (mounted && _pendingMonitorSpi != null) {
-      final nextReq = ++_reqSeq;
-      unawaited(_pollLoop(_pendingMonitorSpi!, _bindingSeq, nextReq));
+      _reqSeq++;
+    } else if (mounted) {
+      final spi = _pendingMonitorSpi;
+      if (spi != null && _monitorSignature(spi) == _lastMonitorSig) {
+        final nextReq = ++_reqSeq;
+        unawaited(_pollLoop(spi, _bindingSeq, nextReq));
+      } else if (spi != null || _lastMonitorSig.isNotEmpty) {
+        _scheduleMonitorSync(spi);
+      }
     }
   }
 
@@ -331,6 +338,19 @@ class _PluginTimeSeriesChartWidgetState
   void _scheduleMonitorSync(Spi? spi) {
     _pendingMonitorSpi = spi;
     final sig = _monitorSignature(spi);
+    if (_paused) {
+      if (_lastMonitorSig.isNotEmpty &&
+          sig != _lastMonitorSig &&
+          !_syncScheduled) {
+        _syncScheduled = true;
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          _syncScheduled = false;
+          if (!mounted) return;
+          _applyMonitorSync(_pendingMonitorSpi);
+        });
+      }
+      return;
+    }
     if (sig == _lastMonitorSig || _syncScheduled) return;
     _syncScheduled = true;
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -341,6 +361,22 @@ class _PluginTimeSeriesChartWidgetState
   }
 
   void _applyMonitorSync(Spi? spi) {
+    if (_paused) {
+      _pollTimer?.cancel();
+      _pollTimer = null;
+      _activeCancel?.cancel();
+      _activeCancel = null;
+      _bindingSeq++;
+      _reqSeq++;
+      _lastMonitorSig = '';
+      if (_monitorSeries != null || _loadingMonitor) {
+        setState(() {
+          _monitorSeries = null;
+          _loadingMonitor = false;
+        });
+      }
+      return;
+    }
     final sig = _monitorSignature(spi);
     if (sig == _lastMonitorSig) return;
     _lastMonitorSig = sig;
@@ -498,7 +534,10 @@ class _PluginTimeSeriesChartWidgetState
       },
       segments: [
         for (final preset in _kMonitorWindowPresets)
-          SegmentedTab(value: preset.secs, label: preset.label),
+          SegmentedTab(
+            value: preset.secs,
+            label: preset.label ?? l10n.rangeLive,
+          ),
       ],
     );
   }
@@ -548,7 +587,7 @@ class _PluginTimeSeriesChartWidgetState
             : pts;
         rawMetricSeries.add(trimmed);
         for (final p in trimmed) {
-          allTimestamps.add(p.tsMs);
+          if (_isChartSafe(p.value)) allTimestamps.add(p.tsMs);
         }
       } else if (backend != null &&
           target != null &&
@@ -568,7 +607,7 @@ class _PluginTimeSeriesChartWidgetState
         ];
         rawMetricSeries.add(mapped);
         for (final p in mapped) {
-          allTimestamps.add(p.tsMs);
+          if (_isChartSafe(p.value)) allTimestamps.add(p.tsMs);
         }
       } else {
         rawMetricSeries.add(const []);
@@ -886,17 +925,65 @@ class PluginHeatGridWidget extends ConsumerWidget {
             ? ReadingFmt.temp(value)
             : '${_formatNumber(value)}${s.unit != null ? ' ${s.unit}' : ''}',
       ),
-      ffi.PluginMetricValue_Counter(:final value) => PluginUiHeatCell(
-        label: label,
-        value: _safeClamp(value.toDouble() / maxVal, 0.0, 1.0, 0.0),
-        display: value.toString(),
-      ),
-      ffi.PluginMetricValue_State(:final value) => PluginUiHeatCell(
-        label: label,
-        value: value == 'ok' ? 0.25 : 0.95,
-        display: value,
-        tone: value == 'ok' ? PluginUiTone.success : PluginUiTone.danger,
-      ),
+      ffi.PluginMetricValue_Counter(:final value) => () {
+        final d = value.toDouble();
+        final ratio = d >= maxVal ? 1.0 : _safeClamp(d / maxVal, 0.0, 1.0, 0.0);
+        return PluginUiHeatCell(
+          label: label,
+          value: ratio,
+          display: value.toString(),
+        );
+      }(),
+      ffi.PluginMetricValue_State(:final value) => switch (
+        value.trim().toLowerCase()
+      ) {
+        'ok' ||
+        'online' ||
+        'healthy' ||
+        'running' ||
+        'active' ||
+        'up' ||
+        'ready' ||
+        'normal' => PluginUiHeatCell(
+          label: label,
+          value: 0.25,
+          display: value,
+          tone: PluginUiTone.success,
+        ),
+        'warn' ||
+        'warning' ||
+        'degraded' ||
+        'paused' ||
+        'pending' ||
+        'starting' ||
+        'restarting' => PluginUiHeatCell(
+          label: label,
+          value: 0.65,
+          display: value,
+          tone: PluginUiTone.warning,
+        ),
+        'error' ||
+        'err' ||
+        'failed' ||
+        'fail' ||
+        'faulted' ||
+        'offline' ||
+        'down' ||
+        'unhealthy' ||
+        'critical' ||
+        'dead' => PluginUiHeatCell(
+          label: label,
+          value: 0.95,
+          display: value,
+          tone: PluginUiTone.danger,
+        ),
+        _ => PluginUiHeatCell(
+          label: label,
+          value: 0.25,
+          display: value,
+          tone: PluginUiTone.neutral,
+        ),
+      },
       ffi.PluginMetricValue_Text(:final value) => PluginUiHeatCell(
         label: label,
         value: 0.2,

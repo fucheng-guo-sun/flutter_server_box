@@ -7363,4 +7363,45 @@ class AppLocalizationsRu extends AppLocalizations {
 
   @override
   String get snippetExited => 'Завершено';
+
+  @override
+  String mountsFmt(int count) {
+    return 'точек монтирования: $count';
+  }
+
+  @override
+  String get networkInterfacesAndTcp => 'Сетевые интерфейсы и TCP';
+
+  @override
+  String interfacesFmt(int count) {
+    return 'интерфейсов: $count';
+  }
+
+  @override
+  String probesFmt(int count) {
+    return 'датчиков: $count';
+  }
+
+  @override
+  String guestsFmt(int count) {
+    return 'гостей: $count';
+  }
+
+  @override
+  String runningCountFmt(int count) {
+    return 'запущено: $count';
+  }
+
+  @override
+  String shownGuestsOfFmt(int shown, int total) {
+    String _temp0 = intl.Intl.pluralLogic(
+      total,
+      locale: localeName,
+      other: 'гостей',
+      many: 'гостей',
+      few: 'гостей',
+      one: 'гостя',
+    );
+    return '$shown из $total $_temp0';
+  }
 }

@@ -7371,4 +7371,61 @@ class AppLocalizationsNl extends AppLocalizations {
 
   @override
   String get snippetExited => 'Afgesloten';
+
+  @override
+  String mountsFmt(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count koppelpunten',
+      one: '1 koppelpunt',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get networkInterfacesAndTcp => 'Netwerkinterfaces en TCP';
+
+  @override
+  String interfacesFmt(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count interfaces',
+      one: '1 interface',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String probesFmt(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count sondes',
+      one: '1 sonde',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String guestsFmt(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count gasten',
+      one: '1 gast',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String runningCountFmt(int count) {
+    return '$count actief';
+  }
+
+  @override
+  String shownGuestsOfFmt(int shown, int total) {
+    return '$shown van $total gasten';
+  }
 }

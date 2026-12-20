@@ -8,8 +8,11 @@
   import ReactivePluginNode from './ReactivePluginNode.svelte'
   import {
     MAX_STORE_KEYS,
+    createNullRecord,
     evalDerivedMap,
+    getOwn,
     interpolateTemplate,
+    isSafeKey,
     type UiActionResult,
     type UiActionSpec,
     type UiConfirmSpec,
@@ -60,15 +63,21 @@
     untrack(() => {
       if (!preserve) {
         const next: Record<string, unknown> = {}
+        let count = 0
         for (const [k, v] of Object.entries(incoming.initialState)) {
-          if (Object.keys(next).length >= MAX_STORE_KEYS) break
+          if (!isSafeKey(k)) continue
+          if (count >= MAX_STORE_KEYS) break
           next[k] = v
+          count += 1
         }
         store = next
       } else {
+        let count = Object.keys(store).length
         for (const [k, v] of Object.entries(incoming.initialState)) {
-          if (!(k in store) && Object.keys(store).length < MAX_STORE_KEYS) {
+          if (!isSafeKey(k)) continue
+          if (!Object.hasOwn(store, k) && count < MAX_STORE_KEYS) {
             store[k] = v
+            count += 1
           }
         }
       }
@@ -88,36 +97,61 @@
   export function applyState(patch: Record<string, unknown>) {
     const current = store
     untrack(() => {
+      let count = Object.keys(current).length
       for (const [k, v] of Object.entries(patch)) {
-        if (k in spec.initialState && (k in current || Object.keys(current).length < MAX_STORE_KEYS)) {
+        if (!isSafeKey(k)) continue
+        const hasKey = Object.hasOwn(current, k)
+        if (Object.hasOwn(spec.initialState, k) && (hasKey || count < MAX_STORE_KEYS)) {
           current[k] = v
+          if (!hasKey) count += 1
         }
       }
     })
   }
 
-  function setupPoll(s: UiSpec) {
+  function clearPoll() {
     if (pollTimer) {
       clearInterval(pollTimer)
       pollTimer = null
     }
-    if (!s.poll || !s.poll.action) return
+  }
+
+  function setupPoll(s: UiSpec) {
+    clearPoll()
+    if (destroyed || !s.poll || !s.poll.action) return
+    if (typeof document !== 'undefined' && document.hidden) return
+    if (!Number.isFinite(s.poll.intervalMs) || s.poll.intervalMs <= 0) return
     const ms = Math.max(1000, Math.min(3_600_000, s.poll.intervalMs))
     pollTimer = setInterval(() => {
       if (destroyed || pollInFlight || inFlightUser > 0) return
+      if (typeof document !== 'undefined' && document.hidden) return
       void runRemote(s.poll!.action, {}, true, 0)
     }, ms)
   }
 
+  function handleVisibilityChange() {
+    if (destroyed) return
+    if (typeof document !== 'undefined' && document.hidden) {
+      clearPoll()
+    } else {
+      setupPoll(spec)
+    }
+  }
+
   function setKey(key: string, value: unknown) {
-    if (!(key in store) && Object.keys(store).length >= MAX_STORE_KEYS) return
+    if (!isSafeKey(key)) return
+    if (!Object.hasOwn(store, key) && Object.keys(store).length >= MAX_STORE_KEYS) return
     store[key] = value
   }
 
   function applyPatch(patch: Record<string, unknown>) {
+    let count = Object.keys(store).length
     for (const [k, v] of Object.entries(patch)) {
-      if (!(k in store) && Object.keys(store).length >= MAX_STORE_KEYS) continue
+      if (!isSafeKey(k)) continue
+      const hasKey = Object.hasOwn(store, k)
+      if (!hasKey && count >= MAX_STORE_KEYS) continue
       store[k] = v
+      if (!hasKey) count += 1
     }
   }
 
@@ -126,10 +160,15 @@
     fromRow: Record<string, string> | undefined,
     extraSet: Record<string, unknown> | undefined,
   ) {
-    const patch: Record<string, unknown> = { ...(extraSet ?? {}) }
+    const patch = createNullRecord()
+    if (extraSet) {
+      for (const [k, v] of Object.entries(extraSet)) {
+        if (isSafeKey(k)) patch[k] = v
+      }
+    }
     if (row && fromRow) {
       for (const [dest, src] of Object.entries(fromRow)) {
-        patch[dest] = row[src]
+        if (isSafeKey(dest)) patch[dest] = getOwn(row, src)
       }
     }
     if (Object.keys(patch).length > 0) applyPatch(patch)
@@ -161,18 +200,20 @@
         setKey(action.key, action.value)
         break
       case 'toggle':
-        setKey(action.key, !store[action.key])
+        setKey(action.key, !getOwn(store, action.key))
         break
       case 'openSheet':
-        applyRowContext(row, action.fromRow, action.set)
-        activeSheetId = action.sheet
+        if (getOwn(spec.sheets, action.sheet)) {
+          applyRowContext(row, action.fromRow, action.set)
+          activeSheetId = action.sheet
+        }
         break
       case 'closeSheet':
         activeSheetId = null
         break
       case 'pushPage':
-        applyRowContext(row, action.fromRow, action.set)
-        if (spec.pages?.[action.page]) {
+        if (getOwn(spec.pages, action.page)) {
+          applyRowContext(row, action.fromRow, action.set)
           pageStack = [...pageStack, action.page]
         }
         break
@@ -199,14 +240,16 @@
           if (!ok || destroyed) return
         }
         // Match Flutter precedence: `args` overrides `sendKeys`, `fromRow` overrides both.
-        const payload: Record<string, unknown> = {}
+        const payload = createNullRecord()
         for (const k of action.sendKeys ?? []) {
-          payload[k] = store[k]
+          if (isSafeKey(k)) payload[k] = getOwn(store, k)
         }
-        Object.assign(payload, action.args ?? {})
+        for (const [k, v] of Object.entries(action.args ?? {})) {
+          if (isSafeKey(k)) payload[k] = v
+        }
         if (row && action.fromRow) {
           for (const [dest, src] of Object.entries(action.fromRow)) {
-            payload[dest] = row[src]
+            if (isSafeKey(dest)) payload[dest] = getOwn(row, src)
           }
         }
         await runRemote(action.action, payload, false, depth)
@@ -258,13 +301,13 @@
         showToast(interpolateTemplate(eff.message, store, computed), eff.tone ?? 'neutral')
         break
       case 'openSheet':
-        activeSheetId = eff.sheet
+        if (getOwn(spec.sheets, eff.sheet)) activeSheetId = eff.sheet
         break
       case 'closeSheet':
         activeSheetId = null
         break
       case 'pushPage':
-        if (spec.pages?.[eff.page]) pageStack = [...pageStack, eff.page]
+        if (getOwn(spec.pages, eff.page)) pageStack = [...pageStack, eff.page]
         break
       case 'popPage':
         pageStack = pageStack.slice(0, -1)
@@ -290,12 +333,18 @@
   }
 
   onMount(() => {
+    if (typeof document !== 'undefined') {
+      document.addEventListener('visibilitychange', handleVisibilityChange)
+    }
     if (spec.initAction) void runRemote(spec.initAction, {}, false, 0)
   })
 
   onDestroy(() => {
     destroyed = true
-    if (pollTimer) clearInterval(pollTimer)
+    if (typeof document !== 'undefined') {
+      document.removeEventListener('visibilitychange', handleVisibilityChange)
+    }
+    clearPoll()
     if (toastTimer) clearTimeout(toastTimer)
     if (pendingConfirm) {
       pendingConfirm.resolve(false)
@@ -304,8 +353,8 @@
   })
 
   let currentPageId = $derived(pageStack.length > 0 ? pageStack[pageStack.length - 1] : null)
-  let currentPage = $derived(currentPageId ? spec.pages?.[currentPageId] ?? null : null)
-  let activeSheet = $derived(activeSheetId ? spec.sheets?.[activeSheetId] ?? null : null)
+  let currentPage = $derived(currentPageId ? (getOwn(spec.pages, currentPageId) ?? null) : null)
+  let activeSheet = $derived(activeSheetId ? (getOwn(spec.sheets, activeSheetId) ?? null) : null)
 </script>
 
 {#if toast}
@@ -413,6 +462,7 @@
     box-shadow: 0 6px 24px rgba(0, 0, 0, 0.42);
   }
   .r-toast-success { border-left-color: var(--color-success); }
+  .r-toast-info { border-left-color: var(--color-info); }
   .r-toast-danger, .r-toast-warning { border-left-color: var(--color-danger); }
   .r-subpage-bar { display: flex; align-items: center; gap: 8px; }
   .r-top-actions { display: flex; align-items: center; justify-content: flex-end; gap: 8px; margin-bottom: 10px; flex-wrap: wrap; }

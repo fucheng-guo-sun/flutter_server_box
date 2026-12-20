@@ -1480,6 +1480,7 @@ async fn fan_out_and_parse(
     let grouped = plan.fan_out(slot_payloads);
     let metrics = shared_metrics();
     let mut join_set = tokio::task::JoinSet::new();
+    let mut task_plugins = std::collections::HashMap::with_capacity(grouped.len());
 
     for ((plugin_id, reg_id, generation), results) in grouped {
         if excluded_plugins.is_some_and(|ex| ex.contains(&plugin_id)) {
@@ -1488,40 +1489,59 @@ async fn fan_out_and_parse(
         let mgr_c = mgr.clone();
         let cb = host_call.clone();
         let pid_cb = plugin_id.clone();
+        let pid_key = plugin_id.clone();
         let host: Arc<dyn AppHost> = Arc::new(ProbeParseHost {
             callback: Arc::new(move |call| (cb)(pid_cb.clone(), call)),
             plugin_id: plugin_id.clone(),
             target_id: target_id.to_string(),
             metrics: metrics.clone(),
         });
-        join_set.spawn(async move {
-            let started = std::time::Instant::now();
-            let res = mgr_c
-                .invoke_probe_parse(&plugin_id, Some((reg_id, generation)), &results, host, None)
-                .await;
-            let duration_ms = started.elapsed().as_millis().min(u64::MAX as u128) as u64;
-            (plugin_id, duration_ms, res)
-        });
+        let task_id = join_set
+            .spawn(async move {
+                let started = std::time::Instant::now();
+                let res = mgr_c
+                    .invoke_probe_parse(&plugin_id, Some((reg_id, generation)), &results, host, None)
+                    .await;
+                let duration_ms = started.elapsed().as_millis().min(u64::MAX as u128) as u64;
+                (plugin_id, duration_ms, res)
+            })
+            .id();
+        task_plugins.insert(task_id, pid_key);
     }
 
     let mut parsed_plugins = Vec::new();
     let mut failed_plugins = Vec::new();
     let mut timings = Vec::new();
     while let Some(joined) = join_set.join_next().await {
-        if let Ok((plugin_id, duration_ms, res)) = joined {
-            let ok = res.is_ok();
-            match res {
-                Ok(()) => parsed_plugins.push(plugin_id.clone()),
-                Err(err) => {
-                    log::warn!("probe parse failed for {plugin_id}: {err:?}");
+        match joined {
+            Ok((plugin_id, duration_ms, res)) => {
+                let ok = res.is_ok();
+                match res {
+                    Ok(()) => parsed_plugins.push(plugin_id.clone()),
+                    Err(err) => {
+                        log::warn!("probe parse failed for {plugin_id}: {err:?}");
+                        failed_plugins.push(plugin_id.clone());
+                    }
+                }
+                timings.push(PluginProbeTiming {
+                    plugin_id,
+                    duration_ms,
+                    ok,
+                });
+            }
+            Err(join_err) => {
+                if let Some(plugin_id) = task_plugins.remove(&join_err.id()) {
+                    log::warn!("probe parse task aborted for {plugin_id}: {join_err}");
                     failed_plugins.push(plugin_id.clone());
+                    timings.push(PluginProbeTiming {
+                        plugin_id,
+                        duration_ms: 0,
+                        ok: false,
+                    });
+                } else {
+                    log::warn!("probe parse task aborted: {join_err}");
                 }
             }
-            timings.push(PluginProbeTiming {
-                plugin_id,
-                duration_ms,
-                ok,
-            });
         }
     }
     parsed_plugins.sort();
@@ -1639,42 +1659,62 @@ pub async fn plugin_run_local_probes(
         std::sync::LazyLock::new(|| Arc::new(tokio::sync::Semaphore::new(MAX_LOCAL_PROBE_CONCURRENCY)));
     let permits = LOCAL_PROBE_PERMITS.clone();
     let mut join_set = tokio::task::JoinSet::new();
+    let mut task_slots = std::collections::HashMap::with_capacity(plan.items.len());
     for item in &plan.items {
         let slot_id = item.slot_id.clone();
+        let slot_key = slot_id.clone();
         let source = item.source.clone();
         let perms = item.required_permissions.clone();
         let timeout = Duration::from_millis(u64::from(
             item.timeout_ms.max(MIN_PROBE_TIMEOUT_MS),
         ));
         let permits = permits.clone();
-        join_set.spawn(async move {
-            let Ok(permit) = permits.acquire_owned().await else {
-                return (slot_id, ProbePayload::Failed(AppError::Cancelled));
-            };
-            let payload = match source {
-                ProbeSource::ReadFiles(paths) => {
-                    match tokio::task::spawn_blocking(move || {
-                        let _permit = permit;
-                        read_files_local(&paths, &perms)
-                    })
-                    .await
-                    {
-                        Ok(blobs) => ProbePayload::Files(blobs),
-                        Err(e) => ProbePayload::Failed(AppError::Internal(e.to_string())),
+        let task_id = join_set
+            .spawn(async move {
+                let Ok(permit) = permits.acquire_owned().await else {
+                    return (slot_id, ProbePayload::Failed(AppError::Cancelled));
+                };
+                let payload = match source {
+                    ProbeSource::ReadFiles(paths) => {
+                        match tokio::task::spawn_blocking(move || {
+                            let _permit = permit;
+                            read_files_local(&paths, &perms)
+                        })
+                        .await
+                        {
+                            Ok(blobs) => ProbePayload::Files(blobs),
+                            Err(e) => ProbePayload::Failed(AppError::Internal(e.to_string())),
+                        }
                     }
-                }
-                ProbeSource::ExecCmd(cmd) => {
-                    let _permit = permit;
-                    run_local_probe_cmd(&cmd, timeout).await
-                }
-            };
-            (slot_id, payload)
-        });
+                    ProbeSource::ExecCmd(cmd) => {
+                        let _permit = permit;
+                        run_local_probe_cmd(&cmd, timeout).await
+                    }
+                };
+                (slot_id, payload)
+            })
+            .id();
+        task_slots.insert(task_id, slot_key);
     }
     let mut slot_payloads = std::collections::HashMap::with_capacity(plan.items.len());
     while let Some(joined) = join_set.join_next().await {
-        if let Ok((slot_id, payload)) = joined {
-            slot_payloads.insert(slot_id, payload);
+        match joined {
+            Ok((slot_id, payload)) => {
+                slot_payloads.insert(slot_id, payload);
+            }
+            Err(join_err) => {
+                if let Some(slot_id) = task_slots.remove(&join_err.id()) {
+                    log::warn!("local probe task aborted for slot {slot_id}: {join_err}");
+                    slot_payloads.insert(
+                        slot_id,
+                        ProbePayload::Failed(AppError::Internal(format!(
+                            "probe task failed: {join_err}"
+                        ))),
+                    );
+                } else {
+                    log::warn!("local probe task aborted: {join_err}");
+                }
+            }
         }
     }
 

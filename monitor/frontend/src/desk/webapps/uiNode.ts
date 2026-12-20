@@ -366,6 +366,24 @@ export interface UiActionResult {
   effects?: UiEffect[]
 }
 
+const FORBIDDEN_KEYS = new Set(['__proto__', 'constructor', 'prototype'])
+
+export function isSafeKey(key: string): boolean {
+  return !FORBIDDEN_KEYS.has(key)
+}
+
+export function createNullRecord<T = unknown>(): Record<string, T> {
+  return Object.create(null) as Record<string, T>
+}
+
+export function getOwn<T>(
+  obj: Record<string, T> | null | undefined,
+  key: string,
+): T | undefined {
+  if (!obj || !Object.hasOwn(obj, key)) return undefined
+  return obj[key]
+}
+
 function parseFiniteNumber(v: unknown): number | null {
   if (typeof v === 'number') return Number.isFinite(v) ? v : null
   if (typeof v === 'string') {
@@ -394,17 +412,20 @@ export function evalDerivedMap(
   derivedList: UiDerived[] | undefined,
   store: Record<string, unknown>,
 ): Record<string, unknown> {
-  const out: Record<string, unknown> = {}
+  const out = createNullRecord()
   if (!derivedList || derivedList.length === 0) return out
 
   const byId = new Map<string, UiDerived>()
-  for (const d of derivedList) byId.set(d.id, d)
+  for (const d of derivedList) {
+    if (isSafeKey(d.id)) byId.set(d.id, d)
+  }
 
   const visiting = new Set<string>()
   const resolve = (key: string): unknown => {
-    if (key in out) return out[key]
+    if (!isSafeKey(key)) return undefined
+    if (Object.hasOwn(out, key)) return out[key]
     const def = byId.get(key)
-    if (!def) return store[key]
+    if (!def) return getOwn(store, key)
     if (visiting.has(key)) return undefined
     visiting.add(key)
 
@@ -417,7 +438,7 @@ export function evalDerivedMap(
             cur = cur.filter((row) => {
               if (row && typeof row === 'object') {
                 const rec = row as Record<string, unknown>
-                return op.fields.some((f) => String(rec[f] ?? '').toLowerCase().includes(q))
+                return op.fields.some((f) => String(getOwn(rec, f) ?? '').toLowerCase().includes(q))
               }
               return String(row ?? '').toLowerCase().includes(q)
             })
@@ -430,7 +451,7 @@ export function evalDerivedMap(
           if (target && !(op.ignoreValues ?? []).includes(target) && Array.isArray(cur)) {
             cur = cur.filter((row) => {
               if (!row || typeof row !== 'object') return false
-              return String((row as Record<string, unknown>)[op.field] ?? '') === target
+              return String(getOwn(row as Record<string, unknown>, op.field) ?? '') === target
             })
           }
           break
@@ -448,8 +469,8 @@ export function evalDerivedMap(
           }
           if (field && Array.isArray(cur) && cur.length > 1) {
             cur = [...cur].sort((a, b) => {
-              const av = a && typeof a === 'object' ? (a as Record<string, unknown>)[field] : a
-              const bv = b && typeof b === 'object' ? (b as Record<string, unknown>)[field] : b
+              const av = a && typeof a === 'object' ? getOwn(a as Record<string, unknown>, field) : a
+              const bv = b && typeof b === 'object' ? getOwn(b as Record<string, unknown>, field) : b
               const cmp = compareValues(av, bv, Boolean(op.numeric))
               return desc ? -cmp : cmp
             })
@@ -463,7 +484,7 @@ export function evalDerivedMap(
           let total = 0
           if (Array.isArray(cur)) {
             for (const row of cur) {
-              const v = row && typeof row === 'object' ? (row as Record<string, unknown>)[op.field] : row
+              const v = row && typeof row === 'object' ? getOwn(row as Record<string, unknown>, op.field) : row
               const n = parseFiniteNumber(v)
               if (n !== null) total += n
             }
@@ -482,7 +503,7 @@ export function evalDerivedMap(
                   (row) =>
                     row &&
                     typeof row === 'object' &&
-                    String((row as Record<string, unknown>)[op.field] ?? '') === target,
+                    String(getOwn(row as Record<string, unknown>, op.field) ?? '') === target,
                 )
               : undefined
           }
@@ -506,7 +527,7 @@ export function computeUniqueRowKeys(rows: unknown[], itemKey: string): string[]
   const seen = new Map<string, number>()
   return rows.map((raw, idx) => {
     const baseVal =
-      raw && typeof raw === 'object' ? (raw as Record<string, unknown>)[itemKey] : undefined
+      raw && typeof raw === 'object' ? getOwn(raw as Record<string, unknown>, itemKey) : undefined
     const base = baseVal == null ? `__idx_${idx}` : `k_${String(baseVal)}`
     const count = seen.get(base) ?? 0
     seen.set(base, count + 1)
@@ -523,11 +544,11 @@ export function interpolateTemplate(
   if (!template.includes('{{')) return template
   return template.replace(/\{\{([a-zA-Z0-9_.-]+)\}\}/g, (_, key: string) => {
     const val =
-      row && key in row
+      row && Object.hasOwn(row, key)
         ? row[key]
-        : key in computed
+        : Object.hasOwn(computed, key)
           ? computed[key]
-          : store[key]
+          : getOwn(store, key)
     return val == null ? '' : String(val)
   })
 }

@@ -17,6 +17,8 @@ pub const START_FILE: &str = "start";
 
 pub const SCRIPT_PRESENT: &str = "SBM_BENCH_SCRIPT_OK";
 pub const SCRIPT_MISSING: &str = "SBM_BENCH_SCRIPT_MISSING";
+pub const BASH_PRESENT: &str = "SBM_BENCH_BASH_OK";
+pub const BASH_MISSING: &str = "SBM_BENCH_BASH_MISSING";
 pub const SCRIPT_INSTALLED: &str = "SBM_BENCH_SCRIPT_INSTALLED";
 pub const STARTED: &str = "SBM_BENCH_STARTED";
 pub const STATE_MARKER: &str = "SBM_BENCH_STATE";
@@ -24,6 +26,7 @@ pub const JSON_MARKER: &str = "SBM_BENCH_JSON";
 pub const PS_MARKER: &str = "SBM_BENCH_PS";
 pub const LOG_MARKER: &str = "SBM_BENCH_LOG";
 pub const CANCELLED: &str = "SBM_BENCH_CANCELLED";
+pub const CANCEL_FAILED: &str = "SBM_BENCH_CANCEL_FAILED";
 pub const CANCELLED_EXIT_CODE: i32 = 143;
 pub const NOT_OURS: &str = "SBM_BENCH_NOT_OURS";
 pub const CLEANED: &str = "SBM_BENCH_CLEANED";
@@ -315,7 +318,8 @@ pub fn format_decimal_bytes(bytes: f64) -> String {
 
 pub fn probe_script() -> String {
     format!(
-        "uname -s; [ -s {path} ] && echo {SCRIPT_PRESENT} || echo {SCRIPT_MISSING}",
+        "uname -s; [ -s {path} ] && echo {SCRIPT_PRESENT} || echo {SCRIPT_MISSING}; \
+         command -v bash >/dev/null 2>&1 && echo {BASH_PRESENT} || echo {BASH_MISSING}",
         path = quote_path(&script_path())
     )
 }
@@ -410,11 +414,128 @@ pub fn cancel_script(dir_path: &str) -> String {
         r#"d={dir}
 p=`cat "$d/pid" 2>/dev/null | tr -dc '0-9'`
 {IDENTITY_CHECK}
+is_alive() {{
+  [ -n "$1" ] && kill -0 "$1" 2>/dev/null || return 1
+  if [ -r "/proc/$1/stat" ]; then
+    _z=`sed 's/^.*) //' "/proc/$1/stat" 2>/dev/null | awk '{{print $1}}'`
+    [ "$_z" != "Z" ]
+  else
+    return 0
+  fi
+}}
+proc_start() {{
+  sed 's/^.*) //' "/proc/$1/stat" 2>/dev/null | awk '{{print $20}}'
+}}
+pair_matches() {{
+  _pid="${{1%%:*}}"
+  _st="${{1#*:}}"
+  [ -n "$_pid" ] && is_alive "$_pid" || return 1
+  if [ -d /proc ]; then
+    [ -n "$_st" ] && [ "`proc_start "$_pid"`" = "$_st" ]
+  else
+    return 0
+  fi
+}}
+collect_tree() {{
+  if [ -d /proc ]; then
+    printf '%s\n' /proc/[0-9]*/stat | awk -v root="$1" '
+      {{
+        path = $0
+        if ((getline line < path) <= 0) {{ close(path); next }}
+        close(path)
+        n0 = index(line, " ")
+        if (n0 <= 1) next
+        pid = substr(line, 1, n0 - 1)
+        rest = line
+        if (sub(/^.*\) /, "", rest) == 0) next
+        split(rest, f, " ")
+        if (pid !~ /^[0-9]+$/ || f[2] !~ /^[0-9]+$/) next
+        start[pid] = f[20]
+        children[f[2]] = (children[f[2]] ? children[f[2]] " " : "") pid
+      }}
+      END {{
+        if (!(root in start)) exit
+        q[1] = root
+        seen[root] = 1
+        head = 1
+        tail = 1
+        out = ""
+        while (head <= tail) {{
+          cur = q[head++]
+          pair = cur ":" start[cur]
+          out = (out == "" ? pair : pair " " out)
+          n = split(children[cur], ch, " ")
+          for (i = 1; i <= n; i++) {{
+            cp = ch[i]
+            if (cp != "" && !(cp in seen)) {{
+              seen[cp] = 1
+              q[++tail] = cp
+            }}
+          }}
+        }}
+        printf "%s", out
+      }}
+    ' 2>/dev/null
+  elif command -v pgrep >/dev/null 2>&1; then
+    _q="$1"
+    _seen=" $1 "
+    _out=""
+    while [ -n "$_q" ]; do
+      _cur="${{_q%% *}}"
+      if [ "$_cur" = "$_q" ]; then _q=""; else _q="${{_q#* }}"; fi
+      _out="${{_cur}}:${{_out:+ $_out}}"
+      for _cp in `pgrep -P "$_cur" 2>/dev/null`; do
+        case "$_seen" in *" $_cp "*) ;; *) _seen="$_seen$_cp "; _q="${{_q:+$_q }}$_cp";; esac
+      done
+    done
+    printf '%s' "$_out"
+  else
+    printf '%s:' "$1"
+  fi
+}}
 if [ -n "$p" ] && same; then
-  kill -TERM -"$p" 2>/dev/null || kill -TERM "$p" 2>/dev/null
+  pg=`sed 's/^.*) //' "/proc/$p/stat" 2>/dev/null | awk '{{print $3}}'`
+  if [ -n "$pg" ] && [ "$pg" = "$p" ]; then
+    targets=""
+    kill -TERM -"$p" 2>/dev/null || kill -TERM "$p" 2>/dev/null || true
+  else
+    targets=`collect_tree "$p"`
+    for _pair in $targets; do
+      pair_matches "$_pair" && kill -TERM "${{_pair%%:*}}" 2>/dev/null || true
+    done
+  fi
   sleep 2
-  if same; then
-    kill -KILL -"$p" 2>/dev/null || kill -KILL "$p" 2>/dev/null
+  if [ -n "$pg" ] && [ "$pg" = "$p" ]; then
+    if kill -0 -"$p" 2>/dev/null; then
+      kill -KILL -"$p" 2>/dev/null || true
+      sleep 1
+      if kill -0 -"$p" 2>/dev/null; then
+        echo {CANCEL_FAILED}
+        exit 1
+      fi
+    fi
+  elif same; then
+    for _pair in `collect_tree "$p"`; do
+      case " $targets " in *" $_pair "*) ;; *) targets="$_pair $targets";; esac
+    done
+  fi
+  if [ -z "$pg" ] || [ "$pg" != "$p" ]; then
+    _need_kill=0
+    for _pair in $targets; do
+      if pair_matches "$_pair"; then
+        _need_kill=1
+        kill -KILL "${{_pair%%:*}}" 2>/dev/null || true
+      fi
+    done
+    if [ "$_need_kill" -eq 1 ]; then
+      sleep 1
+      for _pair in $targets; do
+        if pair_matches "$_pair"; then
+          echo {CANCEL_FAILED}
+          exit 1
+        fi
+      done
+    fi
   fi
 fi
 [ -f "$d/exit" ] || echo {CANCELLED_EXIT_CODE} > "$d/exit"
@@ -471,48 +592,63 @@ impl BenchPollState {
     }
 
     pub fn parse(output: &str) -> Self {
-        let Some(state_idx) = output.find(STATE_MARKER) else {
+        let mut lines: Vec<(usize, usize, &str)> = Vec::new();
+        let mut offset = 0usize;
+        for segment in output.split_inclusive('\n') {
+            let content = segment.trim_end_matches(['\r', '\n']);
+            let start = offset;
+            offset += segment.len();
+            lines.push((start, offset, content));
+        }
+
+        let Some(state_pos) = lines.iter().position(|(_, _, line)| {
+            line.strip_prefix(STATE_MARKER)
+                .is_some_and(|rest| rest.is_empty() || rest.starts_with(' '))
+        }) else {
             return Self::default();
         };
-        let state_end = output[state_idx..]
-            .find('\n')
-            .map(|o| state_idx + o)
-            .unwrap_or(output.len());
-        let state_line = &output[state_idx..state_end];
+        let state_line = lines[state_pos].2;
 
         let field = |name: &str| -> Option<i32> {
-            let rest = state_line.split(&format!("{name}=")).nth(1)?;
-            let digits: String = rest
-                .chars()
-                .take_while(|c| c.is_ascii_digit() || *c == '-')
-                .collect();
-            if digits.is_empty() || digits == "-" {
+            let prefix = format!("{name}=");
+            let rest = state_line
+                .split_whitespace()
+                .find_map(|tok| tok.strip_prefix(&prefix))?;
+            if rest.is_empty() || rest == "-" {
                 return None;
             }
-            digits.parse().ok()
+            rest.parse().ok()
         };
 
-        let json_idx = output[state_idx..].find(JSON_MARKER).map(|i| state_idx + i);
-        let after_json = json_idx.unwrap_or(state_idx);
-        let ps_idx = output[after_json..].find(PS_MARKER).map(|i| after_json + i);
-        let after_ps = ps_idx.unwrap_or(after_json);
-        let log_idx = output[after_ps..].find(LOG_MARKER).map(|i| after_ps + i);
+        let find_marker = |from: usize, marker: &str| -> Option<usize> {
+            lines[from..]
+                .iter()
+                .position(|(_, _, line)| *line == marker)
+                .map(|rel| from + rel)
+        };
 
-        let result_json = json_idx.and_then(|idx| {
-            let start = idx + JSON_MARKER.len();
-            let end = ps_idx.or(log_idx).unwrap_or(output.len());
+        let json_pos = find_marker(state_pos + 1, JSON_MARKER);
+        let ps_pos = find_marker(json_pos.map_or(state_pos + 1, |i| i + 1), PS_MARKER);
+        let log_pos = find_marker(
+            ps_pos.or(json_pos).map_or(state_pos + 1, |i| i + 1),
+            LOG_MARKER,
+        );
+
+        let result_json = json_pos.and_then(|idx| {
+            let start = lines[idx].1;
+            let end = ps_pos.or(log_pos).map_or(output.len(), |i| lines[i].0);
             let text = output[start.min(end)..end].trim();
             (!text.is_empty()).then(|| text.to_string())
         });
 
-        let processes = ps_idx.map_or(String::new(), |idx| {
-            let start = idx + PS_MARKER.len();
-            let end = log_idx.unwrap_or(output.len());
+        let processes = ps_pos.map_or(String::new(), |idx| {
+            let start = lines[idx].1;
+            let end = log_pos.map_or(output.len(), |i| lines[i].0);
             output[start.min(end)..end].trim().to_string()
         });
 
-        let log = log_idx.map_or(String::new(), |idx| {
-            output[(idx + LOG_MARKER.len()).min(output.len())..]
+        let log = log_pos.map_or(String::new(), |idx| {
+            output[lines[idx].1.min(output.len())..]
                 .trim_start()
                 .to_string()
         });
@@ -588,14 +724,26 @@ fn lenient_str(v: Option<&Value>) -> String {
     }
 }
 
+fn finite_f64_to_i64(f: f64) -> Option<i64> {
+    if !f.is_finite() {
+        return None;
+    }
+    let rounded = f.round();
+    if rounded >= i64::MIN as f64 && rounded < 9_223_372_036_854_775_808.0 {
+        Some(rounded as i64)
+    } else {
+        None
+    }
+}
+
 fn lenient_i64(v: Option<&Value>) -> Option<i64> {
     match v {
-        Some(Value::Number(n)) => n.as_i64().or_else(|| n.as_f64().map(|f| f.round() as i64)),
+        Some(Value::Number(n)) => n.as_i64().or_else(|| n.as_f64().and_then(finite_f64_to_i64)),
         Some(Value::String(s)) => {
             let t = s.trim();
             t.parse::<i64>()
                 .ok()
-                .or_else(|| t.parse::<f64>().ok().map(|f| f.round() as i64))
+                .or_else(|| t.parse::<f64>().ok().and_then(finite_f64_to_i64))
         }
         _ => None,
     }
@@ -603,8 +751,8 @@ fn lenient_i64(v: Option<&Value>) -> Option<i64> {
 
 fn lenient_f64(v: Option<&Value>) -> Option<f64> {
     match v {
-        Some(Value::Number(n)) => n.as_f64(),
-        Some(Value::String(s)) => s.trim().parse::<f64>().ok(),
+        Some(Value::Number(n)) => n.as_f64().filter(|f| f.is_finite()),
+        Some(Value::String(s)) => s.trim().parse::<f64>().ok().filter(|f| f.is_finite()),
         _ => None,
     }
 }
@@ -634,8 +782,8 @@ pub struct YabsFio {
 }
 
 impl YabsFio {
-    pub fn total_bytes_per_sec(&self) -> Option<f64> {
-        let v = self.speed_rw?;
+    fn scale_speed(&self, value: Option<f64>) -> Option<f64> {
+        let v = value.filter(|v| v.is_finite())?;
         let mul = match self.speed_units.to_ascii_lowercase().as_str() {
             "kbps" => 1e3,
             "mbps" => 1e6,
@@ -643,31 +791,20 @@ impl YabsFio {
             "bps" | "" => 1.0,
             _ => return None,
         };
-        Some(v * mul)
+        let res = v * mul;
+        res.is_finite().then_some(res)
+    }
+
+    pub fn total_bytes_per_sec(&self) -> Option<f64> {
+        self.scale_speed(self.speed_rw)
     }
 
     pub fn read_bytes_per_sec(&self) -> Option<f64> {
-        let v = self.speed_r?;
-        let mul = match self.speed_units.to_ascii_lowercase().as_str() {
-            "kbps" => 1e3,
-            "mbps" => 1e6,
-            "gbps" => 1e9,
-            "bps" | "" => 1.0,
-            _ => return None,
-        };
-        Some(v * mul)
+        self.scale_speed(self.speed_r)
     }
 
     pub fn write_bytes_per_sec(&self) -> Option<f64> {
-        let v = self.speed_w?;
-        let mul = match self.speed_units.to_ascii_lowercase().as_str() {
-            "kbps" => 1e3,
-            "mbps" => 1e6,
-            "gbps" => 1e9,
-            "bps" | "" => 1.0,
-            _ => return None,
-        };
-        Some(v * mul)
+        self.scale_speed(self.speed_w)
     }
 }
 
@@ -1011,6 +1148,29 @@ impl BenchRunRecord {
     }
 }
 
+pub fn next_run_id(started_at: &str, existing: &[BenchRunRecord]) -> String {
+    let stamp: String = started_at
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric())
+        .collect();
+    let stem = format!(
+        "bench_{}_",
+        if stamp.is_empty() { "unknown" } else { &stamp }
+    );
+    let mut seq = existing
+        .iter()
+        .filter_map(|r| r.id.strip_prefix(&stem)?.parse::<usize>().ok())
+        .max()
+        .map_or(existing.len().saturating_add(1), |m| m.saturating_add(1));
+    loop {
+        let candidate = format!("{stem}{seq}");
+        if !existing.iter().any(|r| r.id == candidate) {
+            return candidate;
+        }
+        seq = seq.saturating_add(1);
+    }
+}
+
 pub fn prune_runs(runs: &mut Vec<BenchRunRecord>) {
     if runs.len() <= HISTORY_LIMIT {
         return;
@@ -1041,6 +1201,30 @@ pub fn fit_runs_to_budget(runs: &mut Vec<BenchRunRecord>, max_bytes: usize) -> R
     let mut encoded = serde_json::to_string(runs).map_err(|e| e.to_string())?;
     if encoded.len() <= max_bytes {
         return Ok(encoded);
+    }
+
+    // Pass 0: drop any single `result_json` that alone pushes its own record
+    // (without logs) past `max_bytes` so it never evicts unrelated history or
+    // breaks the KV ceiling on an active run.
+    let mut dropped_oversized = false;
+    for run in runs.iter_mut() {
+        if run.result_json.is_some() {
+            let saved_log = std::mem::take(&mut run.log);
+            let single_len = serde_json::to_string(std::slice::from_ref(run))
+                .map(|s| s.len())
+                .unwrap_or(usize::MAX);
+            run.log = saved_log;
+            if single_len > max_bytes {
+                run.result_json = None;
+                dropped_oversized = true;
+            }
+        }
+    }
+    if dropped_oversized {
+        encoded = serde_json::to_string(runs).map_err(|e| e.to_string())?;
+        if encoded.len() <= max_bytes {
+            return Ok(encoded);
+        }
     }
 
     // Pass 1: strip logs from oldest non-running records first.
@@ -1080,14 +1264,28 @@ pub fn fit_runs_to_budget(runs: &mut Vec<BenchRunRecord>, max_bytes: usize) -> R
         }
         encoded = serde_json::to_string(runs).map_err(|e| e.to_string())?;
     }
+    if encoded.len() > max_bytes {
+        for run in runs.iter_mut() {
+            if run.result_json.is_some() {
+                run.result_json = None;
+            }
+        }
+        encoded = serde_json::to_string(runs).map_err(|e| e.to_string())?;
+    }
+    if encoded.len() > max_bytes {
+        return Err("Serialized benchmark history exceeds KV budget.".into());
+    }
     Ok(encoded)
 }
 
 pub fn format_delta(base: f64, current: f64) -> String {
-    if base <= 0.0 {
+    if !base.is_finite() || !current.is_finite() || base <= 0.0 {
         return "—".to_string();
     }
     let pct = ((current - base) / base) * 100.0;
+    if !pct.is_finite() {
+        return "—".to_string();
+    }
     if pct >= 0.0 {
         format!("+{pct:.1}%")
     } else {
@@ -1098,6 +1296,7 @@ pub fn format_delta(base: f64, current: f64) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use serde_json::json;
 
     #[test]
     fn vendored_yabs_decodes_and_matches_upstream_version() {
@@ -1216,5 +1415,83 @@ mod tests {
         assert!(validate_work_dir("/tmp").is_err());
         assert!(validate_work_dir("/var/tmp/").is_err());
         assert!(validate_work_dir("/").is_err());
+    }
+
+    #[test]
+    fn poll_parser_anchors_markers_to_line_boundaries() {
+        let sample = format!(
+            "motd mentioning {STATE_MARKER} exit=99 alive=1\n\
+             {STATE_MARKER} exit=0 alive=0 started=1 pid=1\n\
+             {JSON_MARKER}\n{{\"note\":\"{PS_MARKER} {LOG_MARKER}\"}}\n\
+             {PS_MARKER}\n1234 bash yabs.sh\n\
+             {LOG_MARKER}\necho {JSON_MARKER}\ndone\n"
+        );
+        let st = BenchPollState::parse(&sample);
+        assert!(st.finished());
+        assert_eq!(st.exit_code, Some(0));
+        assert_eq!(
+            st.result_json.as_deref(),
+            Some("{\"note\":\"SBM_BENCH_PS SBM_BENCH_LOG\"}")
+        );
+        assert_eq!(st.processes, "1234 bash yabs.sh");
+        assert!(st.log.contains("echo SBM_BENCH_JSON"));
+    }
+
+    #[test]
+    fn lenient_numbers_reject_non_finite_and_oversized_result_json_is_dropped() {
+        assert_eq!(lenient_f64(Some(&json!("NaN"))), None);
+        assert_eq!(lenient_f64(Some(&json!("inf"))), None);
+        assert_eq!(lenient_i64(Some(&json!("NaN"))), None);
+        assert_eq!(lenient_i64(Some(&json!("inf"))), None);
+        assert_eq!(lenient_i64(Some(&json!("1e30"))), None);
+        assert_eq!(format_delta(f64::NAN, 10.0), "—");
+        assert_eq!(format_delta(10.0, f64::INFINITY), "—");
+
+        let mut runs = vec![
+            BenchRunRecord {
+                id: "bench_20261220T000000Z_1".into(),
+                started_at: "2026-12-20T00:00:00Z".into(),
+                finished_at: None,
+                status: "running".into(),
+                options: BenchOptions::default(),
+                run_dir: run_dir(""),
+                exit_code: None,
+                error: String::new(),
+                result_json: Some(format!("{{\"huge\":\"{}\"}}", "x".repeat(MAX_KV_BUDGET_BYTES))),
+                log: "short log".into(),
+            },
+            BenchRunRecord {
+                id: "bench_20261220T000000Z_2".into(),
+                started_at: "2026-12-20T00:00:00Z".into(),
+                finished_at: Some("2026-12-20T00:05:00Z".into()),
+                status: "completed".into(),
+                options: BenchOptions::default(),
+                run_dir: run_dir(""),
+                exit_code: Some(0),
+                error: String::new(),
+                result_json: None,
+                log: String::new(),
+            },
+        ];
+        assert_eq!(
+            next_run_id("2026-12-20T00:00:00Z", &runs),
+            "bench_20261220T000000Z_3"
+        );
+        let encoded = fit_runs_to_budget(&mut runs, MAX_KV_BUDGET_BYTES).expect("fits");
+        assert!(encoded.len() <= MAX_KV_BUDGET_BYTES);
+        assert_eq!(runs.len(), 2);
+        assert!(runs[0].result_json.is_none());
+    }
+
+    #[test]
+    fn probe_checks_bash_and_cancel_handles_non_setsid() {
+        assert!(probe_script().contains(BASH_PRESENT));
+        assert!(probe_script().contains(BASH_MISSING));
+        let cancel = cancel_script(&run_dir(""));
+        assert!(cancel.contains("collect_tree"));
+        assert!(cancel.contains("awk -v root=\"$1\""));
+        assert!(!cancel.contains("sed 's/^.*) //' \"$_s\""));
+        assert!(cancel.contains("kill -0 -\"$p\" 2>/dev/null"));
+        assert!(cancel.contains(CANCEL_FAILED));
     }
 }

@@ -8,7 +8,7 @@
 
 pub mod model;
 
-use model::{Proc, ProcessTable, format_bytes, format_kib, stat_description};
+use model::{Proc, ProcessTable, format_bytes, format_kib, stat_description_localized};
 #[cfg(target_arch = "wasm32")]
 use sbm_plugin_sdk::{UiEffect, UiTone};
 use sbm_plugin_sdk::{
@@ -403,7 +403,7 @@ pub fn build_spec(lang: Lang) -> UiSpec {
         .sheet("proc_detail", detail_sheet)
         .header_action(UiHeaderAction {
             id: "refresh".into(),
-            label: "Refresh".into(),
+            label: pick_zh_tw(lang, "Refresh", "刷新", "重新整理").into(),
             icon: "refresh".into(),
             action: UiActionSpec::remote("load"),
         })
@@ -412,7 +412,7 @@ pub fn build_spec(lang: Lang) -> UiSpec {
         .poll(5_000, "load")
 }
 
-fn proc_row(p: &Proc) -> Value {
+fn proc_row(p: &Proc, lang: Lang) -> Value {
     let title = format!("{} ({})", p.name, p.pid);
     let cpu_badge = p
         .cpu
@@ -443,8 +443,8 @@ fn proc_row(p: &Proc) -> Value {
 
     let mut detail = vec![
         format!("PID: {}  PPID: {}", p.pid, p.ppid.map(|v| v.to_string()).unwrap_or_else(|| "-".into())),
-        format!("User: {}", p.user.as_deref().unwrap_or("-")),
-        format!("State: {}", stat_description(p.stat.as_deref())),
+        format!("{}: {}", pick_zh_tw(lang, "User", "用户", "使用者"), p.user.as_deref().unwrap_or("-")),
+        format!("{}: {}", pick_zh_tw(lang, "State", "状态", "狀態"), stat_description_localized(p.stat.as_deref(), lang)),
         format!(
             "CPU: {}  MEM: {}",
             p.cpu.map(|v| format!("{v:.1}%")).unwrap_or_else(|| "-".into()),
@@ -457,17 +457,27 @@ fn proc_row(p: &Proc) -> Value {
         ),
     ];
     if let Some(t) = p.threads {
-        detail.push(format!("Threads: {t}  Nice: {}", p.nice.map(|v| v.to_string()).unwrap_or_else(|| "-".into())));
+        detail.push(format!(
+            "{}: {t}  Nice: {}",
+            pick_zh_tw(lang, "Threads", "线程", "執行緒"),
+            p.nice.map(|v| v.to_string()).unwrap_or_else(|| "-".into())
+        ));
     }
     if let Some(e) = &p.elapsed {
-        detail.push(format!("Elapsed: {e}  CPU Time: {}", p.time.as_deref().unwrap_or("-")));
+        detail.push(format!(
+            "{}: {e}  {}: {}",
+            pick_zh_tw(lang, "Elapsed", "已运行", "已執行"),
+            pick_zh_tw(lang, "CPU Time", "CPU 时间", "CPU 時間"),
+            p.time.as_deref().unwrap_or("-")
+        ));
     }
     if let Some(tty) = &p.tty {
         detail.push(format!("TTY: {tty}"));
     }
     if p.read_bytes.is_some() || p.write_bytes.is_some() {
         detail.push(format!(
-            "Disk I/O: R {} / W {}",
+            "{}: R {} / W {}",
+            pick_zh_tw(lang, "Disk I/O", "磁盘 I/O", "磁碟 I/O"),
             p.read_bytes.map(|b| format_bytes(b.max(0) as u64)).unwrap_or_else(|| "-".into()),
             p.write_bytes.map(|b| format_bytes(b.max(0) as u64)).unwrap_or_else(|| "-".into())
         ));
@@ -496,7 +506,7 @@ fn proc_row(p: &Proc) -> Value {
     })
 }
 
-pub fn build_table_patch(table: &ProcessTable) -> UiActionResult {
+pub fn build_table_patch(table: &ProcessTable, lang: Lang) -> UiActionResult {
     let running = table
         .procs
         .iter()
@@ -519,13 +529,19 @@ pub fn build_table_patch(table: &ProcessTable) -> UiActionResult {
         .procs
         .iter()
         .take(MAX_ITEMS_IN_UI)
-        .map(proc_row)
+        .map(|p| proc_row(p, lang))
         .collect();
+
+    let running_delta = match lang {
+        Lang::Zh => format!("{running} 运行中 · {kernel} 内核"),
+        Lang::ZhTw => format!("{running} 執行中 · {kernel} 核心"),
+        _ => format!("{running} running · {kernel} kernel"),
+    };
 
     patch_from(json!({
         "os": table.os,
         "totalCountText": table.procs.len().to_string(),
-        "runningDeltaText": format!("{running} running · {kernel} kernel"),
+        "runningDeltaText": running_delta,
         "loadText": load_text,
         "loadDeltaText": load_delta,
         "topCpuText": top_cpu,
@@ -563,7 +579,7 @@ mod wasm_entry {
 
     use exports::serverbox::process::api;
     use exports::sbm::app::{probes, ui};
-    use sbm::app::{metrics, root, shell, types::{Error, Os}};
+    use sbm::app::{host, metrics, root, shell, types::{Error, Os}};
 
     sbm_plugin_sdk::define_store!(mod kv, super::sbm::app::store, super::sbm::app::types::Error);
 
@@ -576,12 +592,20 @@ mod wasm_entry {
     }
 
     fn probe_live() -> Result<ProcessTable, Error> {
-        let prev = kv::get_json::<model::IoSnapshot>(KV_PREV_IO).ok().flatten();
+        let prev = match kv::get_json::<model::IoSnapshot>(KV_PREV_IO) {
+            Ok(v) => v,
+            Err(err) => {
+                host::log(host::Level::Warn, &format!("failed to load prev_io snapshot: {err:?}"));
+                None
+            }
+        };
         let out = shell::exec(model::PROBE_SCRIPT, None)?;
         let stdout = String::from_utf8_lossy(&out.stdout);
         let table = model::parse_probe(&stdout, prev.as_ref());
         let next_io = model::build_io_snapshot(&table);
-        let _ = kv::set_json(KV_PREV_IO, &next_io);
+        if let Err(err) = kv::set_json(KV_PREV_IO, &next_io) {
+            host::log(host::Level::Warn, &format!("failed to persist prev_io snapshot: {err:?}"));
+        }
         Ok(table)
     }
 
@@ -628,12 +652,13 @@ mod wasm_entry {
         }
 
         fn action(action_id: String, payload_json: String) -> Result<String, Error> {
+            let lang = Lang::from_tag(&host::locale());
             let payload: Value =
                 serde_json::from_str(&payload_json).unwrap_or(Value::Object(Default::default()));
             let result = match action_id.as_str() {
                 "load" => {
                     let table = probe_live()?;
-                    build_table_patch(&table)
+                    build_table_patch(&table, lang)
                 }
                 "signal" => {
                     let os = str_field(&payload, "os");
@@ -647,7 +672,10 @@ mod wasm_entry {
                     };
                     let Some(sig) = model::ProcSignal::parse(str_field(&payload, "sig")) else {
                         return UiActionResult::new()
-                            .toast(UiTone::Danger, "Unknown signal")
+                            .toast(
+                                UiTone::Danger,
+                                pick_zh_tw(lang, "Unknown signal", "未知信号", "未知訊號"),
+                            )
                             .to_json()
                             .map_err(|e| Error::Internal(e.to_string()));
                     };
@@ -656,7 +684,12 @@ mod wasm_entry {
                         return UiActionResult::new()
                             .toast(
                                 UiTone::Warning,
-                                "Cannot safely signal process without start_id",
+                                pick_zh_tw(
+                                    lang,
+                                    "Cannot safely signal process without start_id",
+                                    "缺少有效的 start_id，无法安全发送信号",
+                                    "缺少有效的 start_id，無法安全發送訊號",
+                                ),
                             )
                             .to_json()
                             .map_err(|e| Error::Internal(e.to_string()));
@@ -678,31 +711,53 @@ mod wasm_entry {
                     }
 
                     let table = probe_live()?;
-                    let mut res = build_table_patch(&table);
+                    let mut res = build_table_patch(&table, lang);
                     if from_sheet {
                         res = res.effect(UiEffect::CloseSheet);
                     }
                     match outcome {
                         model::KillOutcome::Succeeded => res.toast(
                             UiTone::Success,
-                            format!("Sent SIG{} to PID {pid}", sig.name()),
+                            match lang {
+                                Lang::Zh => format!("已向 PID {pid} 发送 SIG{}", sig.name()),
+                                Lang::ZhTw => format!("已向 PID {pid} 發送 SIG{}", sig.name()),
+                                _ => format!("Sent SIG{} to PID {pid}", sig.name()),
+                            },
                         ),
                         model::KillOutcome::TargetChanged => res.toast(
                             UiTone::Warning,
-                            format!("PID {pid} exited or changed before signal; list refreshed"),
+                            match lang {
+                                Lang::Zh => format!("PID {pid} 已退出或变更，列表已刷新"),
+                                Lang::ZhTw => format!("PID {pid} 已退出或變更，清單已重新整理"),
+                                _ => format!("PID {pid} exited or changed before signal; list refreshed"),
+                            },
                         ),
                         model::KillOutcome::Denied => res.toast(
                             UiTone::Danger,
-                            format!("Permission denied signaling PID {pid}"),
+                            match lang {
+                                Lang::Zh => format!("无权向 PID {pid} 发送信号"),
+                                Lang::ZhTw => format!("無權向 PID {pid} 發送訊號"),
+                                _ => format!("Permission denied signaling PID {pid}"),
+                            },
                         ),
                         model::KillOutcome::Failed => res.toast(
                             UiTone::Danger,
-                            format!("Failed to signal PID {pid}"),
+                            match lang {
+                                Lang::Zh => format!("向 PID {pid} 发送信号失败"),
+                                Lang::ZhTw => format!("向 PID {pid} 發送訊號失敗"),
+                                _ => format!("Failed to signal PID {pid}"),
+                            },
                         ),
                     }
                 }
-                _ => UiActionResult::new()
-                    .toast(UiTone::Warning, format!("Unknown action: {action_id}")),
+                _ => UiActionResult::new().toast(
+                    UiTone::Warning,
+                    match lang {
+                        Lang::Zh => format!("未知操作: {action_id}"),
+                        Lang::ZhTw => format!("未知操作: {action_id}"),
+                        _ => format!("Unknown action: {action_id}"),
+                    },
+                ),
             };
             result
                 .to_json()

@@ -25,6 +25,9 @@ pub enum BatteryStatus {
     Discharging,
     Full,
     NotCharging,
+    Low,
+    Critical,
+    PartiallyCharged,
     Unknown,
 }
 
@@ -35,6 +38,9 @@ impl BatteryStatus {
             Some(s) if s.eq_ignore_ascii_case("Discharging") => Self::Discharging,
             Some(s) if s.eq_ignore_ascii_case("Full") => Self::Full,
             Some(s) if s.eq_ignore_ascii_case("Not charging") => Self::NotCharging,
+            Some(s) if s.eq_ignore_ascii_case("Low") => Self::Low,
+            Some(s) if s.eq_ignore_ascii_case("Critical") => Self::Critical,
+            Some(s) if s.eq_ignore_ascii_case("Partially charged") => Self::PartiallyCharged,
             _ => Self::Unknown,
         }
     }
@@ -45,6 +51,9 @@ impl BatteryStatus {
             Self::Discharging => "Discharging",
             Self::Full => "Full",
             Self::NotCharging => "Not charging",
+            Self::Low => "Low",
+            Self::Critical => "Critical",
+            Self::PartiallyCharged => "Partially charged",
             Self::Unknown => "Unknown",
         }
     }
@@ -201,11 +210,17 @@ pub fn parse_windows_batteries(raw: &str) -> Vec<BatteryItem> {
             let pct = b["EstimatedChargeRemaining"]
                 .as_i64()
                 .map(|v| v.clamp(0, 100))?;
+            // Per CIM Win32_Battery.BatteryStatus: 1 = Other (discharging), 2 = Unknown,
+            // 3 = Fully Charged, 4 = Low, 5 = Critical, 6..=9 = Charging variants,
+            // 10 = Undefined, 11 = Partially Charged.
             let status = match b["BatteryStatus"].as_i64().unwrap_or(0) {
+                1 => BatteryStatus::Discharging,
                 3 => BatteryStatus::Full,
+                4 => BatteryStatus::Low,
+                5 => BatteryStatus::Critical,
                 6..=9 => BatteryStatus::Charging,
-                2 | 10 => BatteryStatus::Unknown,
-                _ => BatteryStatus::Discharging,
+                11 => BatteryStatus::PartiallyCharged,
+                _ => BatteryStatus::Unknown,
             };
             let name = b["Name"]
                 .as_str()
@@ -285,5 +300,18 @@ Now drawing from 'Battery Power'
         assert_eq!(bats[0].name, "Primary");
         assert_eq!(bats[0].percent, Some(100));
         assert_eq!(bats[0].status, BatteryStatus::Full);
+
+        let states = r#"[
+            {"Name":"A","EstimatedChargeRemaining":12,"BatteryStatus":4},
+            {"Name":"B","EstimatedChargeRemaining":4,"BatteryStatus":5},
+            {"Name":"C","EstimatedChargeRemaining":62,"BatteryStatus":11},
+            {"Name":"D","EstimatedChargeRemaining":50,"BatteryStatus":1}
+        ]"#;
+        let parsed = parse_windows_batteries(states);
+        assert_eq!(parsed.len(), 4);
+        assert_eq!(parsed[0].status, BatteryStatus::Low);
+        assert_eq!(parsed[1].status, BatteryStatus::Critical);
+        assert_eq!(parsed[2].status, BatteryStatus::PartiallyCharged);
+        assert_eq!(parsed[3].status, BatteryStatus::Discharging);
     }
 }

@@ -59,7 +59,12 @@ Linux)
 			set -- $srvbox_header
 			set +f
 			srvbox_cols=$(($# - 1))
-			printf '%s PPID NI NLWP START_ID READ_BYTES WRITE_BYTES COMMAND\n' "${srvbox_header%COMMAND*}"
+			case "$srvbox_header" in
+			*COMMAND*) srvbox_hdr=${srvbox_header%COMMAND*} ;;
+			*[[:space:]]CMD | *[[:space:]]CMD[[:space:]]*) srvbox_hdr=${srvbox_header%CMD*} ;;
+			*) srvbox_hdr=$srvbox_header ;;
+			esac
+			printf '%s PPID NI NLWP START_ID READ_BYTES WRITE_BYTES COMMAND\n' "$srvbox_hdr"
 			while IFS= read -r line; do
 				set -f
 				set -- $line
@@ -191,19 +196,24 @@ pub fn proc_display_name(command: &str) -> String {
 }
 
 pub fn stat_description(stat: Option<&str>) -> String {
+    stat_description_localized(stat, sbm_plugin_sdk::i18n::Lang::En)
+}
+
+pub fn stat_description_localized(stat: Option<&str>, lang: sbm_plugin_sdk::i18n::Lang) -> String {
+    use sbm_plugin_sdk::i18n::pick_zh_tw;
     let Some(s) = stat else {
-        return "Unknown".into();
+        return pick_zh_tw(lang, "Unknown", "未知", "未知").into();
     };
     let desc = match s.chars().next() {
-        Some('R') => "Running",
-        Some('S') => "Sleeping",
-        Some('D') => "Disk sleep",
-        Some('I') => "Idle",
-        Some('T') => "Stopped",
-        Some('t') => "Tracing stop",
-        Some('Z') => "Zombie",
-        Some('X') => "Dead",
-        Some('W') => "Paging",
+        Some('R') => pick_zh_tw(lang, "Running", "运行中", "執行中"),
+        Some('S') => pick_zh_tw(lang, "Sleeping", "睡眠", "睡眠"),
+        Some('D') => pick_zh_tw(lang, "Disk sleep", "不可中断睡眠", "不可中斷睡眠"),
+        Some('I') => pick_zh_tw(lang, "Idle", "空闲", "閒置"),
+        Some('T') => pick_zh_tw(lang, "Stopped", "已停止", "已停止"),
+        Some('t') => pick_zh_tw(lang, "Tracing stop", "跟踪停止", "追蹤停止"),
+        Some('Z') => pick_zh_tw(lang, "Zombie", "僵尸", "殭屍"),
+        Some('X') => pick_zh_tw(lang, "Dead", "已退出", "已退出"),
+        Some('W') => pick_zh_tw(lang, "Paging", "换页", "換頁"),
         _ => return s.to_string(),
     };
     format!("{s} ({desc})")
@@ -298,7 +308,7 @@ pub fn parse_probe(stdout: &str, prev_io: Option<&IoSnapshot>) -> ProcessTable {
     let i_write = idx("WRITE_BYTES");
 
     let dt = prev_io.and_then(|p| {
-        let d = now_secs - p.now_secs;
+        let d = now_secs.saturating_sub(p.now_secs);
         (d > 0 && d <= 60).then_some(d as f64)
     });
 
@@ -401,14 +411,28 @@ pub fn parse_probe(stdout: &str, prev_io: Option<&IoSnapshot>) -> ProcessTable {
     }
 }
 
+pub const MAX_IO_SNAPSHOT_ENTRIES: usize = 512;
+
 pub fn build_io_snapshot(table: &ProcessTable) -> IoSnapshot {
-    let mut entries = HashMap::new();
-    for p in &table.procs {
-        if let Some(ref sid) = p.start_id
-            && (p.read_bytes.is_some() || p.write_bytes.is_some())
-        {
-            entries.insert(format!("{}:{sid}", p.pid), (p.read_bytes, p.write_bytes));
-        }
+    // Keep only processes with non-zero I/O and cap by total bytes so the KV
+    // value stays well below the 256 KiB store limit on busy hosts.
+    let mut active: Vec<(i64, i64, &str, Option<i64>, Option<i64>)> = table
+        .procs
+        .iter()
+        .filter_map(|p| {
+            let sid = p.start_id.as_deref()?;
+            let r = p.read_bytes.filter(|&v| v >= 0);
+            let w = p.write_bytes.filter(|&v| v >= 0);
+            let total = r.unwrap_or(0).saturating_add(w.unwrap_or(0));
+            (total > 0).then_some((total, p.pid, sid, r, w))
+        })
+        .collect();
+    active.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| a.1.cmp(&b.1)));
+    active.truncate(MAX_IO_SNAPSHOT_ENTRIES);
+
+    let mut entries = HashMap::with_capacity(active.len());
+    for (_, pid, sid, r, w) in active {
+        entries.insert(format!("{pid}:{sid}"), (r, w));
     }
     IoSnapshot {
         now_secs: table.now_secs,
@@ -466,11 +490,15 @@ const KILL_DENIED: &str = "SrvBoxKill.Denied";
 const KILL_FAILED: &str = "SrvBoxKill.Failed";
 
 pub fn signal_command(os: &str, pid: i64, start_id: &str, signal: ProcSignal) -> Option<String> {
-    if pid <= 0 || start_id.trim().is_empty() {
+    if pid <= 0 || start_id.is_empty() {
         return None;
     }
     let name = signal.name();
     if os.eq_ignore_ascii_case("linux") {
+        // Linux `/proc/<pid>/stat` field 20 (starttime) is strictly unsigned decimal ticks.
+        if !start_id.bytes().all(|b| b.is_ascii_digit()) {
+            return None;
+        }
         let python = format!(
             r#"import os, signal, sys
 pid = {pid}
@@ -545,6 +573,12 @@ esac"#,
     }
 
     // macOS / BSD: verify lstart matches start_id before signaling.
+    if !start_id
+        .bytes()
+        .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b':' | b'-'))
+    {
+        return None;
+    }
     Some(format!(
         r#"LC_ALL=C; export LC_ALL
 pid={pid}
@@ -616,5 +650,78 @@ PID PPID USER %CPU %MEM VSZ RSS TTY STAT NI NLWP TIME ELAPSED START_ID READ_BYTE
         assert_eq!(parse_kill_outcome("SrvBoxKill.TargetChanged\n"), KillOutcome::TargetChanged);
         assert_eq!(parse_kill_outcome("SrvBoxKill.Denied\n"), KillOutcome::Denied);
         assert!(signal_command("Linux", 0, "12345", ProcSignal::Kill).is_none());
+        assert!(signal_command("Linux", 42, "12345'; os.system('id') #", ProcSignal::Term).is_none());
+        assert!(signal_command("Darwin", 42, "Mon_Dec_16_12:00:00_2026", ProcSignal::Term).is_some());
+        assert!(signal_command("Darwin", 42, "bad start id", ProcSignal::Term).is_none());
+    }
+
+    #[test]
+    fn busybox_cmd_header_and_io_snapshot_cap() {
+        assert!(PROBE_SCRIPT.contains("*[[:space:]]CMD"));
+
+        let mut procs = Vec::new();
+        for i in 1..=(MAX_IO_SNAPSHOT_ENTRIES as i64 + 50) {
+            procs.push(Proc {
+                pid: i,
+                ppid: Some(1),
+                user: Some("root".into()),
+                cpu: Some(0.1),
+                mem: Some(0.1),
+                vsz_kb: Some(100),
+                rss_kb: Some(100),
+                tty: None,
+                stat: Some("S".into()),
+                nice: Some(0),
+                threads: Some(1),
+                time: None,
+                elapsed: None,
+                start_id: Some(format!("{i}")),
+                read_bytes: Some(i),
+                write_bytes: Some(0),
+                read_speed: None,
+                write_speed: None,
+                command: "proc".into(),
+                name: "proc".into(),
+                is_kernel_thread: false,
+            });
+        }
+        // Zero-I/O process must be skipped.
+        procs.push(Proc {
+            pid: 99999,
+            ppid: Some(1),
+            user: Some("root".into()),
+            cpu: Some(0.0),
+            mem: Some(0.0),
+            vsz_kb: Some(0),
+            rss_kb: Some(0),
+            tty: None,
+            stat: Some("S".into()),
+            nice: Some(0),
+            threads: Some(1),
+            time: None,
+            elapsed: None,
+            start_id: Some("99999".into()),
+            read_bytes: Some(0),
+            write_bytes: Some(0),
+            read_speed: None,
+            write_speed: None,
+            command: "idle".into(),
+            name: "idle".into(),
+            is_kernel_thread: false,
+        });
+        let table = ProcessTable {
+            os: "Linux".into(),
+            now_secs: 100,
+            load: None,
+            procs,
+        };
+        let snap = build_io_snapshot(&table);
+        assert_eq!(snap.entries.len(), MAX_IO_SNAPSHOT_ENTRIES);
+        assert!(!snap.entries.contains_key("99999:99999"));
+        assert!(!snap.entries.contains_key("1:1"));
+        assert!(snap.entries.contains_key(&format!(
+            "{0}:{0}",
+            MAX_IO_SNAPSHOT_ENTRIES as i64 + 50
+        )));
     }
 }

@@ -7401,4 +7401,61 @@ class AppLocalizationsDe extends AppLocalizations {
 
   @override
   String get snippetExited => 'Beendet';
+
+  @override
+  String mountsFmt(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count Einhängepunkte',
+      one: '1 Einhängepunkt',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get networkInterfacesAndTcp => 'Netzwerkschnittstellen & TCP';
+
+  @override
+  String interfacesFmt(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count Schnittstellen',
+      one: '1 Schnittstelle',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String probesFmt(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count Messfühler',
+      one: '1 Messfühler',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String guestsFmt(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count Gäste',
+      one: '1 Gast',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String runningCountFmt(int count) {
+    return '$count aktiv';
+  }
+
+  @override
+  String shownGuestsOfFmt(int shown, int total) {
+    return '$shown von $total Gästen';
+  }
 }

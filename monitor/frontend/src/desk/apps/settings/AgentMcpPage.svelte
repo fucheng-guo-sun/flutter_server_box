@@ -116,14 +116,25 @@
   async function signIn(id: string, url: string) {
     const entry = servers.current
     if (!entry) return
+    // Open `about:blank` synchronously so popup blockers allow it, and clear
+    // `opener` immediately without passing `noopener` (which would return null).
     const tab = window.open('about:blank', '_blank')
+    if (tab) tab.opener = null
     error = null
     signingIn = id
     try {
       const origin = new URL(entry.url || window.location.origin).origin
       const { authorizeUrl } = await agentApi.mcpSignIn(entry, url, origin)
-      if (tab) tab.location.href = authorizeUrl
-      else window.open(authorizeUrl, '_blank')
+      const parsed = new URL(authorizeUrl)
+      if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') {
+        throw new Error(`Refusing non-HTTP(S) OAuth URL scheme: ${parsed.protocol}`)
+      }
+      if (tab && !tab.closed) {
+        tab.opener = null
+        tab.location.href = parsed.href
+      } else {
+        window.open(parsed.href, '_blank', 'noopener,noreferrer')
+      }
       for (let waited = 0; waited < 180 && signingIn === id; waited += 3) {
         await new Promise((r) => setTimeout(r, 3000))
         const next = await agentApi.mcp(entry)

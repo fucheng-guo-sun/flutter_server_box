@@ -2,8 +2,11 @@ import { describe, expect, it } from 'vitest'
 import {
   badgeToneOf,
   computeUniqueRowKeys,
+  createNullRecord,
   evalDerivedMap,
+  getOwn,
   interpolateTemplate,
+  isSafeKey,
   safeRatio,
   toneColor,
   type UiActionResult,
@@ -109,5 +112,33 @@ describe('shared UiNode golden JSON contract', () => {
     expect(safeRatio('-0.2')).toBe(0)
     expect(toneColor('danger')).toBe('var(--color-danger)')
     expect(badgeToneOf('info')).toBe('accent')
+  })
+
+  it('prevents prototype-chain lookups and unsafe keys', () => {
+    expect(isSafeKey('__proto__')).toBe(false)
+    expect(isSafeKey('constructor')).toBe(false)
+    expect(isSafeKey('prototype')).toBe(false)
+    expect(isSafeKey('normalKey')).toBe(true)
+
+    const store: Record<string, unknown> = { items: [{ name: 'nginx' }] }
+    const out = evalDerivedMap(
+      [
+        { id: '__proto__', source: 'items', ops: [{ op: 'count' }] },
+        { id: 'ctorVal', source: 'constructor', ops: [] },
+        { id: 'toStrVal', source: 'toString', ops: [] },
+      ],
+      store,
+    )
+    expect(Object.getPrototypeOf(out)).toBeNull()
+    expect(getOwn(out, '__proto__')).toBeUndefined()
+    expect(getOwn(out, 'ctorVal')).toBeUndefined()
+    expect(getOwn(out, 'toStrVal')).toBeUndefined()
+
+    expect(interpolateTemplate('{{constructor}}|{{toString}}|{{name}}', store, out, { name: 'ok' })).toBe('||ok')
+    expect(computeUniqueRowKeys([{ id: 'a' }], 'constructor')).toEqual(['__idx_0'])
+
+    const clean = createNullRecord<number>()
+    expect(Object.getPrototypeOf(clean)).toBeNull()
+    expect(getOwn(clean, 'toString')).toBeUndefined()
   })
 })

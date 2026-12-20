@@ -90,6 +90,9 @@ fn valid_ident(s: &str) -> bool {
         && s.len() <= 64
         && s.bytes()
             .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-' || b == b'.')
+        && !s
+            .split('.')
+            .any(|seg| matches!(seg, "__proto__" | "constructor" | "prototype"))
 }
 
 /// Recursively bounds arbitrary JSON values (depth, nested array length, map
@@ -455,7 +458,7 @@ fn validate_node<'a>(node: &'a UiNode, depth: usize, state: &mut ValidationState
             state.account_opt(subtitle)?;
             state.account_opt(leading_icon)?;
             state.account_opt(trailing_text)?;
-            state.account_opt(action_id)?;
+            state.account_opt_ident("listTile.actionId", action_id)?;
             if let Some(a) = action {
                 validate_action(a, state)?;
             }
@@ -502,6 +505,9 @@ fn validate_node<'a>(node: &'a UiNode, depth: usize, state: &mut ValidationState
             state.account_opt(label)?;
         }
         UiNode::Button { id, label, icon, disabled_key, action, .. } => {
+            if !valid_ident(id) {
+                return Err(format!("invalid button id: {id}"));
+            }
             state.account_text(id)?;
             state.account_text(label)?;
             state.account_opt(icon)?;
@@ -1708,5 +1714,33 @@ mod tests {
         assert_eq!(spec.init_action.as_deref(), Some("init"));
         assert_eq!(spec.refresh_action.as_deref(), Some("refresh"));
         assert_eq!(result.effects.len(), 8);
+    }
+
+    #[test]
+    fn rejects_prototype_keys_and_invalid_tile_or_button_ids() {
+        for bad in ["__proto__", "constructor", "prototype", "a.__proto__.b"] {
+            assert!(!valid_ident(bad), "should reject {bad}");
+            assert!(parse_ui_tree(&json!({ "type": "text", "textKey": bad })).is_err());
+        }
+        assert!(parse_ui_tree(&json!({
+            "type": "listTile",
+            "title": "Bad",
+            "actionId": "bad id!"
+        })).is_err());
+        assert!(parse_ui_tree(&json!({
+            "type": "listTile",
+            "title": "Bad",
+            "actionId": "__proto__"
+        })).is_err());
+        assert!(parse_ui_tree(&json!({
+            "type": "button",
+            "id": "bad id!",
+            "label": "Go"
+        })).is_err());
+        assert!(parse_ui_tree(&json!({
+            "type": "button",
+            "id": "constructor",
+            "label": "Go"
+        })).is_err());
     }
 }

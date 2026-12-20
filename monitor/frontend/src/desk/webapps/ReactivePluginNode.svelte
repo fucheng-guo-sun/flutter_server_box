@@ -18,6 +18,9 @@
   import {
     badgeToneOf,
     computeUniqueRowKeys,
+    createNullRecord,
+    getOwn,
+    isSafeKey,
     safeRatio,
     toneColor,
     type UiActionSpec,
@@ -41,7 +44,11 @@
 
   function readVal(key: string | null | undefined): unknown {
     if (!key) return undefined
-    return key in computed ? computed[key] : store[key]
+    return Object.hasOwn(computed, key) ? computed[key] : getOwn(store, key)
+  }
+
+  function isRemoteAction(action: UiActionSpec | null | undefined): boolean {
+    return action?.kind === 'remote'
   }
 
   function isTruthy(v: unknown): boolean {
@@ -85,12 +92,16 @@
       .filter((item): item is Record<string, unknown> => Boolean(item && typeof item === 'object'))
       .slice(0, 256)
       .map((item) => {
-        const num = typeof item.value === 'number' ? item.value : Number(item.value)
+        const rawVal = getOwn(item, 'value')
+        const rawLabel = getOwn(item, 'label')
+        const rawDisplay = getOwn(item, 'display')
+        const rawTone = getOwn(item, 'tone')
+        const num = typeof rawVal === 'number' ? rawVal : Number(rawVal)
         return {
-          label: String(item.label ?? ''),
+          label: String(rawLabel ?? ''),
           value: Number.isFinite(num) ? Math.min(Math.max(num, 0), 1) : 0,
-          display: item.display == null ? null : String(item.display),
-          tone: (item.tone as UiHeatCell['tone']) ?? null,
+          display: rawDisplay == null ? null : String(rawDisplay),
+          tone: (rawTone as UiHeatCell['tone']) ?? null,
         }
       })
   }
@@ -153,11 +164,13 @@
   </Group>
 {:else if node.type === 'listTile'}
   {@const tapAction = node.action ?? (node.actionId ? { kind: 'remote' as const, action: node.actionId } : null)}
+  {@const tapDisabled = Boolean(tapAction && isRemoteAction(tapAction) && userBusy)}
   <Row
     label={node.title}
     sub={node.subtitle ?? undefined}
     value={node.trailingText ?? undefined}
-    onclick={tapAction ? () => ondispatch(tapAction) : undefined}
+    disabled={tapDisabled}
+    onclick={tapAction ? () => { if (!tapDisabled) ondispatch(tapAction) } : undefined}
   >
     {#snippet leading()}
       {#if node.leadingIcon}<Icon name={node.leadingIcon} size={16} />{/if}
@@ -244,12 +257,15 @@
     {@const descKey = node.descBind}
     {@const rawDesc = descKey ? readVal(descKey) : undefined}
     {@const desc = typeof rawDesc === 'boolean' ? rawDesc : Boolean(node.descending)}
+    {@const sortDisabled = isRemoteAction(node.action) && userBusy}
     <div class="r-sort">
       <Select
         aria-label={$LL.deskUiSort()}
         value={current}
+        disabled={sortDisabled}
         options={node.options.map((o) => ({ value: o.value, label: o.label }))}
         onchange={(e) => {
+          if (sortDisabled) return
           const next = (e.currentTarget as HTMLSelectElement).value
           const opt = node.options.find((o) => o.value === next)
           onset(key, next)
@@ -261,9 +277,11 @@
         <button
           type="button"
           class="r-chip"
+          disabled={sortDisabled}
           title={desc ? $LL.deskUiDescending() : $LL.deskUiAscending()}
           aria-label={desc ? $LL.deskUiSortDescending() : $LL.deskUiSortAscending()}
           onclick={() => {
+            if (sortDisabled) return
             onset(descKey, !desc)
             if (node.action) ondispatch(node.action)
           }}
@@ -273,11 +291,14 @@
   {/if}
 {:else if node.type === 'switch'}
   {@const key = node.bind ?? node.id}
+  {@const swDisabled = isRemoteAction(node.action) && userBusy}
   <Row label={node.label} sub={node.subtitle ?? undefined}>
     <Switch
       checked={Boolean(readVal(key) ?? node.value ?? false)}
+      disabled={swDisabled}
       label={node.label}
       onchange={(checked) => {
+        if (swDisabled) return
         onset(key, checked)
         if (node.action) ondispatch(node.action)
       }}
@@ -287,10 +308,13 @@
   {#if node.options.length > 0}
     {@const key = node.bind ?? node.id}
     {@const current = resolveOptionValue(node.options, readVal(key), node.selected)}
+    {@const tabsDisabled = isRemoteAction(node.action) && userBusy}
     <SegmentedControl
       options={node.options.map((o) => ({ value: o.value, label: o.label }))}
       value={current}
+      disabled={tabsDisabled}
       onchange={(next) => {
+        if (tabsDisabled) return
         onset(key, next)
         if (node.action) ondispatch(node.action)
       }}
@@ -300,11 +324,14 @@
   {#if node.options.length > 0}
     {@const key = node.bind ?? node.id}
     {@const current = resolveOptionValue(node.options, readVal(key), node.value)}
+    {@const selDisabled = isRemoteAction(node.action) && userBusy}
     <Select
       label={node.label ?? undefined}
       value={current}
+      disabled={selDisabled}
       options={node.options.map((o) => ({ value: o.value, label: o.label }))}
       onchange={(e) => {
+        if (selDisabled) return
         const next = (e.currentTarget as HTMLSelectElement).value
         onset(key, next)
         if (node.action) ondispatch(node.action)
@@ -315,13 +342,16 @@
   {@const key = node.bind ?? node.id}
   {@const rawSel = readVal(key)}
   {@const selSet = new Set<string>(Array.isArray(rawSel) ? rawSel.map(String) : typeof rawSel === 'string' && rawSel ? [rawSel] : (node.selected ?? []))}
+  {@const chipsDisabled = isRemoteAction(node.action) && userBusy}
   <div class="r-chips">
     {#each node.options as opt (opt.value)}
       <button
         type="button"
         class="r-chip"
         class:r-chip-on={selSet.has(opt.value)}
+        disabled={chipsDisabled}
         onclick={() => {
+          if (chipsDisabled) return
           if (node.multi) {
             const next = new Set(selSet)
             if (next.has(opt.value)) next.delete(opt.value)
@@ -381,17 +411,20 @@
         <tbody>
           {#if rows.length === 0}
             <tr>
-              <td colspan={node.columns.length} class="r-empty-cell">{node.emptyText ?? 'Empty'}</td>
+              <td colspan={Math.max(1, node.columns.length)} class="r-empty-cell">{node.emptyText ?? 'Empty'}</td>
             </tr>
           {:else}
+            {@const rowDisabled = isRemoteAction(node.rowAction) && userBusy}
             {#each rows as rawRow, idx (rowKeys[idx])}
               {@const rec = asRecord(rawRow)}
               <tr
-                class:r-row-click={Boolean(node.rowAction)}
-                onclick={node.rowAction ? () => ondispatch(node.rowAction!, rec) : undefined}
+                class:r-row-click={Boolean(node.rowAction) && !rowDisabled}
+                class:r-row-busy={rowDisabled}
+                aria-disabled={rowDisabled || undefined}
+                onclick={node.rowAction ? () => { if (!rowDisabled) ondispatch(node.rowAction!, rec) } : undefined}
               >
                 {#each node.columns as col (col.key)}
-                  {@const cellVal = rec[col.key]}
+                  {@const cellVal = getOwn(rec, col.key)}
                   <td
                     class:r-num={col.numeric}
                     class:r-mono={col.monospace}
@@ -419,7 +452,7 @@
   </Card>
 {:else if node.type === 'cond'}
   {@const val = readVal(node.key)}
-  {@const hasEq = Object.prototype.hasOwnProperty.call(node, 'equals') && node.equals !== undefined}
+  {@const hasEq = Object.hasOwn(node, 'equals') && node.equals !== undefined}
   {@const matched = hasEq ? val === node.equals : (node.truthy != null ? isTruthy(val) === node.truthy : isTruthy(val))}
   {@const branch = matched ? (node.then ?? []) : (node.otherwise ?? [])}
   {#if branch.length > 0}
@@ -438,9 +471,15 @@
 {:else if node.type === 'banner'}
   {@const title = node.titleKey ? String(readVal(node.titleKey) ?? node.title ?? '') : (node.title ?? '')}
   {@const trailing = node.trailingKey ? String(readVal(node.trailingKey) ?? node.trailing ?? '') : (node.trailing ?? '')}
+  {@const bannerDisabled = isRemoteAction(node.action) && userBusy}
   <Card>
     {#if node.action}
-      <button type="button" class="r-banner r-banner-btn" onclick={() => ondispatch(node.action!)}>
+      <button
+        type="button"
+        class="r-banner r-banner-btn"
+        disabled={bannerDisabled}
+        onclick={() => { if (!bannerDisabled && node.action) ondispatch(node.action) }}
+      >
         {#if node.icon}<Icon name={node.icon} size={18} />{/if}
         <div class="r-banner-main">
           <span class="r-muted">{node.label}</span>
@@ -496,25 +535,30 @@
     <div class="r-col" style:gap="8px">
       {#each rows as rawRow, idx (rowKeys[idx])}
         {@const rec = asRecord(rawRow)}
-        {@const enabled = node.enabledField ? Boolean(rec[node.enabledField]) : true}
-        {@const title = String(rec[node.titleField] ?? '')}
-        {@const subtitle = node.subtitleField ? String(rec[node.subtitleField] ?? '') : ''}
-        {@const badge = node.badgeField ? String(rec[node.badgeField] ?? '') : ''}
-        {@const tag = node.tagField ? String(rec[node.tagField] ?? '') : ''}
-        {@const meta = node.metaField ? String(rec[node.metaField] ?? '') : ''}
+        {@const enabled = node.enabledField ? Boolean(getOwn(rec, node.enabledField)) : true}
+        {@const title = String(getOwn(rec, node.titleField) ?? '')}
+        {@const subtitle = node.subtitleField ? String(getOwn(rec, node.subtitleField) ?? '') : ''}
+        {@const badge = node.badgeField ? String(getOwn(rec, node.badgeField) ?? '') : ''}
+        {@const tag = node.tagField ? String(getOwn(rec, node.tagField) ?? '') : ''}
+        {@const meta = node.metaField ? String(getOwn(rec, node.metaField) ?? '') : ''}
         <Card>
           <div class="r-item-card" class:r-item-disabled={!enabled}>
             <div class="r-item-top">
               {#if node.enabledField && node.toggleAction}
                 {@const rowKey = rowKeys[idx]}
-                {#key `${rowKey}:${enabled}:${switchRev[rowKey] ?? 0}`}
+                {#key `${rowKey}:${enabled}:${getOwn(switchRev, rowKey) ?? 0}`}
                   <Switch
                     checked={enabled}
                     disabled={userBusy}
                     label={title}
                     onchange={async (checked) => {
-                      await ondispatch(node.toggleAction!, { ...rec, __value: checked })
-                      switchRev = { ...switchRev, [rowKey]: (switchRev[rowKey] ?? 0) + 1 }
+                      const nextRow = createNullRecord()
+                      Object.assign(nextRow, rec)
+                      nextRow.__value = checked
+                      await ondispatch(node.toggleAction!, nextRow)
+                      if (isSafeKey(rowKey)) {
+                        switchRev[rowKey] = (getOwn(switchRev, rowKey) ?? 0) + 1
+                      }
                     }}
                   />
                 {/key}
@@ -622,6 +666,7 @@
     background: transparent; color: var(--text-primary);
     border-radius: 999px; padding: 4px 10px; font-size: 12px; cursor: pointer;
   }
+  .r-chip:disabled { opacity: 0.55; cursor: not-allowed; }
   .r-chip-on { background: var(--color-accent); color: #fff; border-color: var(--color-accent); }
   .r-div { border: 0; border-top: 1px solid var(--border-subtle, rgba(255, 255, 255, 0.08)); margin: 4px 0; }
   .r-empty-box {
@@ -641,6 +686,7 @@
   .r-num { text-align: right !important; }
   .r-row-click { cursor: pointer; }
   .r-row-click:hover { background: var(--surface-hover, rgba(255, 255, 255, 0.04)); }
+  .r-row-busy { opacity: 0.6; cursor: wait; }
   .r-empty-cell { text-align: center !important; color: var(--text-secondary); padding: 20px !important; }
   .r-prog-cell { display: flex; align-items: center; gap: 6px; min-width: 90px; }
   .r-badge-inner { display: inline-flex; align-items: center; gap: 5px; }
@@ -649,6 +695,7 @@
   .r-sec-line { flex: 1; height: 1px; background: var(--border-subtle, rgba(255, 255, 255, 0.08)); }
   .r-banner { display: flex; align-items: center; gap: 10px; width: 100%; text-align: left; }
   .r-banner-btn { background: none; border: 0; padding: 0; color: inherit; cursor: pointer; }
+  .r-banner-btn:disabled { opacity: 0.55; cursor: not-allowed; }
   .r-banner-main { display: flex; flex-direction: column; flex: 1; min-width: 0; gap: 2px; }
   .r-banner-title { font-size: 13px; color: var(--text-primary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .r-banner-trailing { font-size: 13px; font-weight: 500; font-variant-numeric: tabular-nums; white-space: nowrap; }

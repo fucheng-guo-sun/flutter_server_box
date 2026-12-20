@@ -389,7 +389,7 @@ mod guest {
     use sbm::app::types::Error;
     use sbm::app::{host, job, shell};
     use sbm_plugin_sdk::i18n::{Lang, pick_zh_tw};
-    use sbm_plugin_sdk::{UiActionResult, UiEffect, UiNode, UiTone};
+    use sbm_plugin_sdk::{UiActionResult, UiNode, UiTone};
     use serde_json::{Value, json};
 
     struct CronPlugin;
@@ -426,7 +426,24 @@ mod guest {
         (user, clock)
     }
 
-    fn write_crontab(doc: &CrontabDoc) -> Result<(), Error> {
+    fn write_crontab(doc: &CrontabDoc, previous_raw: &str) -> Result<(), Error> {
+        if !previous_raw.is_empty() {
+            match shell::exec(
+                "[ -d \"$HOME\" ] && umask 077 && tmp=\"$(mktemp \"$HOME/.crontab.sbm-bak.XXXXXX\")\" && { cat > \"$tmp\" && chmod 600 \"$tmp\" && mv -f \"$tmp\" \"$HOME/.crontab.sbm-bak\" || { rc=$?; rm -f \"$tmp\"; exit $rc; }; }",
+                Some(previous_raw.as_bytes()),
+            ) {
+                Ok(bak) if bak.status != 0 => {
+                    host::log(
+                        host::Level::Warn,
+                        &format!("crontab backup exited with {}", bak.status),
+                    );
+                }
+                Err(err) => {
+                    host::log(host::Level::Warn, &format!("crontab backup failed: {err:?}"));
+                }
+                Ok(_) => {}
+            }
+        }
         let serialized = doc.serialize();
         let out = shell::exec("crontab -", Some(serialized.as_bytes()))?;
         if out.status != 0 {
@@ -440,11 +457,16 @@ mod guest {
         Ok(())
     }
 
-    fn build_snapshot(doc: &CrontabDoc) -> UiActionResult {
+    fn build_snapshot(doc: &CrontabDoc, lang: Lang) -> UiActionResult {
         let (user, clock) = read_host_meta();
-        let tasks = doc.tasks_at(clock);
+        let tasks = doc.tasks_at_lang(clock, lang);
         let enabled_count = tasks.iter().filter(|t| t.enabled).count();
-        let summary_text = format!("{enabled_count} enabled · {} total", tasks.len());
+        let total = tasks.len();
+        let summary_text = match lang {
+            Lang::Zh => format!("{enabled_count} 已启用 · 共 {total} 项"),
+            Lang::ZhTw => format!("{enabled_count} 已啟用 · 共 {total} 項"),
+            _ => format!("{enabled_count} enabled · {total} total"),
+        };
 
         let soonest = tasks
             .iter()
@@ -461,7 +483,12 @@ mod guest {
         let preserved_sub = if preserved.is_empty() {
             String::new()
         } else {
-            format!("{} preserved verbatim on save", preserved.len())
+            let count = preserved.len();
+            match lang {
+                Lang::Zh => format!("{count} 行在保存时原样保留"),
+                Lang::ZhTw => format!("{count} 行在儲存時原樣保留"),
+                _ => format!("{count} preserved verbatim on save"),
+            }
         };
         let raw_text = doc.serialize();
         let raw_lines: Vec<String> = if raw_text.trim().is_empty() {
@@ -499,14 +526,23 @@ mod guest {
 
     impl JobsGuest for CronPlugin {
         fn run_task(command: String) -> Result<i32, Error> {
+            let lang = Lang::from_tag(&host::locale());
             let trimmed = command.trim();
             if trimmed.is_empty() {
                 return Err(Error::InvalidArgument("command cannot be empty".into()));
             }
             let rendered = render_crontab_command_for_sh(trimmed);
-            job::line(&format!("Running: {trimmed}"));
+            job::line(&match lang {
+                Lang::Zh => format!("正在运行: {trimmed}"),
+                Lang::ZhTw => format!("正在執行: {trimmed}"),
+                _ => format!("Running: {trimmed}"),
+            });
             let status = job::run(&rendered)?;
-            job::line(&format!("Exited with status {status}"));
+            job::line(&match lang {
+                Lang::Zh => format!("已退出，状态码 {status}"),
+                Lang::ZhTw => format!("已退出，狀態碼 {status}"),
+                _ => format!("Exited with status {status}"),
+            });
             Ok(status)
         }
     }
@@ -519,24 +555,12 @@ mod guest {
         }
 
         fn action(action_id: String, payload: String) -> Result<String, Error> {
+            let lang = Lang::from_tag(&host::locale());
             let args: Value = serde_json::from_str(&payload).unwrap_or_else(|_| json!({}));
             let res = match action_id.as_str() {
                 "load" => {
                     let doc = read_crontab()?;
-                    build_snapshot(&doc)
-                }
-                "prepare_edit" => {
-                    let id = arg_task_id(&args);
-                    let doc = read_crontab()?;
-                    let task = doc.find_task(id).map_err(Error::FailedPrecondition)?;
-                    UiActionResult::new()
-                        .set("editingId", task.id)
-                        .set("draftSchedule", task.schedule)
-                        .set("draftCommand", task.command)
-                        .set("draftComment", task.comment)
-                        .set("draftEnabled", task.enabled)
-                        .close_sheet()
-                        .effect(UiEffect::OpenSheet { sheet: "editor".into() })
+                    build_snapshot(&doc, lang)
                 }
                 "save" => {
                     let editing_id = args["editingId"].as_str().filter(|s| !s.is_empty());
@@ -545,10 +569,14 @@ mod guest {
                     let comment = args["draftComment"].as_str().unwrap_or_default();
                     let enabled = args["draftEnabled"].as_bool().unwrap_or(true);
                     let mut doc = read_crontab()?;
+                    let prev = doc.serialize();
                     doc.upsert(editing_id, schedule, command, comment, enabled)
                         .map_err(Error::InvalidArgument)?;
-                    write_crontab(&doc)?;
-                    build_snapshot(&doc).close_sheet().toast(UiTone::Success, "Saved")
+                    write_crontab(&doc, &prev)?;
+                    build_snapshot(&doc, lang).close_sheet().toast(
+                        UiTone::Success,
+                        pick_zh_tw(lang, "Saved", "已保存", "已儲存"),
+                    )
                 }
                 "set_enabled" => {
                     let id = arg_task_id(&args);
@@ -556,39 +584,57 @@ mod guest {
                         .as_bool()
                         .ok_or_else(|| Error::InvalidArgument("missing boolean 'enabled'".into()))?;
                     let mut doc = read_crontab()?;
+                    let prev = doc.serialize();
                     let (enabled, _) =
                         doc.set_enabled(id, target).map_err(Error::FailedPrecondition)?;
-                    write_crontab(&doc)?;
-                    build_snapshot(&doc).toast(
+                    write_crontab(&doc, &prev)?;
+                    build_snapshot(&doc, lang).toast(
                         UiTone::Success,
-                        if enabled { "Enabled" } else { "Disabled" },
+                        if enabled {
+                            pick_zh_tw(lang, "Enabled", "已启用", "已啟用")
+                        } else {
+                            pick_zh_tw(lang, "Disabled", "已停用", "已停用")
+                        },
                     )
                 }
                 "toggle" => {
                     let id = arg_task_id(&args);
                     let mut doc = read_crontab()?;
+                    let prev = doc.serialize();
                     let (enabled, _) = doc.toggle(id).map_err(Error::FailedPrecondition)?;
-                    write_crontab(&doc)?;
-                    build_snapshot(&doc).toast(
+                    write_crontab(&doc, &prev)?;
+                    build_snapshot(&doc, lang).toast(
                         UiTone::Info,
-                        if enabled { "Enabled" } else { "Disabled" },
+                        if enabled {
+                            pick_zh_tw(lang, "Enabled", "已启用", "已啟用")
+                        } else {
+                            pick_zh_tw(lang, "Disabled", "已停用", "已停用")
+                        },
                     )
                 }
                 "delete" => {
                     let id = arg_task_id(&args);
                     let mut doc = read_crontab()?;
+                    let prev = doc.serialize();
                     doc.delete(id).map_err(Error::FailedPrecondition)?;
-                    write_crontab(&doc)?;
-                    build_snapshot(&doc).toast(UiTone::Warning, "Deleted")
+                    write_crontab(&doc, &prev)?;
+                    build_snapshot(&doc, lang).toast(
+                        UiTone::Warning,
+                        pick_zh_tw(lang, "Deleted", "已删除", "已刪除"),
+                    )
                 }
                 "run_now" => {
                     let id = arg_task_id(&args);
                     let doc = read_crontab()?;
-                    let task = doc.find_task(id).map_err(Error::FailedPrecondition)?;
+                    let task = doc.find_task_lang(id, lang).map_err(Error::FailedPrecondition)?;
                     UiActionResult::new().run_job(
                         "runTask",
                         Some(json!({ "command": task.command })),
-                        Some(format!("Cron · {}", task.summary)),
+                        Some(match lang {
+                            Lang::Zh => format!("定时任务 · {}", task.summary),
+                            Lang::ZhTw => format!("排程工作 · {}", task.summary),
+                            _ => format!("Cron · {}", task.summary),
+                        }),
                     )
                 }
                 other => return Err(Error::InvalidArgument(format!("unknown action: {other}"))),
@@ -600,7 +646,7 @@ mod guest {
             let lang = Lang::from_tag(&host::locale());
             let doc = read_crontab()?;
             let (_, clock) = read_host_meta();
-            let tasks = doc.tasks_at(clock);
+            let tasks = doc.tasks_at_lang(clock, lang);
             let active = tasks.iter().filter(|t| t.enabled).count();
             let soonest = tasks
                 .iter()

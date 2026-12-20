@@ -90,40 +90,55 @@ class SortMenuButton<T> extends StatelessWidget {
 
     final content = LayoutBuilder(
       builder: (_, constraints) {
-        final effectiveMaxLabel = constraints.hasBoundedWidth
+        final iconsWidth = showDirection ? 35.0 : 16.0;
+        final minChrome = iconsWidth + 22.0;
+        final bounded = constraints.hasBoundedWidth;
+        final effectiveMaxLabel = bounded
             ? math.min(
                 maxLabelWidth,
                 math.max(0.0, constraints.maxWidth - chromeWidth),
               )
             : maxLabelWidth;
+        final hPad = bounded && constraints.maxWidth < minChrome
+            ? math.max(0.0, (constraints.maxWidth - iconsWidth) / 2)
+            : 11.0;
+        final row = Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(Icons.swap_vert_rounded, size: 16, color: iconFg),
+            if (effectiveMaxLabel >= 8) ...[
+              const SizedBox(width: 5),
+              ConstrainedBox(
+                constraints: BoxConstraints(maxWidth: effectiveMaxLabel),
+                child: Text(
+                  active.label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w500,
+                    color: fg,
+                  ),
+                ),
+              ),
+            ],
+            if (showDirection) ...[
+              const SizedBox(width: 4),
+              Icon(dirIcon, size: 15, color: fg),
+            ],
+          ],
+        );
         return ConstrainedBox(
           constraints: const BoxConstraints(minHeight: 36),
           child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 6),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Icon(Icons.swap_vert_rounded, size: 16, color: iconFg),
-                const SizedBox(width: 5),
-                ConstrainedBox(
-                  constraints: BoxConstraints(maxWidth: effectiveMaxLabel),
-                  child: Text(
-                    active.label,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      fontSize: 12,
-                      fontWeight: FontWeight.w500,
-                      color: fg,
-                    ),
-                  ),
-                ),
-                if (showDirection) ...[
-                  const SizedBox(width: 4),
-                  Icon(dirIcon, size: 15, color: fg),
-                ],
-              ],
-            ),
+            padding: EdgeInsets.symmetric(horizontal: hPad, vertical: 6),
+            child: bounded && constraints.maxWidth < chromeWidth
+                ? FittedBox(
+                    fit: BoxFit.scaleDown,
+                    alignment: AlignmentDirectional.centerStart,
+                    child: row,
+                  )
+                : row,
           ),
         );
       },
@@ -132,36 +147,31 @@ class SortMenuButton<T> extends StatelessWidget {
     return Align(
       alignment: AlignmentDirectional.centerStart,
       widthFactor: 1.0,
-      child: Semantics(
-        button: true,
-        enabled: enabled,
-        label: effectiveTooltip,
-        child: Material(
-          color: scheme.surfaceContainer,
-          shape: const StadiumBorder(),
-          clipBehavior: Clip.antiAlias,
-          child: ContextMenuButton(
-            key: buttonKey,
-            enabled: enabled,
-            tooltip: effectiveTooltip,
-            actions: () => [
-              for (final opt in options)
-                ContextMenuAction(
-                  icon: opt.icon,
-                  text: opt.label,
-                  checked: opt.value == active.value,
-                  trailing: showDirection && opt.value == active.value
-                      ? ContextMenuTrailing(
-                          icon: dirIcon,
-                          tooltip: dirTooltip,
-                          onTap: () => _handleSelect(opt, active),
-                        )
-                      : null,
-                  onTap: () => _handleSelect(opt, active),
-                ),
-            ],
-            child: content,
-          ),
+      child: Material(
+        color: scheme.surfaceContainer,
+        shape: const StadiumBorder(),
+        clipBehavior: Clip.antiAlias,
+        child: ContextMenuButton(
+          key: buttonKey,
+          enabled: enabled,
+          tooltip: effectiveTooltip,
+          actions: () => [
+            for (final opt in options)
+              ContextMenuAction(
+                icon: opt.icon,
+                text: opt.label,
+                checked: opt.value == active.value,
+                trailing: showDirection && opt.value == active.value
+                    ? ContextMenuTrailing(
+                        icon: dirIcon,
+                        tooltip: dirTooltip,
+                        onTap: () => _handleSelect(opt, active),
+                      )
+                    : null,
+                onTap: () => _handleSelect(opt, active),
+              ),
+          ],
+          child: content,
         ),
       ),
     );

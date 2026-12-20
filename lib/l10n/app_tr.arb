@@ -2056,5 +2056,12 @@
   "snippetSearchHint": "Ad veya komut ara",
   "snippetUntrustedWarn": "serverbox:// bağlantısıyla açıldı — çalıştırmadan önce doğrulayın",
   "snippetRunAgain": "Tekrar çalıştır",
-  "snippetExited": "Çıkıldı"
+  "snippetExited": "Çıkıldı",
+  "mountsFmt": "{count} bağlama",
+  "networkInterfacesAndTcp": "Ağ Arayüzleri ve TCP",
+  "interfacesFmt": "{count} arayüz",
+  "probesFmt": "{count} algılayıcı",
+  "guestsFmt": "{count} guest",
+  "runningCountFmt": "{count} çalışıyor",
+  "shownGuestsOfFmt": "{total} guest'ten {shown}"
 }

@@ -6933,6 +6933,39 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get snippetExited => '已退出';
+
+  @override
+  String mountsFmt(int count) {
+    return '$count 个挂载点';
+  }
+
+  @override
+  String get networkInterfacesAndTcp => '网络接口与 TCP';
+
+  @override
+  String interfacesFmt(int count) {
+    return '$count 个接口';
+  }
+
+  @override
+  String probesFmt(int count) {
+    return '$count 个探头';
+  }
+
+  @override
+  String guestsFmt(int count) {
+    return '$count 台虚拟机';
+  }
+
+  @override
+  String runningCountFmt(int count) {
+    return '$count 运行中';
+  }
+
+  @override
+  String shownGuestsOfFmt(int shown, int total) {
+    return '已显示 $shown/$total 台虚拟机';
+  }
 }
 
 /// The translations for Chinese, as used in Taiwan (`zh_TW`).
@@ -13869,4 +13902,37 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
 
   @override
   String get snippetExited => '已退出';
+
+  @override
+  String mountsFmt(int count) {
+    return '$count 個掛載點';
+  }
+
+  @override
+  String get networkInterfacesAndTcp => '網路介面與 TCP';
+
+  @override
+  String interfacesFmt(int count) {
+    return '$count 個介面';
+  }
+
+  @override
+  String probesFmt(int count) {
+    return '$count 個探頭';
+  }
+
+  @override
+  String guestsFmt(int count) {
+    return '$count 台虛擬機器';
+  }
+
+  @override
+  String runningCountFmt(int count) {
+    return '$count 執行中';
+  }
+
+  @override
+  String shownGuestsOfFmt(int shown, int total) {
+    return '已顯示 $shown/$total 台虛擬機器';
+  }
 }

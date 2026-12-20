@@ -2056,5 +2056,12 @@
   "snippetSearchHint": "Zoek naam of opdracht",
   "snippetUntrustedWarn": "Geopend via serverbox://-link — controleer vóór uitvoeren",
   "snippetRunAgain": "Opnieuw uitvoeren",
-  "snippetExited": "Afgesloten"
+  "snippetExited": "Afgesloten",
+  "mountsFmt": "{count, plural, =1{1 koppelpunt} other{{count} koppelpunten}}",
+  "networkInterfacesAndTcp": "Netwerkinterfaces en TCP",
+  "interfacesFmt": "{count, plural, =1{1 interface} other{{count} interfaces}}",
+  "probesFmt": "{count, plural, =1{1 sonde} other{{count} sondes}}",
+  "guestsFmt": "{count, plural, =1{1 gast} other{{count} gasten}}",
+  "runningCountFmt": "{count} actief",
+  "shownGuestsOfFmt": "{shown} van {total} gasten"
 }

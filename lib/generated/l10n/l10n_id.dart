@@ -7294,4 +7294,37 @@ class AppLocalizationsId extends AppLocalizations {
 
   @override
   String get snippetExited => 'Selesai';
+
+  @override
+  String mountsFmt(int count) {
+    return '$count mount';
+  }
+
+  @override
+  String get networkInterfacesAndTcp => 'Antarmuka Jaringan & TCP';
+
+  @override
+  String interfacesFmt(int count) {
+    return '$count antarmuka';
+  }
+
+  @override
+  String probesFmt(int count) {
+    return '$count probe';
+  }
+
+  @override
+  String guestsFmt(int count) {
+    return '$count guest';
+  }
+
+  @override
+  String runningCountFmt(int count) {
+    return '$count berjalan';
+  }
+
+  @override
+  String shownGuestsOfFmt(int shown, int total) {
+    return '$shown dari $total guest';
+  }
 }

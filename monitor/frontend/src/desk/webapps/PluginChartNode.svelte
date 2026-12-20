@@ -39,8 +39,8 @@
   const PALETTE = [
     'var(--color-accent)',
     'var(--color-info, #38bdf8)',
-    'var(--color-ok, #22c55e)',
-    'var(--color-warn, #f59e0b)',
+    'var(--color-success, #22c55e)',
+    'var(--color-warning, #f59e0b)',
     '#a855f7',
     '#ec4899',
   ]
@@ -203,7 +203,7 @@
         // Keep last good samples or inline fallback when offline/aborted.
       } finally {
         if (active) {
-          const delayMs = node.type === 'timeSeriesChart' && win > 900 ? 30_000 : 5_000
+          const delayMs = node.type === 'timeSeriesChart' && (win === 0 || win > 900) ? 30_000 : 5_000
           timer = setTimeout(() => {
             if (active) void load()
           }, delayMs)
@@ -377,7 +377,7 @@
   function heatAccent(cell: UiHeatCell): string {
     if (cell.tone) return toneColor(cell.tone) ?? 'var(--color-accent)'
     if (cell.value >= 0.85) return 'var(--color-danger, #ef4444)'
-    if (cell.value >= 0.65) return 'var(--color-warn, #f59e0b)'
+    if (cell.value >= 0.65) return 'var(--color-warning, #f59e0b)'
     return 'var(--color-accent)'
   }
 </script>
@@ -431,16 +431,22 @@
       />
     </div>
   {/if}
+  {@const chartHeight =
+    typeof node.height === 'number' && Number.isFinite(node.height)
+      ? Math.min(Math.max(node.height, 80), 360)
+      : undefined}
   {#if data.labels.length > 0}
     <LineChart
       title={node.title ?? undefined}
       labels={data.labels}
       series={data.series}
       {yMax}
+      areaFill={node.areaFill ?? true}
+      height={chartHeight}
       format={formatterFor(node.unit)}
     />
   {:else}
-    <div class="pc-chart-empty" style:height="{Math.min(Math.max(node.height ?? 160, 80), 360)}px">
+    <div class="pc-chart-empty" style:height="{chartHeight ?? 160}px">
       {#if node.title}<span class="pc-heat-title">{node.title}</span>{/if}
       <span class="pc-empty">--</span>
     </div>

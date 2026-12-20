@@ -251,6 +251,7 @@ pub enum UserError {
     UnsupportedOs,
     InvalidName,
     LineBreak,
+    ColonInField,
     InvalidPrimaryGroup,
     InvalidSupplementaryGroup,
     PasswordLineBreak,
@@ -270,6 +271,7 @@ impl UserError {
             Self::UnsupportedOs => "Linux account management is only supported on Linux hosts.",
             Self::InvalidName => "Name must start with a lowercase letter or underscore and use only a-z, 0-9, _, ., - (optional trailing $).",
             Self::LineBreak => "Field values cannot contain line breaks.",
+            Self::ColonInField => "Comment, home directory, and login shell cannot contain ':'.",
             Self::InvalidPrimaryGroup => "Primary group name is invalid.",
             Self::InvalidSupplementaryGroup => "One or more supplementary group names are invalid.",
             Self::PasswordLineBreak => "Password cannot contain line breaks.",
@@ -516,7 +518,8 @@ pub fn parse_detail(output: &str, name: &str) -> UserDetail {
                 let raw = fields[7].trim();
                 detail.never_expires = raw.is_empty();
                 if !detail.never_expires {
-                    detail.expires_days = parse_positive_days(raw);
+                    // Shadow expire=0 explicitly marks the account as expired (1970-01-01).
+                    detail.expires_days = parse_non_negative_days(raw);
                 }
             }
         }
@@ -589,6 +592,11 @@ fn parse_positive_days(raw: &str) -> Option<i64> {
     (days > 0 && days < 10_000_000).then_some(days)
 }
 
+fn parse_non_negative_days(raw: &str) -> Option<i64> {
+    let days: i64 = raw.trim().parse().ok()?;
+    (days >= 0 && days < 10_000_000).then_some(days)
+}
+
 /// Formats shadow days since 1970-01-01 as `YYYY-MM-DD` (Howard Hinnant algorithm).
 pub fn format_days_ymd(days: i64) -> String {
     let z = days + 719_468;
@@ -659,6 +667,12 @@ pub fn validate_draft(draft: &UserDraft) -> Option<UserError> {
         .any(|value| has_line_break(value))
     {
         return Some(UserError::LineBreak);
+    }
+    if [&draft.comment, &draft.home, &draft.shell]
+        .iter()
+        .any(|value| value.contains(':'))
+    {
+        return Some(UserError::ColonInField);
     }
     if !draft.primary_group.is_empty() && !valid_name(&draft.primary_group) {
         return Some(UserError::InvalidPrimaryGroup);
@@ -884,24 +898,6 @@ pub fn group_set_members_command(
     Ok(gpasswd_members(group, members))
 }
 
-pub fn group_create_command(draft: &GroupDraft, accounts: &[String]) -> Result<String, UserError> {
-    if let Some(error) = validate_group_draft(draft, None, accounts) {
-        return Err(error);
-    }
-    let mut command = String::from("groupadd ");
-    if draft.system {
-        command.push_str("-r ");
-    }
-    command.push_str(&single_quote(&draft.name));
-    if draft.members.is_empty() {
-        return Ok(command);
-    }
-    Ok(format!(
-        "set -e\ncommand -v gpasswd >/dev/null || {{ echo 'gpasswd: not found' >&2; exit 127; }}\n{command}\n{}",
-        gpasswd_members(&draft.name, &draft.members)
-    ))
-}
-
 pub fn group_edit_command(
     original: &SystemGroup,
     draft: &GroupDraft,
@@ -1072,8 +1068,15 @@ bob:x:1001:
         assert!(cmd.contains("usermod -c 'Bob Smith' -s '/bin/bash' -G 'sudo' 'bob'"));
         assert!(cmd.contains("chpasswd <<'SrvBoxUserPassword'\nbob:s3cr3t!\nSrvBoxUserPassword"));
 
-        let bad_pw = UserDraft { password: Some("a\nroot:hacked".into()), ..draft };
+        let bad_pw = UserDraft { password: Some("a\nroot:hacked".into()), ..draft.clone() };
         assert_eq!(edit_command(bob, &bad_pw), Err(UserError::PasswordLineBreak));
+
+        let bad_colon = UserDraft { comment: "ops:admin".into(), ..draft.clone() };
+        assert_eq!(edit_command(bob, &bad_colon), Err(UserError::ColonInField));
+        let bad_home = UserDraft { home: "/home/a:b".into(), ..draft.clone() };
+        assert_eq!(edit_command(bob, &bad_home), Err(UserError::ColonInField));
+        let bad_shell = UserDraft { shell: "/bin/sh:x".into(), ..draft };
+        assert_eq!(edit_command(bob, &bad_shell), Err(UserError::ColonInField));
     }
 
     #[test]
@@ -1105,6 +1108,11 @@ User alice may run the following commands on host:
             Some(vec!["ed25519".into(), "sk-ed25519@openssh.com".into(), "ecdsa".into()])
         );
         assert_eq!(d.sudo_rule.as_deref(), Some("NOPASSWD: ALL"));
+
+        let expired = "SrvBoxUserDetail.Shadow\nbob:!:20000:0:99999:7::0:\n";
+        let ed = parse_detail(expired, "bob");
+        assert!(!ed.never_expires);
+        assert_eq!(ed.expires_days, Some(0));
     }
 
     #[test]

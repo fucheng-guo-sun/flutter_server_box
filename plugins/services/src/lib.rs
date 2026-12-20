@@ -9,8 +9,7 @@ pub mod model;
 
 use model::{
     ServiceAction, ServiceListing, ServiceListingNotice, ServiceManagerProbe, ServiceManagerType,
-    ServiceScope, ServiceState, ServiceUnit, format_bytes, format_next_elapse_label,
-    format_since_label,
+    ServiceScope, ServiceState, ServiceUnit, ServiceUnitType, format_bytes, format_short_duration,
 };
 use sbm_plugin_sdk::{
     UiActionResult, UiActionSpec, UiConfirmSpec, UiDerived, UiDerivedOp,
@@ -563,7 +562,7 @@ pub fn build_spec(lang: Lang) -> UiSpec {
     };
 
     UiSpec::new(root)
-        .state("managerLabel", "Services")
+        .state("managerLabel", pick_zh_tw(lang, "Services", "服务", "服務"))
         .state("summaryText", "")
         .state("unsupportedText", "")
         .state("noticeTitle", "")
@@ -580,8 +579,8 @@ pub fn build_spec(lang: Lang) -> UiSpec {
         .state("detailProblem", "")
         .state("detailSince", "")
         .state("detailStartup", "—")
-        .state("detailUnitType", "service")
-        .state("detailScope", "system")
+        .state("detailUnitType", unit_type_label(ServiceUnitType::Service, lang))
+        .state("detailScope", scope_label(ServiceScope::System, lang))
         .state("detailMemory", "—")
         .state("detailNextElapse", "")
         .state("detailCanStart", false)
@@ -684,22 +683,136 @@ pub fn build_spec(lang: Lang) -> UiSpec {
         .refresh_action("load")
 }
 
-pub fn unit_to_row(unit: &ServiceUnit, sampled_at_millis: Option<i64>, show_scope: bool) -> Value {
-    let subtitle = unit
-        .problem_line()
+fn state_label(state: ServiceState, lang: Lang) -> &'static str {
+    match state {
+        ServiceState::Running => pick_zh_tw(lang, "Running", "运行中", "執行中"),
+        ServiceState::Stopped => pick_zh_tw(lang, "Stopped", "已停止", "已停止"),
+        ServiceState::Failed => pick_zh_tw(lang, "Failed", "失败", "失敗"),
+        ServiceState::Starting => pick_zh_tw(lang, "Starting", "启动中", "啟動中"),
+        ServiceState::Stopping => pick_zh_tw(lang, "Stopping", "停止中", "停止中"),
+        ServiceState::Unknown => pick_zh_tw(lang, "Unknown", "未知", "未知"),
+    }
+}
+
+fn action_past_label(action: ServiceAction, lang: Lang) -> &'static str {
+    match action {
+        ServiceAction::Start => pick_zh_tw(lang, "Started", "已启动", "已啟動"),
+        ServiceAction::Stop => pick_zh_tw(lang, "Stopped", "已停止", "已停止"),
+        ServiceAction::Restart => pick_zh_tw(lang, "Restarted", "已重启", "已重新啟動"),
+        ServiceAction::Enable => pick_zh_tw(lang, "Enabled", "已启用", "已啟用"),
+        ServiceAction::Disable => pick_zh_tw(lang, "Disabled", "已禁用", "已停用"),
+    }
+}
+
+fn scope_label(scope: ServiceScope, lang: Lang) -> &'static str {
+    match scope {
+        ServiceScope::System => pick_zh_tw(lang, "system", "系统", "系統"),
+        ServiceScope::User => pick_zh_tw(lang, "user", "用户", "使用者"),
+    }
+}
+
+fn unit_type_label(ty: ServiceUnitType, lang: Lang) -> &'static str {
+    match ty {
+        ServiceUnitType::Service => pick_zh_tw(lang, "service", "服务", "服務"),
+        ServiceUnitType::Socket => pick_zh_tw(lang, "socket", "套接字", "通訊端"),
+        ServiceUnitType::Mount => pick_zh_tw(lang, "mount", "挂载", "掛載"),
+        ServiceUnitType::Timer => pick_zh_tw(lang, "timer", "定时器", "計時器"),
+    }
+}
+
+fn startup_label<'a>(startup: &'a str, lang: Lang) -> &'a str {
+    match startup {
+        "enabled" => pick_zh_tw(lang, "enabled", "已启用", "已啟用"),
+        "disabled" => pick_zh_tw(lang, "disabled", "已禁用", "已停用"),
+        other => other,
+    }
+}
+
+fn problem_line_localized(unit: &ServiceUnit, lang: Lang) -> Option<String> {
+    if unit.state != ServiceState::Failed {
+        return None;
+    }
+    match (unit.result.as_deref(), unit.exit_status) {
+        (Some("exit-code"), Some(code)) => Some(match lang {
+            Lang::Zh => format!("已退出，状态码 {code}"),
+            Lang::ZhTw => format!("已結束，狀態碼 {code}"),
+            _ => format!("Exited with status {code}"),
+        }),
+        (Some(res), _) if !res.is_empty() => Some(match lang {
+            Lang::Zh => format!("失败 ({res})"),
+            Lang::ZhTw => format!("失敗 ({res})"),
+            _ => format!("Failed ({res})"),
+        }),
+        _ => Some(pick_zh_tw(lang, "Failed", "失败", "失敗").to_string()),
+    }
+}
+
+fn format_since_localized(
+    unit: &ServiceUnit,
+    sampled_at_millis: Option<i64>,
+    lang: Lang,
+) -> Option<String> {
+    let (since, now) = (unit.since_millis?, sampled_at_millis?);
+    let diff = now.saturating_sub(since);
+    if diff < 0 {
+        return None;
+    }
+    let dur = format_short_duration(diff);
+    match unit.state {
+        ServiceState::Running => Some(match lang {
+            Lang::Zh => format!("已运行 {dur}"),
+            Lang::ZhTw => format!("已執行 {dur}"),
+            _ => format!("up {dur}"),
+        }),
+        ServiceState::Failed | ServiceState::Stopped => Some(match lang {
+            Lang::Zh => format!("{dur} 前停止"),
+            Lang::ZhTw => format!("{dur} 前停止"),
+            _ => format!("stopped {dur} ago"),
+        }),
+        ServiceState::Starting | ServiceState::Stopping => Some(dur),
+        ServiceState::Unknown => None,
+    }
+}
+
+fn format_next_elapse_localized(
+    unit: &ServiceUnit,
+    sampled_at_millis: Option<i64>,
+    lang: Lang,
+) -> Option<String> {
+    let (next, now) = (unit.next_elapse_millis?, sampled_at_millis?);
+    let diff = next.saturating_sub(now);
+    if diff <= 0 {
+        Some(pick_zh_tw(lang, "due", "即将执行", "即將執行").to_string())
+    } else {
+        let dur = format_short_duration(diff);
+        Some(match lang {
+            Lang::Zh => format!("{dur} 后"),
+            Lang::ZhTw => format!("{dur} 後"),
+            _ => format!("in {dur}"),
+        })
+    }
+}
+
+pub fn unit_to_row(
+    unit: &ServiceUnit,
+    sampled_at_millis: Option<i64>,
+    show_scope: bool,
+    lang: Lang,
+) -> Value {
+    let subtitle = problem_line_localized(unit, lang)
         .or_else(|| unit.description.clone())
         .or_else(|| unit.sub_state.clone())
         .unwrap_or_else(|| unit.full_name.clone());
 
     let mut tag_parts = Vec::new();
     if show_scope && unit.scope == ServiceScope::User {
-        tag_parts.push("user");
+        tag_parts.push(scope_label(unit.scope, lang));
     }
-    if unit.unit_type != model::ServiceUnitType::Service {
-        tag_parts.push(unit.unit_type.as_str());
+    if unit.unit_type != ServiceUnitType::Service {
+        tag_parts.push(unit_type_label(unit.unit_type, lang));
     }
     if let Some(startup) = unit.startup() {
-        tag_parts.push(startup);
+        tag_parts.push(startup_label(startup, lang));
     }
     let tag = tag_parts.join(" · ");
 
@@ -707,9 +820,9 @@ pub fn unit_to_row(unit: &ServiceUnit, sampled_at_millis: Option<i64>, show_scop
     if let Some(bytes) = unit.memory_bytes {
         meta_parts.push(format_bytes(bytes));
     }
-    if let Some(next) = format_next_elapse_label(unit, sampled_at_millis) {
+    if let Some(next) = format_next_elapse_localized(unit, sampled_at_millis, lang) {
         meta_parts.push(next);
-    } else if let Some(since) = format_since_label(unit, sampled_at_millis) {
+    } else if let Some(since) = format_since_localized(unit, sampled_at_millis, lang) {
         meta_parts.push(since);
     }
     let meta = meta_parts.join(" · ");
@@ -720,7 +833,7 @@ pub fn unit_to_row(unit: &ServiceUnit, sampled_at_millis: Option<i64>, show_scop
         "fullName": unit.full_name,
         "scope": unit.scope.as_str(),
         "state": unit.state.as_str(),
-        "stateBadge": unit.state.badge_label(),
+        "stateBadge": state_label(unit.state, lang),
         "needsAttention": if unit.needs_attention { "true" } else { "false" },
         "disabledFilter": if unit.enabled == Some(false) { "disabled" } else { "" },
         "subtitle": subtitle,
@@ -734,30 +847,50 @@ pub fn build_listing_patch(
     probe: &ServiceManagerProbe,
     manager: ServiceManagerType,
     listing: &ServiceListing,
+    lang: Lang,
 ) -> UiActionResult {
     let total = listing.units.len();
     let running = listing.units.iter().filter(|u| u.state == ServiceState::Running).count();
     let failed = listing.units.iter().filter(|u| u.state == ServiceState::Failed).count();
-    let summary = if failed > 0 {
-        format!("{running} running · {failed} failed · {total} total")
-    } else {
-        format!("{running} running · {total} total")
+    let summary = match (failed > 0, lang) {
+        (true, Lang::Zh) => format!("{running} 运行中 · {failed} 失败 · 共 {total}"),
+        (true, Lang::ZhTw) => format!("{running} 執行中 · {failed} 失敗 · 共 {total}"),
+        (true, _) => format!("{running} running · {failed} failed · {total} total"),
+        (false, Lang::Zh) => format!("{running} 运行中 · 共 {total}"),
+        (false, Lang::ZhTw) => format!("{running} 執行中 · 共 {total}"),
+        (false, _) => format!("{running} running · {total} total"),
     };
 
     let (mut notice_title, mut notice_detail) = match listing.notice {
         Some(ServiceListingNotice::UserScopeUnavailable) => (
-            "User scope unavailable (system units shown)".to_string(),
+            pick_zh_tw(
+                lang,
+                "User scope unavailable (system units shown)",
+                "用户级服务不可用（仅显示系统单元）",
+                "使用者層級服務無法使用（僅顯示系統單元）",
+            )
+            .to_string(),
             listing.detail.clone().unwrap_or_default(),
         ),
         Some(ServiceListingNotice::DetailsUnavailable) => (
-            "Some service details are unavailable".to_string(),
+            pick_zh_tw(
+                lang,
+                "Some service details are unavailable",
+                "部分服务详情不可用",
+                "部分服務詳情無法使用",
+            )
+            .to_string(),
             listing.detail.clone().unwrap_or_default(),
         ),
         None => (String::new(), String::new()),
     };
 
     if total > MAX_UNITS_IN_UI {
-        let trunc = format!("Showing first {MAX_UNITS_IN_UI} of {total} units.");
+        let trunc = match lang {
+            Lang::Zh => format!("仅显示前 {MAX_UNITS_IN_UI} / {total} 个单元。"),
+            Lang::ZhTw => format!("僅顯示前 {MAX_UNITS_IN_UI} / {total} 個單元。"),
+            _ => format!("Showing first {MAX_UNITS_IN_UI} of {total} units."),
+        };
         if notice_title.is_empty() {
             notice_title = trunc;
         } else if notice_detail.is_empty() {
@@ -772,7 +905,7 @@ pub fn build_listing_patch(
         .units
         .iter()
         .take(MAX_UNITS_IN_UI)
-        .map(|u| unit_to_row(u, listing.sampled_at_for(u.scope), show_scope))
+        .map(|u| unit_to_row(u, listing.sampled_at_for(u.scope), show_scope, lang))
         .collect();
 
     let manager_label = {
@@ -802,12 +935,15 @@ pub fn apply_detail_patch(
     sampled_at_millis: Option<i64>,
     log: Option<&model::ServiceLog>,
     log_error: Option<&str>,
+    lang: Lang,
 ) -> UiActionResult {
-    let since_label = format_since_label(unit, sampled_at_millis).unwrap_or_default();
-    let mut state_parts = vec![unit.state.badge_label().to_string()];
+    let since_label = format_since_localized(unit, sampled_at_millis, lang).unwrap_or_default();
+    let badge = state_label(unit.state, lang);
+    let mut state_parts = vec![badge.to_string()];
     if let Some(sub) = unit.sub_state.as_deref()
         && !sub.is_empty()
         && !sub.eq_ignore_ascii_case(unit.state.badge_label())
+        && !sub.eq_ignore_ascii_case(badge)
     {
         state_parts.push(sub.to_string());
     }
@@ -817,16 +953,28 @@ pub fn apply_detail_patch(
 
     let has_logs = manager.supports_logs() && (log.is_some() || log_error.is_some());
     let (log_lines, log_notice, log_empty) = if let Some(err) = log_error {
+        let prefix = pick_zh_tw(
+            lang,
+            "Could not read recent logs:",
+            "无法读取最近日志：",
+            "無法讀取最近日誌：",
+        );
         (
             Vec::new(),
-            truncate_utf8(&format!("Could not read recent logs: {err}"), 512),
+            truncate_utf8(&format!("{prefix} {err}"), 512),
             false,
         )
     } else {
         match log {
             Some(l) if l.unreadable => (
                 Vec::new(),
-                "Insufficient permissions to read journald logs for this unit.".to_string(),
+                pick_zh_tw(
+                    lang,
+                    "Insufficient permissions to read journald logs for this unit.",
+                    "权限不足，无法读取此单元的 journald 日志。",
+                    "權限不足，無法讀取此單元的 journald 日誌。",
+                )
+                .to_string(),
                 false,
             ),
             Some(l) => {
@@ -848,18 +996,21 @@ pub fn apply_detail_patch(
         .set("detailFullName", unit.full_name.clone())
         .set("detailDescription", unit.description.clone().unwrap_or_default())
         .set("detailStateLine", state_parts.join(" · "))
-        .set("detailProblem", unit.problem_line().unwrap_or_default())
+        .set("detailProblem", problem_line_localized(unit, lang).unwrap_or_default())
         .set("detailSince", since_label)
-        .set("detailStartup", unit.startup().unwrap_or("—"))
-        .set("detailUnitType", unit.unit_type.as_str())
-        .set("detailScope", unit.scope.as_str())
+        .set(
+            "detailStartup",
+            unit.startup().map(|s| startup_label(s, lang)).unwrap_or("—"),
+        )
+        .set("detailUnitType", unit_type_label(unit.unit_type, lang))
+        .set("detailScope", scope_label(unit.scope, lang))
         .set(
             "detailMemory",
             unit.memory_bytes.map(format_bytes).unwrap_or_else(|| "—".into()),
         )
         .set(
             "detailNextElapse",
-            format_next_elapse_label(unit, sampled_at_millis).unwrap_or_default(),
+            format_next_elapse_localized(unit, sampled_at_millis, lang).unwrap_or_default(),
         )
         .set("detailCanStart", unit.actions.contains(&ServiceAction::Start))
         .set("detailCanStop", unit.actions.contains(&ServiceAction::Stop))
@@ -999,15 +1150,22 @@ mod guest {
         Ok((probe, Some((manager, listing))))
     }
 
-    fn require_unit<'a>(listing: &'a ServiceListing, key: &str) -> Result<&'a ServiceUnit, Error> {
+    fn require_unit<'a>(
+        manager: ServiceManagerType,
+        listing: &'a ServiceListing,
+        key: &str,
+    ) -> Result<&'a ServiceUnit, Error> {
         if key.is_empty() {
             return Err(Error::InvalidArgument("missing unit key".into()));
         }
-        listing
+        let unit = listing
             .units
             .iter()
             .find(|u| u.key() == key)
-            .ok_or_else(|| Error::NotFound(format!("service unit `{key}` not found")))
+            .ok_or_else(|| Error::NotFound(format!("service unit `{key}` not found")))?;
+        model::validate_unit_name(manager, unit)
+            .map_err(|msg| Error::InvalidArgument(msg.into()))?;
+        Ok(unit)
     }
 
     fn fetch_recent_log(
@@ -1100,11 +1258,12 @@ mod guest {
 
     impl JobsGuest for ServicesPlugin {
         fn tail_logs(unit_key: String) -> Result<i32, Error> {
+            let lang = Lang::from_tag(&sbm::app::host::locale());
             let (_, loaded) = load_supported()?;
             let Some((manager, listing)) = loaded else {
                 return Err(Error::FailedPrecondition("unsupported service manager".into()));
             };
-            let unit = require_unit(&listing, unit_key.trim())?;
+            let unit = require_unit(manager, &listing, unit_key.trim())?;
             let cmd = manager
                 .follow_log_command(unit, RECENT_LOG_LINES)
                 .ok_or_else(|| {
@@ -1113,9 +1272,17 @@ mod guest {
                         manager.display_name()
                     ))
                 })?;
-            job::line(&format!("Streaming logs for {}...", unit.full_name));
+            job::line(&match lang {
+                Lang::Zh => format!("正在实时读取 {} 的日志...", unit.full_name),
+                Lang::ZhTw => format!("正在即時讀取 {} 的日誌...", unit.full_name),
+                _ => format!("Streaming logs for {}...", unit.full_name),
+            });
             let status = job::run(&cmd)?;
-            job::line(&format!("Log stream exited with status {status}"));
+            job::line(&match lang {
+                Lang::Zh => format!("日志流已退出，状态码 {status}"),
+                Lang::ZhTw => format!("日誌串流已結束，狀態碼 {status}"),
+                _ => format!("Log stream exited with status {status}"),
+            });
             Ok(status)
         }
     }
@@ -1128,21 +1295,39 @@ mod guest {
         }
 
         fn action(action_id: String, payload: String) -> Result<String, Error> {
+            let lang = Lang::from_tag(&sbm::app::host::locale());
             let args: Value = serde_json::from_str(&payload).unwrap_or_else(|_| json!({}));
             let res = match action_id.as_str() {
                 "load" => {
                     let (probe, loaded) = load_supported()?;
                     match loaded {
-                        Some((manager, listing)) => build_listing_patch(&probe, manager, &listing),
+                        Some((manager, listing)) => {
+                            build_listing_patch(&probe, manager, &listing, lang)
+                        }
                         None => {
                             let desc = probe.description();
                             let msg = if desc.is_empty() {
-                                "No supported service manager (systemd, Procd, or OpenRC) was detected on this host.".to_string()
+                                pick_zh_tw(
+                                    lang,
+                                    "No supported service manager (systemd, Procd, or OpenRC) was detected on this host.",
+                                    "此主机未检测到受支持的服务管理器（systemd、Procd 或 OpenRC）。",
+                                    "此主機未偵測到支援的服務管理程式（systemd、Procd 或 OpenRC）。",
+                                )
+                                .to_string()
                             } else {
-                                format!("Detected `{desc}`. Supported managers: systemd, Procd, OpenRC.")
+                                match lang {
+                                    Lang::Zh => format!("检测到 `{desc}`。受支持的管理器：systemd、Procd、OpenRC。"),
+                                    Lang::ZhTw => format!("偵測到 `{desc}`。支援的管理程式：systemd、Procd、OpenRC。"),
+                                    _ => format!("Detected `{desc}`. Supported managers: systemd, Procd, OpenRC."),
+                                }
+                            };
+                            let label = if probe.detected_name.is_empty() {
+                                pick_zh_tw(lang, "Unsupported", "不支持", "不支援")
+                            } else {
+                                probe.detected_name.as_str()
                             };
                             UiActionResult::new()
-                                .set("managerLabel", if probe.detected_name.is_empty() { "Unsupported" } else { probe.detected_name.as_str() })
+                                .set("managerLabel", label)
                                 .set("summaryText", "")
                                 .set("unsupportedText", msg)
                                 .set("noticeTitle", "")
@@ -1158,9 +1343,9 @@ mod guest {
                     let Some((manager, listing)) = loaded else {
                         return Err(Error::FailedPrecondition("unsupported service manager".into()));
                     };
-                    let unit = require_unit(&listing, key)?.clone();
+                    let unit = require_unit(manager, &listing, key)?.clone();
                     let (log, log_err) = fetch_recent_log(manager, &unit)?;
-                    let res = build_listing_patch(&probe, manager, &listing);
+                    let res = build_listing_patch(&probe, manager, &listing, lang);
                     apply_detail_patch(
                         res,
                         manager,
@@ -1168,6 +1353,7 @@ mod guest {
                         listing.sampled_at_for(unit.scope),
                         log.as_ref(),
                         log_err.as_deref(),
+                        lang,
                     )
                     .effect(UiEffect::PushPage { page: "service_detail".into() })
                 }
@@ -1183,7 +1369,7 @@ mod guest {
                     let Some((manager, listing)) = loaded else {
                         return Err(Error::FailedPrecondition("unsupported service manager".into()));
                     };
-                    let unit = require_unit(&listing, key)?.clone();
+                    let unit = require_unit(manager, &listing, key)?.clone();
                     let cmd = manager.command_for(&unit, op);
                     let out = if manager.needs_root(&unit) {
                         root::exec(&cmd)?
@@ -1206,7 +1392,7 @@ mod guest {
                     // Mutation succeeded: return immediately and schedule the refresh in a
                     // separate host request via `UiEffect::Trigger` so a slow refresh cannot
                     // cause the completed action to expire the host wall-clock deadline.
-                    let ok_msg = format!("{} {}", op.past_tense(), unit.full_name);
+                    let ok_msg = format!("{} {}", action_past_label(op, lang), unit.full_name);
                     let mut res = UiActionResult::new()
                         .toast(UiTone::Success, truncate_utf8(&ok_msg, 512))
                         .effect(UiEffect::Trigger { action: "load".into() });
@@ -1222,7 +1408,7 @@ mod guest {
                     let Some((manager, listing)) = loaded else {
                         return Err(Error::FailedPrecondition("unsupported service manager".into()));
                     };
-                    let unit = require_unit(&listing, key)?;
+                    let unit = require_unit(manager, &listing, key)?;
                     let cmd = if is_def {
                         manager.definition_command(unit)
                     } else {
@@ -1242,7 +1428,11 @@ mod guest {
                     let text = out.combined();
                     let lines = lines_from_output(
                         &text,
-                        if is_def { "(empty unit definition)" } else { "(no status output)" },
+                        if is_def {
+                            pick_zh_tw(lang, "(empty unit definition)", "（单元文件为空）", "（單元檔案為空）")
+                        } else {
+                            pick_zh_tw(lang, "(no status output)", "（无状态输出）", "（無狀態輸出）")
+                        },
                     );
                     let sheet = if is_def { "unit_file" } else { "unit_status" };
                     UiActionResult::new()
@@ -1255,17 +1445,22 @@ mod guest {
                     let Some((manager, listing)) = loaded else {
                         return Err(Error::FailedPrecondition("unsupported service manager".into()));
                     };
-                    let unit = require_unit(&listing, key)?;
+                    let unit = require_unit(manager, &listing, key)?;
                     if !manager.supports_logs() {
                         return Err(Error::FailedPrecondition(format!(
                             "{} does not keep per-unit logs",
                             manager.display_name()
                         )));
                     }
+                    let title = format!(
+                        "{} · {}",
+                        pick_zh_tw(lang, "Logs", "日志", "日誌"),
+                        unit.full_name
+                    );
                     UiActionResult::new().run_job(
                         "tailLogs",
                         Some(json!({ "unit": unit.key() })),
-                        Some(truncate_utf8(&format!("Logs · {}", unit.full_name), 180)),
+                        Some(truncate_utf8(&title, 180)),
                     )
                 }
                 other => return Err(Error::InvalidArgument(format!("unknown action: {other}"))),
@@ -1325,7 +1520,7 @@ mod guest {
                     label: pick_zh_tw(lang, "Failed unit", "失败单元", "失敗單元").into(),
                     title: first_failed.full_name.clone(),
                     title_key: None,
-                    trailing: first_failed.problem_line(),
+                    trailing: problem_line_localized(first_failed, lang),
                     trailing_key: None,
                     monospace: true,
                     tone: Some(UiTone::Danger),
@@ -1343,7 +1538,7 @@ mod guest {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use model::{ServiceUnitType, parse_probe};
+    use model::parse_probe;
 
     #[test]
     fn spec_stays_well_within_host_limits() {
@@ -1375,12 +1570,16 @@ mod tests {
             system_sampled_at_millis: Some(1_770_000_000_000),
             user_sampled_at_millis: None,
         };
-        let patch = build_listing_patch(&probe, ServiceManagerType::Systemd, &listing);
+        let patch = build_listing_patch(&probe, ServiceManagerType::Systemd, &listing, Lang::En);
         assert_eq!(patch.patch["summaryText"], json!("1 running · 1 failed · 2 total"));
         let units = patch.patch["units"].as_array().unwrap();
         assert_eq!(units.len(), 2);
         assert_eq!(units[0]["disabledFilter"], json!(""));
         assert_eq!(units[1]["disabledFilter"], json!("disabled"));
         assert_eq!(units[1]["needsAttention"], json!("true"));
+
+        let zh_patch = build_listing_patch(&probe, ServiceManagerType::Systemd, &listing, Lang::Zh);
+        assert_eq!(zh_patch.patch["summaryText"], json!("1 运行中 · 1 失败 · 共 2"));
+        assert_eq!(zh_patch.patch["units"][1]["stateBadge"], json!("失败"));
     }
 }

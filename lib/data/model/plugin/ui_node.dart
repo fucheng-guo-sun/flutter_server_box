@@ -28,8 +28,8 @@ final class PluginUiOption {
   const PluginUiOption({required this.value, required this.label});
 
   static PluginUiOption fromMap(Map<String, Object?> map) => PluginUiOption(
-    value: map['value'] as String? ?? '',
-    label: map['label'] as String? ?? '',
+    value: _str(map, 'value'),
+    label: _str(map, 'label'),
   );
 }
 
@@ -49,10 +49,10 @@ final class PluginUiSortOption {
 
   static PluginUiSortOption fromMap(Map<String, Object?> map) =>
       PluginUiSortOption(
-        value: map['value'] as String? ?? '',
-        label: map['label'] as String? ?? '',
-        icon: map['icon'] as String?,
-        defaultDesc: map['defaultDesc'] as bool?,
+        value: _str(map, 'value'),
+        label: _str(map, 'label'),
+        icon: _optStr(map, 'icon'),
+        defaultDesc: _optBool(map, 'defaultDesc'),
       );
 }
 
@@ -72,10 +72,10 @@ final class PluginUiConfirmSpec {
 
   static PluginUiConfirmSpec fromMap(Map<String, Object?> map) =>
       PluginUiConfirmSpec(
-        title: map['title'] as String? ?? '',
-        message: map['message'] as String? ?? '',
-        confirmLabel: map['confirmLabel'] as String?,
-        destructive: map['destructive'] as bool? ?? false,
+        title: _str(map, 'title'),
+        message: _str(map, 'message'),
+        confirmLabel: _optStr(map, 'confirmLabel'),
+        destructive: _bool(map, 'destructive'),
       );
 }
 
@@ -91,31 +91,32 @@ sealed class PluginUiActionSpec {
   static PluginUiActionSpec fromMap(Map<String, Object?> map) {
     return switch (map['kind']) {
       'set' => PluginUiActionSet(
-        key: map['key'] as String? ?? '',
+        key: _str(map, 'key'),
         value: map['value'],
       ),
-      'toggle' => PluginUiActionToggle(key: map['key'] as String? ?? ''),
+      'toggle' => PluginUiActionToggle(key: _str(map, 'key')),
       'openSheet' => PluginUiActionOpenSheet(
-        sheet: map['sheet'] as String? ?? '',
+        sheet: _str(map, 'sheet'),
         set: _objectMap(map['set']),
         fromRow: _stringMap(map['fromRow']),
       ),
       'closeSheet' => const PluginUiActionCloseSheet(),
       'pushPage' => PluginUiActionPushPage(
-        page: map['page'] as String? ?? '',
+        page: _str(map, 'page'),
         set: _objectMap(map['set']),
         fromRow: _stringMap(map['fromRow']),
       ),
       'popPage' => const PluginUiActionPopPage(),
-      'copy' => PluginUiActionCopy(text: map['text'] as String? ?? ''),
+      'copy' => PluginUiActionCopy(text: _str(map, 'text')),
       'remote' => PluginUiActionRemote(
-        action: map['action'] as String? ?? '',
+        action: _str(map, 'action'),
         sendKeys: _stringList(map['sendKeys']),
         args: _objectMap(map['args']),
         fromRow: _stringMap(map['fromRow']),
-        confirm: map['confirm'] is Map<String, Object?>
-            ? PluginUiConfirmSpec.fromMap(map['confirm']! as Map<String, Object?>)
-            : null,
+        confirm: switch (_optMap(map, 'confirm')) {
+          final c? => PluginUiConfirmSpec.fromMap(c),
+          null => null,
+        },
       ),
       final kind => throw FormatException('Unsupported UI action kind: $kind'),
     };
@@ -199,12 +200,10 @@ final class PluginUiItemMenuAction {
 
   static PluginUiItemMenuAction fromMap(Map<String, Object?> map) =>
       PluginUiItemMenuAction(
-        label: map['label'] as String? ?? '',
-        icon: map['icon'] as String?,
-        destructive: map['destructive'] as bool? ?? false,
-        action: PluginUiActionSpec.fromMap(
-          map['action'] as Map<String, Object?>? ?? const {},
-        ),
+        label: _str(map, 'label'),
+        icon: _optStr(map, 'icon'),
+        destructive: _bool(map, 'destructive'),
+        action: PluginUiActionSpec.fromMap(_map(map, 'action')),
       );
 }
 
@@ -224,12 +223,10 @@ final class PluginUiHeaderAction {
 
   static PluginUiHeaderAction fromMap(Map<String, Object?> map) =>
       PluginUiHeaderAction(
-        id: map['id'] as String? ?? '',
-        label: map['label'] as String? ?? '',
-        icon: map['icon'] as String? ?? '',
-        action: PluginUiActionSpec.fromMap(
-          map['action'] as Map<String, Object?>? ?? const {},
-        ),
+        id: _str(map, 'id'),
+        label: _str(map, 'label'),
+        icon: _str(map, 'icon'),
+        action: PluginUiActionSpec.fromMap(_map(map, 'action')),
       );
 }
 
@@ -246,11 +243,9 @@ final class PluginUiFabSpec {
   });
 
   static PluginUiFabSpec fromMap(Map<String, Object?> map) => PluginUiFabSpec(
-    label: map['label'] as String? ?? '',
-    icon: map['icon'] as String? ?? '',
-    action: PluginUiActionSpec.fromMap(
-      map['action'] as Map<String, Object?>? ?? const {},
-    ),
+    label: _str(map, 'label'),
+    icon: _str(map, 'icon'),
+    action: PluginUiActionSpec.fromMap(_map(map, 'action')),
   );
 }
 
@@ -280,15 +275,15 @@ final class PluginUiDataColumn {
 
   static PluginUiDataColumn fromMap(Map<String, Object?> map) =>
       PluginUiDataColumn(
-        key: map['key'] as String? ?? '',
-        label: map['label'] as String? ?? '',
-        flex: ((map['flex'] as num?)?.toInt() ?? 1).clamp(1, 12),
-        numeric: map['numeric'] as bool? ?? false,
-        monospace: map['monospace'] as bool? ?? false,
-        badge: map['badge'] as bool? ?? false,
-        progress: map['progress'] as bool? ?? false,
-        sortable: map['sortable'] as bool? ?? false,
-        hideOnNarrow: map['hideOnNarrow'] as bool? ?? false,
+        key: _str(map, 'key'),
+        label: _str(map, 'label'),
+        flex: (_optInt(map, 'flex') ?? 1).clamp(1, 255),
+        numeric: _bool(map, 'numeric'),
+        monospace: _bool(map, 'monospace'),
+        badge: _bool(map, 'badge'),
+        progress: _bool(map, 'progress'),
+        sortable: _bool(map, 'sortable'),
+        hideOnNarrow: _bool(map, 'hideOnNarrow'),
       );
 }
 
@@ -308,104 +303,104 @@ sealed class PluginUiNode {
     final type = map['type'];
     return switch (type) {
       'column' => PluginUiColumn(
-        spacing: (map['spacing'] as num?)?.toDouble(),
+        spacing: _optDouble(map, 'spacing'),
         children: _children(map['children']),
       ),
       'row' => PluginUiRow(
-        spacing: (map['spacing'] as num?)?.toDouble(),
-        justify: map['justify'] as String?,
+        spacing: _optDouble(map, 'spacing'),
+        justify: _optStr(map, 'justify'),
         children: _children(map['children']),
       ),
       'grid' => PluginUiGrid(
-        columns: (map['columns'] as num?)?.toInt() ?? 2,
-        spacing: (map['spacing'] as num?)?.toDouble(),
+        columns: _optInt(map, 'columns') ?? 2,
+        spacing: _optDouble(map, 'spacing'),
         children: _children(map['children']),
       ),
       'card' => PluginUiCard(
-        title: map['title'] as String?,
-        subtitle: map['subtitle'] as String?,
+        title: _optStr(map, 'title'),
+        subtitle: _optStr(map, 'subtitle'),
         children: _children(map['children']),
       ),
       'settingsGroup' => PluginUiSettingsGroup(
-        title: map['title'] as String?,
+        title: _optStr(map, 'title'),
         children: _children(map['children']),
       ),
       'listTile' => PluginUiListTile(
-        title: map['title'] as String? ?? '',
-        subtitle: map['subtitle'] as String?,
-        leadingIcon:
-            map['leading_icon'] as String? ?? map['leadingIcon'] as String?,
+        title: _str(map, 'title'),
+        subtitle: _optStr(map, 'subtitle'),
+        // TODO: remove legacy snake_case fallback once old external plugins are retired.
+        leadingIcon: _optStr(map, 'leading_icon') ?? _optStr(map, 'leadingIcon'),
         trailingText:
-            map['trailing_text'] as String? ?? map['trailingText'] as String?,
-        actionId: map['action_id'] as String? ?? map['actionId'] as String?,
+            _optStr(map, 'trailing_text') ?? _optStr(map, 'trailingText'),
+        actionId: _optStr(map, 'action_id') ?? _optStr(map, 'actionId'),
         action: PluginUiActionSpec.tryParse(map['action']),
       ),
       'kvRow' => PluginUiKvRow(
-        label: map['label'] as String? ?? '',
-        value: map['value'] as String? ?? '',
-        valueKey: map['valueKey'] as String?,
-        monospace: map['monospace'] as bool? ?? false,
+        label: _str(map, 'label'),
+        value: _str(map, 'value'),
+        valueKey: _optStr(map, 'valueKey'),
+        monospace: _bool(map, 'monospace'),
       ),
       'stat' => PluginUiStat(
-        label: map['label'] as String? ?? '',
-        value: map['value'] as String? ?? '',
-        valueKey: map['valueKey'] as String?,
-        delta: map['delta'] as String?,
-        deltaKey: map['deltaKey'] as String?,
+        label: _str(map, 'label'),
+        value: _str(map, 'value'),
+        valueKey: _optStr(map, 'valueKey'),
+        delta: _optStr(map, 'delta'),
+        deltaKey: _optStr(map, 'deltaKey'),
         tone: PluginUiTone.tryParse(map['tone']),
       ),
       'badge' => PluginUiBadge(
-        text: map['text'] as String? ?? '',
-        textKey: map['textKey'] as String?,
-        icon: map['icon'] as String?,
+        text: _str(map, 'text'),
+        textKey: _optStr(map, 'textKey'),
+        icon: _optStr(map, 'icon'),
         tone: PluginUiTone.tryParse(map['tone']),
       ),
       'text' => PluginUiText(
-        text: map['text'] as String? ?? '',
-        textKey: map['textKey'] as String?,
-        style: map['style'] as String?,
-        monospace: map['monospace'] as bool? ?? false,
+        text: _str(map, 'text'),
+        textKey: _optStr(map, 'textKey'),
+        style: _optStr(map, 'style'),
+        monospace: _bool(map, 'monospace'),
         tone: PluginUiTone.tryParse(map['tone']),
       ),
-      'markdown' => PluginUiMarkdown(data: map['data'] as String? ?? ''),
+      'markdown' => PluginUiMarkdown(data: _str(map, 'data')),
       'logView' => PluginUiLogView(
         lines: _stringList(map['lines']),
-        linesKey: map['linesKey'] as String?,
+        linesKey: _optStr(map, 'linesKey'),
       ),
       'progress' => PluginUiProgress(
-        value: (map['value'] as num?)?.toDouble(),
-        valueKey: map['valueKey'] as String?,
-        label: map['label'] as String?,
+        value: _optDouble(map, 'value'),
+        valueKey: _optStr(map, 'valueKey'),
+        label: _optStr(map, 'label'),
       ),
       'button' => PluginUiButton(
-        id: map['id'] as String? ?? '',
-        label: map['label'] as String? ?? '',
-        icon: map['icon'] as String?,
-        primary: map['primary'] as bool? ?? false,
-        destructive: map['destructive'] as bool? ?? false,
-        disabled: map['disabled'] as bool? ?? false,
-        disabledKey: map['disabledKey'] as String?,
+        id: _str(map, 'id'),
+        label: _str(map, 'label'),
+        icon: _optStr(map, 'icon'),
+        primary: _bool(map, 'primary'),
+        destructive: _bool(map, 'destructive'),
+        disabled: _bool(map, 'disabled'),
+        disabledKey: _optStr(map, 'disabledKey'),
         action: PluginUiActionSpec.tryParse(map['action']),
       ),
       'input' => PluginUiInput(
-        id: map['id'] as String? ?? '',
-        label: map['label'] as String?,
-        placeholder: map['placeholder'] as String?,
-        value: map['value'] as String? ?? '',
-        bind: map['bind'] as String?,
-        obscure: map['obscure'] as bool? ?? false,
+        id: _str(map, 'id'),
+        label: _optStr(map, 'label'),
+        placeholder: _optStr(map, 'placeholder'),
+        value: _str(map, 'value'),
+        bind: _optStr(map, 'bind'),
+        obscure: _bool(map, 'obscure'),
       ),
       'switch' => PluginUiSwitch(
-        id: map['id'] as String? ?? '',
-        label: map['label'] as String? ?? '',
-        subtitle: map['subtitle'] as String?,
-        value: map['value'] as bool? ?? false,
-        bind: map['bind'] as String?,
+        id: _str(map, 'id'),
+        label: _str(map, 'label'),
+        subtitle: _optStr(map, 'subtitle'),
+        value: _bool(map, 'value'),
+        bind: _optStr(map, 'bind'),
         action: PluginUiActionSpec.tryParse(map['action']),
       ),
       'table' => PluginUiTable(
         columns: _stringList(map['columns']),
-        rows: (map['rows'] as List<Object?>? ?? const [])
+        rows: _list(map, 'rows')
             .whereType<List<Object?>>()
             .map(
               (r) => r.map((e) => e?.toString() ?? '').toList(growable: false),
@@ -413,161 +408,176 @@ sealed class PluginUiNode {
             .toList(growable: false),
       ),
       'tabs' => PluginUiTabs(
-        id: map['id'] as String? ?? '',
-        selected: map['selected'] as String? ?? '',
-        bind: map['bind'] as String?,
+        id: _str(map, 'id'),
+        selected: _str(map, 'selected'),
+        bind: _optStr(map, 'bind'),
         options: _options(map['options']),
         action: PluginUiActionSpec.tryParse(map['action']),
       ),
       'select' => PluginUiSelect(
-        id: map['id'] as String? ?? '',
-        label: map['label'] as String?,
-        value: map['value'] as String? ?? '',
-        bind: map['bind'] as String?,
+        id: _str(map, 'id'),
+        label: _optStr(map, 'label'),
+        value: _str(map, 'value'),
+        bind: _optStr(map, 'bind'),
         options: _options(map['options']),
         action: PluginUiActionSpec.tryParse(map['action']),
       ),
       'chipGroup' => PluginUiChipGroup(
-        id: map['id'] as String? ?? '',
+        id: _str(map, 'id'),
         selected: _stringList(map['selected']),
-        bind: map['bind'] as String?,
-        multi: map['multi'] as bool? ?? false,
+        bind: _optStr(map, 'bind'),
+        multi: _bool(map, 'multi'),
         options: _options(map['options']),
         action: PluginUiActionSpec.tryParse(map['action']),
       ),
       'searchBar' => PluginUiSearchBar(
-        id: map['id'] as String? ?? '',
-        bind: map['bind'] as String? ?? '',
-        placeholder: map['placeholder'] as String?,
+        id: _str(map, 'id'),
+        bind: _str(map, 'bind'),
+        placeholder: _optStr(map, 'placeholder'),
       ),
       'sort' => PluginUiSort(
-        id: map['id'] as String? ?? '',
-        bind: map['bind'] as String?,
-        descBind: map['descBind'] as String?,
-        value: map['value'] as String?,
-        descending: map['descending'] as bool? ?? false,
+        id: _str(map, 'id'),
+        bind: _optStr(map, 'bind'),
+        descBind: _optStr(map, 'descBind'),
+        value: _optStr(map, 'value'),
+        descending: _bool(map, 'descending'),
         options: [
-          for (final raw in map['options'] as List<Object?>? ?? const [])
+          for (final raw in _list(map, 'options'))
             if (raw is Map<String, Object?>) PluginUiSortOption.fromMap(raw),
         ],
         action: PluginUiActionSpec.tryParse(map['action']),
       ),
       'dataTable' => PluginUiDataTable(
-        id: map['id'] as String? ?? '',
-        itemsKey: map['itemsKey'] as String? ?? '',
-        itemKey: map['itemKey'] as String? ?? 'id',
+        id: _str(map, 'id'),
+        itemsKey: _str(map, 'itemsKey'),
+        itemKey: _str(map, 'itemKey', fallback: 'id'),
         columns: [
-          for (final c in map['columns'] as List<Object?>? ?? const [])
+          for (final c in _list(map, 'columns'))
             if (c is Map<String, Object?>) PluginUiDataColumn.fromMap(c),
         ],
-        sortKeyBind: map['sortKeyBind'] as String?,
-        sortDescBind: map['sortDescBind'] as String?,
+        sortKeyBind: _optStr(map, 'sortKeyBind'),
+        sortDescBind: _optStr(map, 'sortDescBind'),
         rowAction: PluginUiActionSpec.tryParse(map['rowAction']),
-        emptyText: map['emptyText'] as String?,
-        dense: map['dense'] as bool? ?? false,
+        emptyText: _optStr(map, 'emptyText'),
+        dense: _bool(map, 'dense'),
       ),
       'cond' => PluginUiCond(
-        key: map['key'] as String? ?? '',
+        key: _str(map, 'key'),
         hasEquals: map.containsKey('equals'),
         equals: map['equals'],
-        truthy: map['truthy'] as bool?,
+        truthy: _optBool(map, 'truthy'),
         then: _children(map['then']),
         otherwise: _children(map['otherwise']),
       ),
       'sectionHeader' => PluginUiSectionHeader(
-        label: map['label'] as String? ?? '',
-        countKey: map['countKey'] as String?,
+        label: _str(map, 'label'),
+        countKey: _optStr(map, 'countKey'),
       ),
       'banner' => PluginUiBanner(
-        icon: map['icon'] as String?,
-        label: map['label'] as String? ?? '',
-        title: map['title'] as String? ?? '',
-        titleKey: map['titleKey'] as String?,
-        trailing: map['trailing'] as String?,
-        trailingKey: map['trailingKey'] as String?,
-        monospace: map['monospace'] as bool? ?? false,
+        icon: _optStr(map, 'icon'),
+        label: _str(map, 'label'),
+        title: _str(map, 'title'),
+        titleKey: _optStr(map, 'titleKey'),
+        trailing: _optStr(map, 'trailing'),
+        trailingKey: _optStr(map, 'trailingKey'),
+        monospace: _bool(map, 'monospace'),
         tone: PluginUiTone.tryParse(map['tone']),
         action: PluginUiActionSpec.tryParse(map['action']),
       ),
       'expand' => PluginUiExpand(
-        title: map['title'] as String? ?? '',
-        subtitle: map['subtitle'] as String?,
-        subtitleKey: map['subtitleKey'] as String?,
-        icon: map['icon'] as String?,
+        title: _str(map, 'title'),
+        subtitle: _optStr(map, 'subtitle'),
+        subtitleKey: _optStr(map, 'subtitleKey'),
+        icon: _optStr(map, 'icon'),
         children: _children(map['children']),
       ),
       'itemList' => PluginUiItemList(
-        id: map['id'] as String? ?? '',
-        itemsKey: map['itemsKey'] as String? ?? '',
-        itemKey: map['itemKey'] as String? ?? 'id',
-        titleField: map['titleField'] as String? ?? 'title',
-        subtitleField: map['subtitleField'] as String?,
-        subtitlePrefix: map['subtitlePrefix'] as String?,
-        subtitleMonospace: map['subtitleMonospace'] as bool? ?? false,
-        badgeField: map['badgeField'] as String?,
-        tagField: map['tagField'] as String?,
-        metaField: map['metaField'] as String?,
-        enabledField: map['enabledField'] as String?,
+        id: _str(map, 'id'),
+        itemsKey: _str(map, 'itemsKey'),
+        itemKey: _str(map, 'itemKey', fallback: 'id'),
+        titleField: _str(map, 'titleField', fallback: 'title'),
+        subtitleField: _optStr(map, 'subtitleField'),
+        subtitlePrefix: _optStr(map, 'subtitlePrefix'),
+        subtitleMonospace: _bool(map, 'subtitleMonospace'),
+        badgeField: _optStr(map, 'badgeField'),
+        tagField: _optStr(map, 'tagField'),
+        metaField: _optStr(map, 'metaField'),
+        enabledField: _optStr(map, 'enabledField'),
         toggleAction: PluginUiActionSpec.tryParse(map['toggleAction']),
         rowAction: PluginUiActionSpec.tryParse(map['rowAction']),
         menuActions: [
-          for (final a in map['menuActions'] as List<Object?>? ?? const [])
+          for (final a in _list(map, 'menuActions'))
             if (a is Map<String, Object?>) PluginUiItemMenuAction.fromMap(a),
         ],
-        emptyText: map['emptyText'] as String?,
-        emptyIcon: map['emptyIcon'] as String?,
+        emptyText: _optStr(map, 'emptyText'),
+        emptyIcon: _optStr(map, 'emptyIcon'),
       ),
       'sparkline' => PluginUiSparkline(
-        metricKey: map['metricKey'] as String?,
+        metricKey: _optStr(map, 'metricKey'),
         labels: _labelPairs(map['labels']),
-        windowSecs: (map['windowSecs'] as num?)?.toInt(),
+        windowSecs: _optInt(map, 'windowSecs'),
         values: _doubleList(map['values']),
-        valuesKey: map['valuesKey'] as String?,
+        valuesKey: _optStr(map, 'valuesKey'),
         tone: PluginUiTone.tryParse(map['tone']),
-        height: (map['height'] as num?)?.toDouble(),
-        label: map['label'] as String?,
+        height: _optDouble(map, 'height'),
+        label: _optStr(map, 'label'),
       ),
       'timeSeriesChart' => PluginUiTimeSeriesChart(
-        title: map['title'] as String?,
+        title: _optStr(map, 'title'),
         series: [
-          for (final s in map['series'] as List<Object?>? ?? const [])
+          for (final s in _list(map, 'series'))
             if (s is Map<String, Object?>) PluginUiChartSeries.fromMap(s),
         ],
-        windowSecs: (map['windowSecs'] as num?)?.toInt(),
-        unit: map['unit'] as String?,
-        yMax: (map['yMax'] as num?)?.toDouble(),
-        height: (map['height'] as num?)?.toDouble(),
-        areaFill: map['areaFill'] as bool? ?? true,
+        windowSecs: _optInt(map, 'windowSecs'),
+        unit: _optStr(map, 'unit'),
+        yMax: _optDouble(map, 'yMax'),
+        height: _optDouble(map, 'height'),
+        areaFill: _bool(map, 'areaFill', fallback: true),
       ),
-      'heatGrid' => PluginUiHeatGrid(
-        title: map['title'] as String?,
-        cells: [
-          for (final c in map['cells'] as List<Object?>? ?? const [])
-            if (c is Map<String, Object?>) PluginUiHeatCell.fromMap(c),
-        ],
-        cellsKey: map['cellsKey'] as String?,
-        metricPrefix: map['metricPrefix'] as String?,
-        maxValue: (map['maxValue'] as num?)?.toDouble(),
-        columns: (map['columns'] as num?)?.toInt(),
-      ),
+      'heatGrid' => () {
+        final rawCells = _list(map, 'cells');
+        if (rawCells.length > _kMaxHeatCells) {
+          throw const FormatException(
+            'heatGrid cells exceed max $_kMaxHeatCells',
+          );
+        }
+        final columns = _optInt(map, 'columns');
+        if (columns != null && (columns < 1 || columns > _kMaxHeatGridCols)) {
+          throw const FormatException(
+            'heatGrid columns must be 1..=$_kMaxHeatGridCols',
+          );
+        }
+        return PluginUiHeatGrid(
+          title: _optStr(map, 'title'),
+          cells: [
+            for (final c in rawCells)
+              if (c is Map<String, Object?>) PluginUiHeatCell.fromMap(c),
+          ],
+          cellsKey: _optStr(map, 'cellsKey'),
+          metricPrefix: _optStr(map, 'metricPrefix'),
+          maxValue: _optDouble(map, 'maxValue'),
+          columns: columns,
+        );
+      }(),
       'divider' => const PluginUiDivider(),
       'hidden' => const PluginUiHidden(),
       'empty' => PluginUiEmpty(
-        title: map['title'] as String? ?? '',
-        subtitle: map['subtitle'] as String?,
-        subtitleKey: map['subtitleKey'] as String?,
-        icon: map['icon'] as String?,
-        actionLabel: map['actionLabel'] as String?,
-        action: map['action'] is Map<String, Object?>
-            ? PluginUiActionSpec.fromMap(map['action']! as Map<String, Object?>)
-            : null,
+        title: _str(map, 'title'),
+        subtitle: _optStr(map, 'subtitle'),
+        subtitleKey: _optStr(map, 'subtitleKey'),
+        icon: _optStr(map, 'icon'),
+        actionLabel: _optStr(map, 'actionLabel'),
+        action: PluginUiActionSpec.tryParse(map['action']),
       ),
       _ => throw FormatException('Unsupported UI node type: $type'),
     };
   }
 
   static List<PluginUiOption> _options(Object? raw) {
-    if (raw is! List<Object?>) return const [];
+    if (raw == null) return const [];
+    if (raw is! List<Object?>) {
+      throw const FormatException('Expected list for "options"');
+    }
     return [
       for (final item in raw)
         if (item is Map<String, Object?>) PluginUiOption.fromMap(item),
@@ -575,7 +585,10 @@ sealed class PluginUiNode {
   }
 
   static List<PluginUiNode> _children(Object? raw) {
-    if (raw is! List<Object?>) return const [];
+    if (raw == null) return const [];
+    if (raw is! List<Object?>) {
+      throw const FormatException('Expected list for node children');
+    }
     return [
       for (final item in raw)
         if (item is Map<String, Object?>) fromMap(item),
@@ -583,20 +596,42 @@ sealed class PluginUiNode {
   }
 
   static List<(String, String)> _labelPairs(Object? raw) {
-    if (raw is! List<Object?>) return const [];
+    if (raw == null) return const [];
+    if (raw is! List<Object?>) {
+      throw const FormatException('Expected list for "labels"');
+    }
+    if (raw.length > _kMaxChartLabels) {
+      throw const FormatException(
+        'metric labels exceed max $_kMaxChartLabels',
+      );
+    }
+    final seen = <String>{};
     final out = <(String, String)>[];
     for (final item in raw) {
-      if (item is List<Object?> && item.length == 2) {
-        final k = item[0]?.toString() ?? '';
-        final v = item[1]?.toString() ?? '';
-        if (k.isNotEmpty) out.add((k, v));
+      if (item is! List<Object?> || item.length != 2) {
+        throw const FormatException('Each metric label must be a 2-item list');
       }
+      final k = item[0];
+      final v = item[1];
+      if (k is! String || v is! String) {
+        throw const FormatException('Metric label key and value must be strings');
+      }
+      if (!_labelKeyRe.hasMatch(k) || utf8.encode(v).length > 64) {
+        throw FormatException('Invalid metric label: $k=$v');
+      }
+      if (!seen.add(k)) {
+        throw FormatException('Duplicate metric label key: $k');
+      }
+      out.add((k, v));
     }
     return out;
   }
 
   static List<double> _doubleList(Object? raw) {
-    if (raw is! List<Object?>) return const [];
+    if (raw == null) return const [];
+    if (raw is! List<Object?>) {
+      throw const FormatException('Expected list of numbers');
+    }
     return [
       for (final item in raw)
         if (item is num && item.toDouble().isFinite) item.toDouble(),
@@ -1019,11 +1054,11 @@ final class PluginUiChartSeries {
 
   static PluginUiChartSeries fromMap(Map<String, Object?> map) =>
       PluginUiChartSeries(
-        label: map['label'] as String? ?? '',
-        metricKey: map['metricKey'] as String?,
+        label: _str(map, 'label'),
+        metricKey: _optStr(map, 'metricKey'),
         labels: PluginUiNode._labelPairs(map['labels']),
         values: PluginUiNode._doubleList(map['values']),
-        valuesKey: map['valuesKey'] as String?,
+        valuesKey: _optStr(map, 'valuesKey'),
         tone: PluginUiTone.tryParse(map['tone']),
       );
 }
@@ -1044,16 +1079,19 @@ final class PluginUiHeatCell {
 
   static PluginUiHeatCell fromMap(Map<String, Object?> map) {
     final rawVal = map['value'];
-    final parsed = switch (rawVal) {
-      final num n => n.toDouble(),
-      final String s => double.tryParse(s) ?? 0.0,
-      _ => 0.0,
-    };
-    final safeVal = parsed.isFinite ? parsed.clamp(0.0, 1.0) : 0.0;
+    if (rawVal is! num) {
+      throw const FormatException('heatGrid cell value must be a finite number');
+    }
+    final val = rawVal.toDouble();
+    if (!val.isFinite || val < 0.0 || val > 1.0) {
+      throw const FormatException(
+        'heatGrid cell value must be finite and within 0.0..=1.0',
+      );
+    }
     return PluginUiHeatCell(
-      label: map['label']?.toString() ?? '',
-      value: safeVal,
-      display: map['display']?.toString(),
+      label: _str(map, 'label'),
+      value: val,
+      display: _optStr(map, 'display'),
       tone: PluginUiTone.tryParse(map['tone']),
     );
   }
@@ -1151,27 +1189,27 @@ sealed class PluginUiDerivedOp {
   static PluginUiDerivedOp fromMap(Map<String, Object?> map) =>
       switch (map['op']) {
         'search' => PluginUiDerivedSearch(
-          queryKey: map['queryKey'] as String? ?? '',
+          queryKey: _str(map, 'queryKey'),
           fields: _stringList(map['fields']),
         ),
         'filterEq' => PluginUiDerivedFilterEq(
-          field: map['field'] as String? ?? '',
-          value: map['value'] as String?,
-          valueKey: map['valueKey'] as String?,
+          field: _str(map, 'field'),
+          value: _optStr(map, 'value'),
+          valueKey: _optStr(map, 'valueKey'),
           ignoreValues: _stringList(map['ignoreValues']),
         ),
         'sort' => PluginUiDerivedSort(
-          field: map['field'] as String?,
-          fieldKey: map['fieldKey'] as String?,
-          desc: map['desc'] as bool?,
-          descKey: map['descKey'] as String?,
-          numeric: map['numeric'] as bool? ?? false,
+          field: _optStr(map, 'field'),
+          fieldKey: _optStr(map, 'fieldKey'),
+          desc: _optBool(map, 'desc'),
+          descKey: _optStr(map, 'descKey'),
+          numeric: _bool(map, 'numeric'),
         ),
         'count' => const PluginUiDerivedCount(),
-        'sum' => PluginUiDerivedSum(field: map['field'] as String? ?? ''),
+        'sum' => PluginUiDerivedSum(field: _str(map, 'field')),
         'findBy' => PluginUiDerivedFindBy(
-          field: map['field'] as String? ?? '',
-          valueKey: map['valueKey'] as String? ?? '',
+          field: _str(map, 'field'),
+          valueKey: _str(map, 'valueKey'),
         ),
         final op => throw FormatException('Unsupported derived op: $op'),
       };
@@ -1239,10 +1277,10 @@ final class PluginUiDerived {
   });
 
   static PluginUiDerived fromMap(Map<String, Object?> map) => PluginUiDerived(
-    id: map['id'] as String? ?? '',
-    source: map['source'] as String? ?? '',
+    id: _str(map, 'id'),
+    source: _str(map, 'source'),
     ops: [
-      for (final op in map['ops'] as List<Object?>? ?? const [])
+      for (final op in _list(map, 'ops'))
         if (op is Map<String, Object?>) PluginUiDerivedOp.fromMap(op),
     ],
   );
@@ -1265,13 +1303,11 @@ final class PluginUiSheetSpec {
 
   static PluginUiSheetSpec fromMap(Map<String, Object?> map) =>
       PluginUiSheetSpec(
-        title: map['title'] as String? ?? '',
-        body: PluginUiNode.fromMap(
-          map['body'] as Map<String, Object?>? ?? const {},
-        ),
-        submitLabel: map['submitLabel'] as String?,
+        title: _str(map, 'title'),
+        body: PluginUiNode.fromMap(_map(map, 'body')),
+        submitLabel: _optStr(map, 'submitLabel'),
         submitAction: PluginUiActionSpec.tryParse(map['submitAction']),
-        destructive: map['destructive'] as bool? ?? false,
+        destructive: _bool(map, 'destructive'),
       );
 }
 
@@ -1282,10 +1318,8 @@ final class PluginUiPageSpec {
   const PluginUiPageSpec({required this.title, required this.body});
 
   static PluginUiPageSpec fromMap(Map<String, Object?> map) => PluginUiPageSpec(
-    title: map['title'] as String? ?? '',
-    body: PluginUiNode.fromMap(
-      map['body'] as Map<String, Object?>? ?? const {},
-    ),
+    title: _str(map, 'title'),
+    body: PluginUiNode.fromMap(_map(map, 'body')),
   );
 }
 
@@ -1296,8 +1330,8 @@ final class PluginUiPollSpec {
   const PluginUiPollSpec({required this.intervalMs, required this.action});
 
   static PluginUiPollSpec fromMap(Map<String, Object?> map) => PluginUiPollSpec(
-    intervalMs: (map['intervalMs'] as num?)?.toInt() ?? 5000,
-    action: map['action'] as String? ?? '',
+    intervalMs: _optInt(map, 'intervalMs') ?? 5000,
+    action: _str(map, 'action'),
   );
 }
 
@@ -1339,9 +1373,9 @@ final class PluginUiSpec {
   }
 
   static PluginUiSpec fromMap(Map<String, Object?> map) {
-    final sheetsRaw = map['sheets'];
+    final sheetsRaw = _optMap(map, 'sheets');
     final sheets = <String, PluginUiSheetSpec>{};
-    if (sheetsRaw is Map<String, Object?>) {
+    if (sheetsRaw != null) {
       for (final e in sheetsRaw.entries) {
         if (e.value is Map<String, Object?>) {
           sheets[e.key] = PluginUiSheetSpec.fromMap(
@@ -1350,9 +1384,9 @@ final class PluginUiSpec {
         }
       }
     }
-    final pagesRaw = map['pages'];
+    final pagesRaw = _optMap(map, 'pages');
     final pages = <String, PluginUiPageSpec>{};
-    if (pagesRaw is Map<String, Object?>) {
+    if (pagesRaw != null) {
       for (final e in pagesRaw.entries) {
         if (e.value is Map<String, Object?>) {
           pages[e.key] = PluginUiPageSpec.fromMap(
@@ -1362,29 +1396,29 @@ final class PluginUiSpec {
       }
     }
     return PluginUiSpec(
-      version: (map['version'] as num?)?.toInt() ?? 1,
+      version: _optInt(map, 'version') ?? 1,
       initialState: _objectMap(map['initialState']),
       derived: [
-        for (final d in map['derived'] as List<Object?>? ?? const [])
+        for (final d in _list(map, 'derived'))
           if (d is Map<String, Object?>) PluginUiDerived.fromMap(d),
       ],
-      root: PluginUiNode.fromMap(
-        map['root'] as Map<String, Object?>? ?? const {},
-      ),
+      root: PluginUiNode.fromMap(_map(map, 'root')),
       sheets: sheets,
       pages: pages,
-      initAction: map['initAction'] as String?,
-      poll: map['poll'] is Map<String, Object?>
-          ? PluginUiPollSpec.fromMap(map['poll']! as Map<String, Object?>)
-          : null,
-      refreshAction: map['refreshAction'] as String?,
+      initAction: _optStr(map, 'initAction'),
+      poll: switch (_optMap(map, 'poll')) {
+        final p? => PluginUiPollSpec.fromMap(p),
+        null => null,
+      },
+      refreshAction: _optStr(map, 'refreshAction'),
       headerActions: [
-        for (final a in map['headerActions'] as List<Object?>? ?? const [])
+        for (final a in _list(map, 'headerActions'))
           if (a is Map<String, Object?>) PluginUiHeaderAction.fromMap(a),
       ],
-      fab: map['fab'] is Map<String, Object?>
-          ? PluginUiFabSpec.fromMap(map['fab']! as Map<String, Object?>)
-          : null,
+      fab: switch (_optMap(map, 'fab')) {
+        final f? => PluginUiFabSpec.fromMap(f),
+        null => null,
+      },
     );
   }
 }
@@ -1396,25 +1430,19 @@ sealed class PluginUiEffect {
   static PluginUiEffect fromMap(Map<String, Object?> map) =>
       switch (map['type']) {
         'toast' => PluginUiEffectToast(
-          message: map['message'] as String? ?? '',
+          message: _str(map, 'message'),
           tone: PluginUiTone.tryParse(map['tone']) ?? PluginUiTone.neutral,
         ),
-        'openSheet' => PluginUiEffectOpenSheet(
-          sheet: map['sheet'] as String? ?? '',
-        ),
+        'openSheet' => PluginUiEffectOpenSheet(sheet: _str(map, 'sheet')),
         'closeSheet' => const PluginUiEffectCloseSheet(),
-        'pushPage' => PluginUiEffectPushPage(
-          page: map['page'] as String? ?? '',
-        ),
+        'pushPage' => PluginUiEffectPushPage(page: _str(map, 'page')),
         'popPage' => const PluginUiEffectPopPage(),
-        'copy' => PluginUiEffectCopy(text: map['text'] as String? ?? ''),
-        'trigger' => PluginUiEffectTrigger(
-          action: map['action'] as String? ?? '',
-        ),
+        'copy' => PluginUiEffectCopy(text: _str(map, 'text')),
+        'trigger' => PluginUiEffectTrigger(action: _str(map, 'action')),
         'runJob' => PluginUiEffectRunJob(
-          method: map['method'] as String? ?? '',
+          method: _str(map, 'method'),
           args: _objectMap(map['args']),
-          title: map['title'] as String?,
+          title: _optStr(map, 'title'),
         ),
         final type => throw FormatException('Unsupported UI effect: $type'),
       };
@@ -1487,11 +1515,72 @@ final class PluginUiActionResult {
       PluginUiActionResult(
         patch: _objectMap(map['patch']),
         effects: [
-          for (final e in map['effects'] as List<Object?>? ?? const [])
+          for (final e in _list(map, 'effects'))
             if (e is Map<String, Object?>) PluginUiEffect.fromMap(e),
         ],
       );
 }
+
+const _kMaxChartLabels = 8;
+const _kMaxHeatCells = 256;
+const _kMaxHeatGridCols = 8;
+final _labelKeyRe = RegExp(r'^[a-z0-9_-]{1,64}$');
+
+String? _optStr(Map<String, Object?> map, String key) {
+  final v = map[key];
+  if (v == null) return null;
+  if (v is String) return v;
+  throw FormatException('Expected string for "$key"');
+}
+
+String _str(Map<String, Object?> map, String key, {String fallback = ''}) =>
+    _optStr(map, key) ?? fallback;
+
+bool? _optBool(Map<String, Object?> map, String key) {
+  final v = map[key];
+  if (v == null) return null;
+  if (v is bool) return v;
+  throw FormatException('Expected bool for "$key"');
+}
+
+bool _bool(Map<String, Object?> map, String key, {bool fallback = false}) =>
+    _optBool(map, key) ?? fallback;
+
+num? _optNum(Map<String, Object?> map, String key) {
+  final v = map[key];
+  if (v == null) return null;
+  if (v is num && v.toDouble().isFinite) return v;
+  throw FormatException('Expected finite number for "$key"');
+}
+
+double? _optDouble(Map<String, Object?> map, String key) =>
+    _optNum(map, key)?.toDouble();
+
+int? _optInt(Map<String, Object?> map, String key) {
+  final n = _optNum(map, key);
+  if (n == null) return null;
+  if (n is double && n != n.truncateToDouble()) {
+    throw FormatException('Expected integer for "$key"');
+  }
+  return n.toInt();
+}
+
+List<Object?> _list(Map<String, Object?> map, String key) {
+  final v = map[key];
+  if (v == null) return const [];
+  if (v is List<Object?>) return v;
+  throw FormatException('Expected list for "$key"');
+}
+
+Map<String, Object?>? _optMap(Map<String, Object?> map, String key) {
+  final v = map[key];
+  if (v == null) return null;
+  if (v is Map<String, Object?>) return v;
+  throw FormatException('Expected object for "$key"');
+}
+
+Map<String, Object?> _map(Map<String, Object?> map, String key) =>
+    _optMap(map, key) ?? const {};
 
 List<String> _stringList(Object? raw) {
   if (raw is! List<Object?>) return const [];

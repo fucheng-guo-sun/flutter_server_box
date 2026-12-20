@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:fl_lib/fl_lib.dart';
 import 'package:logging/logging.dart';
+import 'package:path/path.dart' as p;
 import 'package:server_box/core/plugin/plugin_bundled.dart';
 import 'package:server_box/core/plugin/plugin_service.dart';
 import 'package:server_box/core/plugin/plugin_store.dart';
@@ -60,6 +61,35 @@ abstract final class PluginBackup {
 
   static Directory get _defaultRoot => Directory('${Paths.doc}/plugins');
 
+  static bool _sameDir(Directory a, Directory b) {
+    if (p.canonicalize(a.path) == p.canonicalize(b.path)) return true;
+    return BundledPluginTracker.canonicalizeDirSync(a.path) ==
+        BundledPluginTracker.canonicalizeDirSync(b.path);
+  }
+
+  static ({Directory dir, PluginStore store}) _resolveTarget({
+    Directory? rootDir,
+    PluginService? activeService,
+  }) {
+    if (activeService != null) {
+      Directory? svcDir;
+      PluginStore? svcStore;
+      try {
+        svcDir = activeService.rootDir;
+        svcStore = activeService.store;
+      } on StateError {
+        // Service is not initialized yet; fall back to a standalone store.
+      }
+      if (svcDir != null && svcStore != null) {
+        if (rootDir == null || _sameDir(rootDir, svcDir)) {
+          return (dir: svcDir, store: svcStore);
+        }
+      }
+    }
+    final dir = rootDir ?? _defaultRoot;
+    return (dir: dir, store: PluginStore(dir));
+  }
+
   /// Normalizes a user-supplied custom catalog URL; returns `null` for empty
   /// or non-HTTP(S) values.
   static String? normalizeCatalogUrl(String? raw) {
@@ -80,10 +110,14 @@ abstract final class PluginBackup {
     Directory? rootDir,
     PluginService? service,
   }) async {
-    final dir = rootDir ?? _defaultRoot;
-    final store = PluginStore(dir);
-    final tracker = BundledPluginTracker(dir.path);
     final activeService = service ?? _attachedService;
+    final target = _resolveTarget(
+      rootDir: rootDir,
+      activeService: activeService,
+    );
+    final dir = target.dir;
+    final store = target.store;
+    final tracker = BundledPluginTracker(dir.path);
 
     String? customCatalogUrl;
     var updatedAtMs = 0;
@@ -125,8 +159,8 @@ abstract final class PluginBackup {
       'schema': schemaVersion,
       'updatedAtMs': updatedAtMs,
       'customCatalogUrl': customCatalogUrl ?? '',
-      if (cardPlacements.isNotEmpty) 'cardPlacements': cardPlacements,
-      if (dismissed.isNotEmpty) 'dismissed': dismissed,
+      'cardPlacements': cardPlacements,
+      'dismissed': dismissed,
       if (installed.isNotEmpty) 'installed': installed,
       if (storeData.isNotEmpty) 'store': storeData,
     };
@@ -141,14 +175,26 @@ abstract final class PluginBackup {
     PluginService? service,
   }) async {
     if (raw.isEmpty) return const PluginRestoreReport();
-    final dir = rootDir ?? _defaultRoot;
-    final store = PluginStore(dir);
-    final tracker = BundledPluginTracker(dir.path);
     final activeService = service ?? _attachedService;
+    final target = _resolveTarget(
+      rootDir: rootDir,
+      activeService: activeService,
+    );
+    final dir = target.dir;
+    final store = target.store;
+    final tracker = BundledPluginTracker(dir.path);
     // TODO: remove legacy `lk.*` alias remapping once old backups are retired.
     String canonicalId(String id) => kLegacyBundledPluginAliases[id] ?? id;
 
-    if (getIt.isRegistered<SettingStore>()) {
+    final hasSettingStore = getIt.isRegistered<SettingStore>();
+    final localAt = hasSettingStore
+        ? Stores.setting.pluginStateUpdatedAtMs.fetch()
+        : 0;
+    final remoteAt = raw['updatedAtMs'];
+    final isRemoteNewer = remoteAt is int && remoteAt > localAt;
+    final applyMeta = force || isRemoteNewer;
+
+    if (hasSettingStore && applyMeta) {
       if (raw.containsKey('customCatalogUrl')) {
         final rawUrl = raw['customCatalogUrl'];
         if (rawUrl is String) {
@@ -168,38 +214,46 @@ abstract final class PluginBackup {
           // PrefStore may be uninitialized in isolated tests.
         }
       }
-      final rawPlacements = raw['cardPlacements'];
-      if (rawPlacements is Map) {
-        final merged = force
-            ? <String, String>{}
-            : Map<String, String>.from(
-                Stores.setting.pluginCardPlacements.fetch(),
-              );
-        final legacyEntries = <String, String>{};
-        for (final entry in rawPlacements.entries) {
-          final k = entry.key?.toString() ?? '';
-          final v = entry.value?.toString().trim() ?? '';
-          if (k.isEmpty || !_validPlacements.contains(v)) continue;
-          final target = canonicalId(k);
-          if (target == k) {
-            merged[k] = v;
-          } else {
-            legacyEntries[target] = v;
+      if (!raw.containsKey('cardPlacements')) {
+        if (force) {
+          Stores.setting.pluginCardPlacements.put(const <String, String>{});
+        }
+      } else {
+        final rawPlacements = raw['cardPlacements'];
+        if (rawPlacements is Map) {
+          final next = <String, String>{};
+          final legacyEntries = <String, String>{};
+          for (final entry in rawPlacements.entries) {
+            final k = entry.key?.toString() ?? '';
+            final v = entry.value?.toString().trim() ?? '';
+            if (k.isEmpty || !_validPlacements.contains(v)) continue;
+            final canonical = canonicalId(k);
+            if (canonical == k) {
+              next[k] = v;
+            } else {
+              legacyEntries[canonical] = v;
+            }
           }
+          for (final e in legacyEntries.entries) {
+            next.putIfAbsent(e.key, () => e.value);
+          }
+          Stores.setting.pluginCardPlacements.put(next);
         }
-        for (final e in legacyEntries.entries) {
-          merged.putIfAbsent(e.key, () => e.value);
-        }
-        Stores.setting.pluginCardPlacements.put(merged);
       }
     }
 
-    final rawDismissed = raw['dismissed'];
-    if (rawDismissed is List) {
-      for (final item in rawDismissed) {
-        if (item is String && item.isNotEmpty) {
-          await tracker.markDismissed(canonicalId(item));
+    if (applyMeta) {
+      final rawDismissed = raw['dismissed'];
+      if (!raw.containsKey('dismissed')) {
+        if (force) {
+          await tracker.replaceDismissed(const <String>{});
         }
+      } else if (rawDismissed is List) {
+        final nextDismissed = <String>{
+          for (final item in rawDismissed)
+            if (item is String && item.isNotEmpty) canonicalId(item),
+        };
+        await tracker.replaceDismissed(nextDismissed);
       }
     }
 
@@ -240,7 +294,10 @@ abstract final class PluginBackup {
             missing.add(id);
             continue;
           }
-          if (enabled is bool && local.enabled != enabled && !local.isDev) {
+          if (enabled is bool &&
+              applyMeta &&
+              local.enabled != enabled &&
+              !local.isDev) {
             await activeService.setEnabled(
               id,
               enabled: enabled,
@@ -254,8 +311,7 @@ abstract final class PluginBackup {
       }
     }
 
-    final remoteAt = raw['updatedAtMs'];
-    if (remoteAt is int && getIt.isRegistered<SettingStore>()) {
+    if (remoteAt is int && hasSettingStore) {
       final prev = Stores.setting.pluginStateUpdatedAtMs.fetch();
       if (remoteAt > prev) {
         Stores.setting.pluginStateUpdatedAtMs.put(remoteAt);

@@ -481,7 +481,7 @@ pub fn build_spec(lang: Lang) -> UiSpec {
     // -------------------------------------------------------------------------
 
     let disk_detail_sheet = UiSheetSpec {
-        title: "Disk · {{detailTitle}}".into(),
+        title: pick_zh_tw(lang, "Disk · {{detailTitle}}", "磁盘 · {{detailTitle}}", "磁碟 · {{detailTitle}}").into(),
         body: UiNode::column(
             10.0,
             vec![
@@ -502,7 +502,7 @@ pub fn build_spec(lang: Lang) -> UiSpec {
                             then: vec![
                                 UiNode::Button {
                                     id: "disk_smart_short".into(),
-                                    label: "Short SMART".into(),
+                                    label: pick_zh_tw(lang, "Short SMART", "SMART 快速", "SMART 快速").into(),
                                     icon: Some("play_arrow".into()),
                                     primary: false,
                                     destructive: false,
@@ -517,7 +517,7 @@ pub fn build_spec(lang: Lang) -> UiSpec {
                                 },
                                 UiNode::Button {
                                     id: "disk_smart_long".into(),
-                                    label: "Long SMART".into(),
+                                    label: pick_zh_tw(lang, "Long SMART", "SMART 完整", "SMART 完整").into(),
                                     icon: Some("schedule".into()),
                                     primary: false,
                                     destructive: false,
@@ -539,7 +539,7 @@ pub fn build_spec(lang: Lang) -> UiSpec {
                             truthy: Some(true),
                             then: vec![UiNode::Button {
                                 id: "disk_init_gpt".into(),
-                                label: "Initialize GPT".into(),
+                                label: pick_zh_tw(lang, "Initialize GPT", "初始化 GPT", "初始化 GPT").into(),
                                 icon: Some("storage".into()),
                                 primary: false,
                                 destructive: true,
@@ -559,7 +559,7 @@ pub fn build_spec(lang: Lang) -> UiSpec {
                             truthy: Some(true),
                             then: vec![UiNode::Button {
                                 id: "disk_format_btn".into(),
-                                label: "Format".into(),
+                                label: pick_zh_tw(lang, "Format", "格式化", "格式化").into(),
                                 icon: Some("delete".into()),
                                 primary: false,
                                 destructive: true,
@@ -580,7 +580,7 @@ pub fn build_spec(lang: Lang) -> UiSpec {
                     truthy: Some(true),
                     then: vec![
                         UiNode::SectionHeader {
-                            label: "SMART Attributes".into(),
+                            label: pick_zh_tw(lang, "SMART Attributes", "SMART 属性", "SMART 屬性").into(),
                             count_key: None,
                         },
                         UiNode::DataTable {
@@ -588,16 +588,16 @@ pub fn build_spec(lang: Lang) -> UiSpec {
                             items_key: "smartAttrs".into(),
                             item_key: "key".into(),
                             columns: vec![
-                                UiDataColumn::new("name", "Attribute").flex(3),
-                                UiDataColumn::new("value", "Val").numeric().hide_on_narrow(),
-                                UiDataColumn::new("thresh", "Thr").numeric().hide_on_narrow(),
-                                UiDataColumn::new("raw", "Raw").flex(2).monospace(),
-                                UiDataColumn::new("status", "Status").badge(),
+                                UiDataColumn::new("name", pick_zh_tw(lang, "Attribute", "属性", "屬性")).flex(3),
+                                UiDataColumn::new("value", pick_zh_tw(lang, "Val", "值", "值")).numeric().hide_on_narrow(),
+                                UiDataColumn::new("thresh", pick_zh_tw(lang, "Thr", "阈值", "閾值")).numeric().hide_on_narrow(),
+                                UiDataColumn::new("raw", pick_zh_tw(lang, "Raw", "原始值", "原始值")).flex(2).monospace(),
+                                UiDataColumn::new("status", pick_zh_tw(lang, "Status", "状态", "狀態")).badge(),
                             ],
                             sort_key_bind: None,
                             sort_desc_bind: None,
                             row_action: None,
-                            empty_text: Some("No SMART attributes".into()),
+                            empty_text: Some(pick_zh_tw(lang, "No SMART attributes", "无 SMART 属性", "無 SMART 屬性").into()),
                             dense: true,
                         },
                     ],
@@ -609,7 +609,7 @@ pub fn build_spec(lang: Lang) -> UiSpec {
                     truthy: Some(true),
                     then: vec![
                         UiNode::SectionHeader {
-                            label: "Self-test History".into(),
+                            label: pick_zh_tw(lang, "Self-test History", "自检历史", "自檢歷史").into(),
                             count_key: None,
                         },
                         UiNode::LogView {
@@ -627,7 +627,7 @@ pub fn build_spec(lang: Lang) -> UiSpec {
     };
 
     let volume_detail_sheet = UiSheetSpec {
-        title: "Volume · {{detailTitle}}".into(),
+        title: pick_zh_tw(lang, "Volume · {{detailTitle}}", "卷 · {{detailTitle}}", "卷 · {{detailTitle}}").into(),
         body: UiNode::column(
             10.0,
             vec![
@@ -644,7 +644,7 @@ pub fn build_spec(lang: Lang) -> UiSpec {
                     truthy: Some(true),
                     then: vec![UiNode::Button {
                         id: "vol_mount_btn".into(),
-                        label: "Mount filesystem".into(),
+                        label: pick_zh_tw(lang, "Mount filesystem", "挂载文件系统", "掛載檔案系統").into(),
                         icon: Some("folder".into()),
                         primary: true,
                         destructive: false,
@@ -663,7 +663,7 @@ pub fn build_spec(lang: Lang) -> UiSpec {
                     truthy: Some(true),
                     then: vec![UiNode::Button {
                         id: "vol_unmount_btn".into(),
-                        label: "Unmount".into(),
+                        label: pick_zh_tw(lang, "Unmount", "卸载", "卸載").into(),
                         icon: Some("stop".into()),
                         primary: false,
                         destructive: true,
@@ -674,9 +674,15 @@ pub fn build_spec(lang: Lang) -> UiSpec {
                                 .with_arg("op", "unmount")
                                 .with_send_keys(["activeDevice", "mountPoint"])
                                 .with_confirm(UiConfirmSpec {
-                                    title: "Unmount filesystem?".into(),
-                                    message: "Unmounts this volume and removes its matching /etc/fstab entry.".into(),
-                                    confirm_label: Some("Unmount".into()),
+                                    title: pick_zh_tw(lang, "Unmount filesystem?", "卸载文件系统？", "卸載檔案系統？").into(),
+                                    message: pick_zh_tw(
+                                        lang,
+                                        "Unmounts this volume and removes its matching /etc/fstab entry.",
+                                        "卸载此卷并移除对应的 /etc/fstab 条目。",
+                                        "卸載此卷並移除對應的 /etc/fstab 項目。",
+                                    )
+                                    .into(),
+                                    confirm_label: Some(pick_zh_tw(lang, "Unmount", "卸载", "卸載").into()),
                                     destructive: true,
                                 }),
                         ),
@@ -689,7 +695,7 @@ pub fn build_spec(lang: Lang) -> UiSpec {
                     truthy: Some(true),
                     then: vec![UiNode::Button {
                         id: "vol_unlock_btn".into(),
-                        label: "Unlock LUKS".into(),
+                        label: pick_zh_tw(lang, "Unlock LUKS", "解锁 LUKS", "解鎖 LUKS").into(),
                         icon: Some("key".into()),
                         primary: true,
                         destructive: false,
@@ -707,7 +713,7 @@ pub fn build_spec(lang: Lang) -> UiSpec {
                     truthy: Some(true),
                     then: vec![UiNode::Button {
                         id: "vol_lock_btn".into(),
-                        label: "Lock LUKS".into(),
+                        label: pick_zh_tw(lang, "Lock LUKS", "锁定 LUKS", "鎖定 LUKS").into(),
                         icon: Some("lock".into()),
                         primary: false,
                         destructive: false,
@@ -718,9 +724,15 @@ pub fn build_spec(lang: Lang) -> UiSpec {
                                 .with_arg("op", "lock")
                                 .with_send_keys(["activeDevice"])
                                 .with_confirm(UiConfirmSpec {
-                                    title: "Lock LUKS container?".into(),
-                                    message: "Closes the unlocked dm-crypt mapping for this device.".into(),
-                                    confirm_label: Some("Lock".into()),
+                                    title: pick_zh_tw(lang, "Lock LUKS container?", "锁定 LUKS 容器？", "鎖定 LUKS 容器？").into(),
+                                    message: pick_zh_tw(
+                                        lang,
+                                        "Closes the unlocked dm-crypt mapping for this device.",
+                                        "关闭此设备已解锁的 dm-crypt 映射。",
+                                        "關閉此裝置已解鎖的 dm-crypt 對應。",
+                                    )
+                                    .into(),
+                                    confirm_label: Some(pick_zh_tw(lang, "Lock", "锁定", "鎖定").into()),
                                     destructive: true,
                                 }),
                         ),
@@ -733,7 +745,7 @@ pub fn build_spec(lang: Lang) -> UiSpec {
                     truthy: Some(true),
                     then: vec![UiNode::Button {
                         id: "vol_grow_part_btn".into(),
-                        label: "Grow partition to fill disk".into(),
+                        label: pick_zh_tw(lang, "Grow partition to fill disk", "扩展分区以占满磁盘", "擴展分割區以填滿磁碟").into(),
                         icon: Some("add".into()),
                         primary: false,
                         destructive: false,
@@ -744,9 +756,15 @@ pub fn build_spec(lang: Lang) -> UiSpec {
                                 .with_arg("op", "grow_partition")
                                 .with_send_keys(["activeDevice"])
                                 .with_confirm(UiConfirmSpec {
-                                    title: "Grow partition?".into(),
-                                    message: "Modifies the partition table using sfdisk to extend this partition to fill free space.".into(),
-                                    confirm_label: Some("Grow".into()),
+                                    title: pick_zh_tw(lang, "Grow partition?", "扩展分区？", "擴展分割區？").into(),
+                                    message: pick_zh_tw(
+                                        lang,
+                                        "Modifies the partition table using sfdisk to extend this partition to fill free space.",
+                                        "使用 sfdisk 修改分区表，将此分区扩展至可用空间。",
+                                        "使用 sfdisk 修改分割區表，將此分割區擴展至可用空間。",
+                                    )
+                                    .into(),
+                                    confirm_label: Some(pick_zh_tw(lang, "Grow", "扩展", "擴展").into()),
                                     destructive: true,
                                 }),
                         ),
@@ -759,7 +777,7 @@ pub fn build_spec(lang: Lang) -> UiSpec {
                     truthy: Some(true),
                     then: vec![UiNode::Button {
                         id: "vol_expand_fs_btn".into(),
-                        label: "Expand filesystem online".into(),
+                        label: pick_zh_tw(lang, "Expand filesystem online", "在线扩展文件系统", "線上擴展檔案系統").into(),
                         icon: Some("add".into()),
                         primary: false,
                         destructive: false,
@@ -779,7 +797,7 @@ pub fn build_spec(lang: Lang) -> UiSpec {
                     truthy: Some(true),
                     then: vec![UiNode::Button {
                         id: "vol_format_btn".into(),
-                        label: "Format volume".into(),
+                        label: pick_zh_tw(lang, "Format volume", "格式化卷", "格式化卷").into(),
                         icon: Some("delete".into()),
                         primary: false,
                         destructive: true,
@@ -800,19 +818,19 @@ pub fn build_spec(lang: Lang) -> UiSpec {
     };
 
     let mount_sheet = UiSheetSpec {
-        title: "Mount {{activeDevice}}".into(),
+        title: pick_zh_tw(lang, "Mount {{activeDevice}}", "挂载 {{activeDevice}}", "掛載 {{activeDevice}}").into(),
         body: UiNode::column(
             10.0,
             vec![
                 UiNode::KvRow {
-                    label: "Device".into(),
+                    label: pick_zh_tw(lang, "Device", "设备", "裝置").into(),
                     value: String::new(),
                     value_key: Some("activeDevice".into()),
                     monospace: true,
                 },
                 UiNode::Input {
                     id: "mount_path_input".into(),
-                    label: Some("Mountpoint".into()),
+                    label: Some(pick_zh_tw(lang, "Mountpoint", "挂载点", "掛載點").into()),
                     placeholder: Some("/mnt/data".into()),
                     value: String::new(),
                     bind: Some("mountPoint".into()),
@@ -820,23 +838,23 @@ pub fn build_spec(lang: Lang) -> UiSpec {
                 },
                 UiNode::Switch {
                     id: "mount_persist_switch".into(),
-                    label: "Mount on boot (/etc/fstab)".into(),
-                    subtitle: Some("Uses UUID with defaults,nofail".into()),
+                    label: pick_zh_tw(lang, "Mount on boot (/etc/fstab)", "开机自动挂载 (/etc/fstab)", "開機自動掛載 (/etc/fstab)").into(),
+                    subtitle: Some(pick_zh_tw(lang, "Uses UUID with defaults,nofail", "使用 UUID 及 defaults,nofail", "使用 UUID 及 defaults,nofail").into()),
                     value: true,
                     bind: Some("mountPersist".into()),
                     action: None,
                 },
                 UiNode::Switch {
                     id: "mount_own_switch".into(),
-                    label: "Assign ownership to current user".into(),
-                    subtitle: Some("Runs chown to sudo caller on mountpoint".into()),
+                    label: pick_zh_tw(lang, "Assign ownership to current user", "将所有权分配给当前用户", "將擁有權指派給目前使用者").into(),
+                    subtitle: Some(pick_zh_tw(lang, "Runs chown to sudo caller on mountpoint", "在挂载点上 chown 给 sudo 调用者", "在掛載點上 chown 給 sudo 呼叫者").into()),
                     value: false,
                     bind: Some("mountOwn".into()),
                     action: None,
                 },
             ],
         ),
-        submit_label: Some("Mount".into()),
+        submit_label: Some(pick_zh_tw(lang, "Mount", "挂载", "掛載").into()),
         submit_action: Some(
             UiActionSpec::remote("exec_direct")
                 .with_arg("op", "mount")
@@ -846,14 +864,20 @@ pub fn build_spec(lang: Lang) -> UiSpec {
     };
 
     let format_sheet = UiSheetSpec {
-        title: "Format {{activeDevice}}".into(),
+        title: pick_zh_tw(lang, "Format {{activeDevice}}", "格式化 {{activeDevice}}", "格式化 {{activeDevice}}").into(),
         body: UiNode::column(
             10.0,
             vec![
                 UiNode::Banner {
                     icon: Some("warning".into()),
-                    label: "DESTRUCTIVE".into(),
-                    title: "Formatting erases all existing data on this device".into(),
+                    label: pick_zh_tw(lang, "DESTRUCTIVE", "危险操作", "危險操作").into(),
+                    title: pick_zh_tw(
+                        lang,
+                        "Formatting erases all existing data on this device",
+                        "格式化将清除此设备上的所有现有数据",
+                        "格式化將清除此裝置上的所有現有資料",
+                    )
+                    .into(),
                     title_key: None,
                     trailing: None,
                     trailing_key: None,
@@ -863,7 +887,7 @@ pub fn build_spec(lang: Lang) -> UiSpec {
                 },
                 UiNode::Select {
                     id: "format_fs_select".into(),
-                    label: Some("Filesystem".into()),
+                    label: Some(pick_zh_tw(lang, "Filesystem", "文件系统", "檔案系統").into()),
                     value: "ext4".into(),
                     bind: Some("formatFs".into()),
                     options: vec![
@@ -875,8 +899,16 @@ pub fn build_spec(lang: Lang) -> UiSpec {
                 },
                 UiNode::Input {
                     id: "format_label_input".into(),
-                    label: Some("Label (optional)".into()),
-                    placeholder: Some("1-16 chars: letters, digits, _ -".into()),
+                    label: Some(pick_zh_tw(lang, "Label (optional)", "卷标（可选）", "標籤（選填）").into()),
+                    placeholder: Some(
+                        pick_zh_tw(
+                            lang,
+                            "1-16 chars (12 for xfs): letters, digits, _ -",
+                            "1-16 字符（xfs 最多 12）：字母、数字、_ -",
+                            "1-16 字元（xfs 最多 12）：字母、數字、_ -",
+                        )
+                        .into(),
+                    ),
                     value: String::new(),
                     bind: Some("formatLabel".into()),
                     obscure: false,
@@ -887,8 +919,16 @@ pub fn build_spec(lang: Lang) -> UiSpec {
                     truthy: Some(true),
                     then: vec![UiNode::Switch {
                         id: "format_encrypt_switch".into(),
-                        label: "Encrypt with LUKS2".into(),
-                        subtitle: Some("Creates a LUKS2 container before formatting".into()),
+                        label: pick_zh_tw(lang, "Encrypt with LUKS2", "使用 LUKS2 加密", "使用 LUKS2 加密").into(),
+                        subtitle: Some(
+                            pick_zh_tw(
+                                lang,
+                                "Creates a LUKS2 container before formatting",
+                                "格式化前先创建 LUKS2 容器",
+                                "格式化前先建立 LUKS2 容器",
+                            )
+                            .into(),
+                        ),
                         value: false,
                         bind: Some("formatEncrypt".into()),
                         action: None,
@@ -902,16 +942,16 @@ pub fn build_spec(lang: Lang) -> UiSpec {
                     then: vec![
                         UiNode::Input {
                             id: "format_pass_input".into(),
-                            label: Some("LUKS passphrase (8–512 chars)".into()),
-                            placeholder: Some("Enter passphrase".into()),
+                            label: Some(pick_zh_tw(lang, "LUKS passphrase (8–512 chars)", "LUKS 密码（8–512 字符）", "LUKS 密碼（8–512 字元）").into()),
+                            placeholder: Some(pick_zh_tw(lang, "Enter passphrase", "输入密码", "輸入密碼").into()),
                             value: String::new(),
                             bind: Some("secretPass".into()),
                             obscure: true,
                         },
                         UiNode::Input {
                             id: "format_pass_confirm_input".into(),
-                            label: Some("Confirm passphrase".into()),
-                            placeholder: Some("Re-enter passphrase".into()),
+                            label: Some(pick_zh_tw(lang, "Confirm passphrase", "确认密码", "確認密碼").into()),
+                            placeholder: Some(pick_zh_tw(lang, "Re-enter passphrase", "再次输入密码", "再次輸入密碼").into()),
                             value: String::new(),
                             bind: Some("secretPassConfirm".into()),
                             obscure: true,
@@ -921,7 +961,7 @@ pub fn build_spec(lang: Lang) -> UiSpec {
                 },
             ],
         ),
-        submit_label: Some("Continue".into()),
+        submit_label: Some(pick_zh_tw(lang, "Continue", "继续", "繼續").into()),
         submit_action: Some(
             UiActionSpec::remote("prepare_confirm")
                 .with_arg("op", "format")
@@ -938,27 +978,27 @@ pub fn build_spec(lang: Lang) -> UiSpec {
     };
 
     let unlock_sheet = UiSheetSpec {
-        title: "Unlock {{activeDevice}}".into(),
+        title: pick_zh_tw(lang, "Unlock {{activeDevice}}", "解锁 {{activeDevice}}", "解鎖 {{activeDevice}}").into(),
         body: UiNode::column(
             10.0,
             vec![
                 UiNode::KvRow {
-                    label: "LUKS container".into(),
+                    label: pick_zh_tw(lang, "LUKS container", "LUKS 容器", "LUKS 容器").into(),
                     value: String::new(),
                     value_key: Some("activeDevice".into()),
                     monospace: true,
                 },
                 UiNode::Input {
                     id: "unlock_pass_input".into(),
-                    label: Some("Passphrase".into()),
-                    placeholder: Some("Enter LUKS passphrase".into()),
+                    label: Some(pick_zh_tw(lang, "Passphrase", "密码", "密碼").into()),
+                    placeholder: Some(pick_zh_tw(lang, "Enter LUKS passphrase", "输入 LUKS 密码", "輸入 LUKS 密碼").into()),
                     value: String::new(),
                     bind: Some("secretPass".into()),
                     obscure: true,
                 },
             ],
         ),
-        submit_label: Some("Unlock".into()),
+        submit_label: Some(pick_zh_tw(lang, "Unlock", "解锁", "解鎖").into()),
         submit_action: Some(
             UiActionSpec::remote("exec_direct")
                 .with_arg("op", "unlock")
@@ -984,7 +1024,7 @@ pub fn build_spec(lang: Lang) -> UiSpec {
                     vec![
                         UiNode::Button {
                             id: "raid_add_btn".into(),
-                            label: "Add device".into(),
+                            label: pick_zh_tw(lang, "Add device", "添加设备", "新增裝置").into(),
                             icon: Some("add".into()),
                             primary: false,
                             destructive: false,
@@ -1002,7 +1042,7 @@ pub fn build_spec(lang: Lang) -> UiSpec {
                     truthy: Some(true),
                     then: vec![UiNode::Button {
                         id: "raid_grow_btn".into(),
-                        label: "Grow RAID".into(),
+                        label: pick_zh_tw(lang, "Grow RAID", "扩展 RAID", "擴展 RAID").into(),
                         icon: Some("add".into()),
                         primary: false,
                         destructive: false,
@@ -1018,7 +1058,7 @@ pub fn build_spec(lang: Lang) -> UiSpec {
                 },
                         UiNode::Button {
                             id: "raid_delete_btn".into(),
-                            label: "Delete RAID".into(),
+                            label: pick_zh_tw(lang, "Delete RAID", "删除 RAID", "刪除 RAID").into(),
                             icon: Some("delete".into()),
                             primary: false,
                             destructive: true,
@@ -1033,7 +1073,7 @@ pub fn build_spec(lang: Lang) -> UiSpec {
                     ],
                 ),
                 UiNode::SectionHeader {
-                    label: "Members (tap to remove)".into(),
+                    label: pick_zh_tw(lang, "Members (tap to remove)", "成员（点击移除）", "成員（點擊移除）").into(),
                     count_key: None,
                 },
                 UiNode::ItemList {
@@ -1056,7 +1096,7 @@ pub fn build_spec(lang: Lang) -> UiSpec {
                             .with_send_keys(["activeArray"]),
                     ),
                     menu_actions: vec![],
-                    empty_text: Some("No members".into()),
+                    empty_text: Some(pick_zh_tw(lang, "No members", "无成员", "無成員").into()),
                     empty_icon: Some("storage".into()),
                 },
             ],
@@ -1067,13 +1107,13 @@ pub fn build_spec(lang: Lang) -> UiSpec {
     };
 
     let create_raid_sheet = UiSheetSpec {
-        title: "Create Software RAID".into(),
+        title: pick_zh_tw(lang, "Create Software RAID", "创建软件 RAID", "建立軟體 RAID").into(),
         body: UiNode::column(
             10.0,
             vec![
                 UiNode::Input {
                     id: "raid_name_input".into(),
-                    label: Some("Array name (e.g. md0)".into()),
+                    label: Some(pick_zh_tw(lang, "Array name (e.g. md0)", "阵列名称（例如 md0）", "陣列名稱（例如 md0）").into()),
                     placeholder: Some("md0".into()),
                     value: String::new(),
                     bind: Some("formName".into()),
@@ -1081,20 +1121,20 @@ pub fn build_spec(lang: Lang) -> UiSpec {
                 },
                 UiNode::Select {
                     id: "raid_level_select".into(),
-                    label: Some("RAID level".into()),
+                    label: Some(pick_zh_tw(lang, "RAID level", "RAID 级别", "RAID 等級").into()),
                     value: "1".into(),
                     bind: Some("formLayout".into()),
                     options: vec![
-                        UiOption::new("0", "RAID 0 — Stripe (min 2 disks)"),
-                        UiOption::new("1", "RAID 1 — Mirror (min 2 disks)"),
-                        UiOption::new("5", "RAID 5 — Single parity (min 3 disks)"),
-                        UiOption::new("6", "RAID 6 — Double parity (min 4 disks)"),
-                        UiOption::new("10", "RAID 10 — Striped mirrors (min 4 disks)"),
+                        UiOption::new("0", pick_zh_tw(lang, "RAID 0 — Stripe (min 2 disks)", "RAID 0 — 条带（至少 2 盘）", "RAID 0 — 條帶（至少 2 顆）")),
+                        UiOption::new("1", pick_zh_tw(lang, "RAID 1 — Mirror (min 2 disks)", "RAID 1 — 镜像（至少 2 盘）", "RAID 1 — 鏡像（至少 2 顆）")),
+                        UiOption::new("5", pick_zh_tw(lang, "RAID 5 — Single parity (min 3 disks)", "RAID 5 — 单校验（至少 3 盘）", "RAID 5 — 單同位（至少 3 顆）")),
+                        UiOption::new("6", pick_zh_tw(lang, "RAID 6 — Double parity (min 4 disks)", "RAID 6 — 双校验（至少 4 盘）", "RAID 6 — 雙同位（至少 4 顆）")),
+                        UiOption::new("10", pick_zh_tw(lang, "RAID 10 — Striped mirrors (min 4 disks)", "RAID 10 — 条带镜像（至少 4 盘）", "RAID 10 — 條帶鏡像（至少 4 顆）")),
                     ],
                     action: None,
                 },
                 UiNode::KvRow {
-                    label: "Selected devices".into(),
+                    label: pick_zh_tw(lang, "Selected devices", "已选设备", "已選裝置").into(),
                     value: String::new(),
                     value_key: Some("selectedSummary".into()),
                     monospace: true,
@@ -1118,12 +1158,12 @@ pub fn build_spec(lang: Lang) -> UiSpec {
                     ),
                     row_action: None,
                     menu_actions: vec![],
-                    empty_text: Some("No free devices available".into()),
+                    empty_text: Some(pick_zh_tw(lang, "No free devices available", "无可用空闲设备", "無可用空閒裝置").into()),
                     empty_icon: Some("storage".into()),
                 },
             ],
         ),
-        submit_label: Some("Continue".into()),
+        submit_label: Some(pick_zh_tw(lang, "Continue", "继续", "繼續").into()),
         submit_action: Some(
             UiActionSpec::remote("prepare_confirm")
                 .with_arg("op", "create_raid")
@@ -1133,7 +1173,7 @@ pub fn build_spec(lang: Lang) -> UiSpec {
     };
 
     let pool_detail_sheet = UiSheetSpec {
-        title: "ZFS Pool · {{activePool}}".into(),
+        title: pick_zh_tw(lang, "ZFS Pool · {{activePool}}", "ZFS 存储池 · {{activePool}}", "ZFS 儲存池 · {{activePool}}").into(),
         body: UiNode::column(
             10.0,
             vec![
@@ -1149,7 +1189,7 @@ pub fn build_spec(lang: Lang) -> UiSpec {
                     vec![
                         UiNode::Button {
                             id: "pool_scrub_btn".into(),
-                            label: "Scrub".into(),
+                            label: pick_zh_tw(lang, "Scrub", "校验", "校驗").into(),
                             icon: Some("play_arrow".into()),
                             primary: false,
                             destructive: false,
@@ -1163,7 +1203,7 @@ pub fn build_spec(lang: Lang) -> UiSpec {
                         },
                         UiNode::Button {
                             id: "pool_add_vdev_btn".into(),
-                            label: "Add vdev".into(),
+                            label: pick_zh_tw(lang, "Add vdev", "添加 vdev", "新增 vdev").into(),
                             icon: Some("add".into()),
                             primary: false,
                             destructive: false,
@@ -1178,7 +1218,7 @@ pub fn build_spec(lang: Lang) -> UiSpec {
                         },
                         UiNode::Button {
                             id: "pool_add_spare_btn".into(),
-                            label: "Add spare".into(),
+                            label: pick_zh_tw(lang, "Add spare", "添加热备盘", "新增備援磁碟").into(),
                             icon: Some("add".into()),
                             primary: false,
                             destructive: false,
@@ -1192,7 +1232,7 @@ pub fn build_spec(lang: Lang) -> UiSpec {
                         },
                         UiNode::Button {
                             id: "pool_destroy_btn".into(),
-                            label: "Destroy".into(),
+                            label: pick_zh_tw(lang, "Destroy", "销毁", "銷毀").into(),
                             icon: Some("delete".into()),
                             primary: false,
                             destructive: true,
@@ -1207,7 +1247,7 @@ pub fn build_spec(lang: Lang) -> UiSpec {
                     ],
                 ),
                 UiNode::SectionHeader {
-                    label: "Vdevs & Devices (tap device for actions)".into(),
+                    label: pick_zh_tw(lang, "Vdevs & Devices (tap device for actions)", "Vdev 与设备（点击设备操作）", "Vdev 與裝置（點擊裝置操作）").into(),
                     count_key: None,
                 },
                 UiNode::ItemList {
@@ -1234,7 +1274,7 @@ pub fn build_spec(lang: Lang) -> UiSpec {
                             .with_send_keys(["activePool"]),
                     ),
                     menu_actions: vec![],
-                    empty_text: Some("No vdevs reported".into()),
+                    empty_text: Some(pick_zh_tw(lang, "No vdevs reported", "未报告 vdev", "未回報 vdev").into()),
                     empty_icon: Some("layers".into()),
                 },
             ],
@@ -1245,7 +1285,7 @@ pub fn build_spec(lang: Lang) -> UiSpec {
     };
 
     let vdev_detail_sheet = UiSheetSpec {
-        title: "Device · {{activeVdev}}".into(),
+        title: pick_zh_tw(lang, "Device · {{activeVdev}}", "设备 · {{activeVdev}}", "裝置 · {{activeVdev}}").into(),
         body: UiNode::column(
             10.0,
             vec![
@@ -1262,7 +1302,7 @@ pub fn build_spec(lang: Lang) -> UiSpec {
                     truthy: Some(true),
                     then: vec![UiNode::Button {
                         id: "vdev_replace_btn".into(),
-                        label: "Replace with free device".into(),
+                        label: pick_zh_tw(lang, "Replace with free device", "使用空闲设备替换", "使用空閒裝置取代").into(),
                         icon: Some("refresh".into()),
                         primary: false,
                         destructive: true,
@@ -1282,7 +1322,7 @@ pub fn build_spec(lang: Lang) -> UiSpec {
                     truthy: Some(true),
                     then: vec![UiNode::Button {
                         id: "vdev_attach_btn".into(),
-                        label: "Attach mirror device".into(),
+                        label: pick_zh_tw(lang, "Attach mirror device", "挂载镜像设备", "附加鏡像裝置").into(),
                         icon: Some("add".into()),
                         primary: false,
                         destructive: true,
@@ -1302,7 +1342,7 @@ pub fn build_spec(lang: Lang) -> UiSpec {
                     truthy: Some(true),
                     then: vec![UiNode::Button {
                         id: "vdev_online_btn".into(),
-                        label: "Bring online (-e)".into(),
+                        label: pick_zh_tw(lang, "Bring online (-e)", "上线 (-e)", "上線 (-e)").into(),
                         icon: Some("play_arrow".into()),
                         primary: true,
                         destructive: false,
@@ -1322,7 +1362,7 @@ pub fn build_spec(lang: Lang) -> UiSpec {
                     truthy: Some(true),
                     then: vec![UiNode::Button {
                         id: "vdev_remove_btn".into(),
-                        label: "Remove from pool".into(),
+                        label: pick_zh_tw(lang, "Remove from pool", "从存储池移除", "從儲存池移除").into(),
                         icon: Some("delete".into()),
                         primary: false,
                         destructive: true,
@@ -1333,9 +1373,15 @@ pub fn build_spec(lang: Lang) -> UiSpec {
                                 .with_arg("op", "remove_from_pool")
                                 .with_send_keys(["activePool", "activeVdev"])
                                 .with_confirm(UiConfirmSpec {
-                                    title: "Remove device from ZFS pool?".into(),
-                                    message: "Removes this vdev from the ZFS pool. This operation cannot be undone.".into(),
-                                    confirm_label: Some("Remove".into()),
+                                    title: pick_zh_tw(lang, "Remove device from ZFS pool?", "从 ZFS 存储池移除设备？", "從 ZFS 儲存池移除裝置？").into(),
+                                    message: pick_zh_tw(
+                                        lang,
+                                        "Removes this vdev from the ZFS pool. This operation cannot be undone.",
+                                        "从 ZFS 存储池移除此 vdev，此操作不可撤销。",
+                                        "從 ZFS 儲存池移除此 vdev，此操作無法復原。",
+                                    )
+                                    .into(),
+                                    confirm_label: Some(pick_zh_tw(lang, "Remove", "移除", "移除").into()),
                                     destructive: true,
                                 }),
                         ),
@@ -1360,14 +1406,14 @@ pub fn build_spec(lang: Lang) -> UiSpec {
                     truthy: None,
                     then: vec![UiNode::Input {
                         id: "pool_name_input".into(),
-                        label: Some("Pool name".into()),
+                        label: Some(pick_zh_tw(lang, "Pool name", "存储池名称", "儲存池名稱").into()),
                         placeholder: Some("tank".into()),
                         value: String::new(),
                         bind: Some("formName".into()),
                         obscure: false,
                     }],
                     otherwise: vec![UiNode::KvRow {
-                        label: "Pool".into(),
+                        label: pick_zh_tw(lang, "Pool", "存储池", "儲存池").into(),
                         value: String::new(),
                         value_key: Some("activePool".into()),
                         monospace: true,
@@ -1375,20 +1421,20 @@ pub fn build_spec(lang: Lang) -> UiSpec {
                 },
                 UiNode::Select {
                     id: "pool_layout_select".into(),
-                    label: Some("Vdev layout".into()),
+                    label: Some(pick_zh_tw(lang, "Vdev layout", "Vdev 布局", "Vdev 配置").into()),
                     value: "mirror".into(),
                     bind: Some("formLayout".into()),
                     options: vec![
-                        UiOption::new("stripe", "Stripe (min 1 disk)"),
-                        UiOption::new("mirror", "Mirror (min 2 disks)"),
-                        UiOption::new("raidz1", "RAIDZ1 (min 3 disks)"),
-                        UiOption::new("raidz2", "RAIDZ2 (min 4 disks)"),
-                        UiOption::new("raidz3", "RAIDZ3 (min 5 disks)"),
+                        UiOption::new("stripe", pick_zh_tw(lang, "Stripe (min 1 disk)", "条带（至少 1 盘）", "條帶（至少 1 顆）")),
+                        UiOption::new("mirror", pick_zh_tw(lang, "Mirror (min 2 disks)", "镜像（至少 2 盘）", "鏡像（至少 2 顆）")),
+                        UiOption::new("raidz1", pick_zh_tw(lang, "RAIDZ1 (min 3 disks)", "RAIDZ1（至少 3 盘）", "RAIDZ1（至少 3 顆）")),
+                        UiOption::new("raidz2", pick_zh_tw(lang, "RAIDZ2 (min 4 disks)", "RAIDZ2（至少 4 盘）", "RAIDZ2（至少 4 顆）")),
+                        UiOption::new("raidz3", pick_zh_tw(lang, "RAIDZ3 (min 5 disks)", "RAIDZ3（至少 5 盘）", "RAIDZ3（至少 5 顆）")),
                     ],
                     action: None,
                 },
                 UiNode::KvRow {
-                    label: "Selected devices".into(),
+                    label: pick_zh_tw(lang, "Selected devices", "已选设备", "已選裝置").into(),
                     value: String::new(),
                     value_key: Some("selectedSummary".into()),
                     monospace: true,
@@ -1412,12 +1458,12 @@ pub fn build_spec(lang: Lang) -> UiSpec {
                     ),
                     row_action: None,
                     menu_actions: vec![],
-                    empty_text: Some("No free devices available".into()),
+                    empty_text: Some(pick_zh_tw(lang, "No free devices available", "无可用空闲设备", "無可用空閒裝置").into()),
                     empty_icon: Some("storage".into()),
                 },
             ],
         ),
-        submit_label: Some("Continue".into()),
+        submit_label: Some(pick_zh_tw(lang, "Continue", "继续", "繼續").into()),
         submit_action: Some(
             UiActionSpec::remote("prepare_confirm")
                 .with_arg("op", "pool_vdev")
@@ -1456,7 +1502,7 @@ pub fn build_spec(lang: Lang) -> UiSpec {
                         .with_send_keys(["pickMode", "activeArray", "activePool", "activeVdev"]),
                 ),
                 menu_actions: vec![],
-                empty_text: Some("No free devices available".into()),
+                empty_text: Some(pick_zh_tw(lang, "No free devices available", "无可用空闲设备", "無可用空閒裝置").into()),
                 empty_icon: Some("storage".into()),
             }],
         ),
@@ -1466,13 +1512,13 @@ pub fn build_spec(lang: Lang) -> UiSpec {
     };
 
     let confirm_action_sheet = UiSheetSpec {
-        title: "Confirm storage change".into(),
+        title: pick_zh_tw(lang, "Confirm storage change", "确认存储变更", "確認儲存變更").into(),
         body: UiNode::column(
             10.0,
             vec![
                 UiNode::Banner {
                     icon: Some("warning".into()),
-                    label: "DESTRUCTIVE".into(),
+                    label: pick_zh_tw(lang, "DESTRUCTIVE", "危险操作", "危險操作").into(),
                     title: String::new(),
                     title_key: Some("confirmTitle".into()),
                     trailing: None,
@@ -1489,22 +1535,22 @@ pub fn build_spec(lang: Lang) -> UiSpec {
                     tone: None,
                 },
                 UiNode::KvRow {
-                    label: "Type to confirm".into(),
+                    label: pick_zh_tw(lang, "Type to confirm", "输入以确认", "輸入以確認").into(),
                     value: String::new(),
                     value_key: Some("confirmExpected".into()),
                     monospace: true,
                 },
                 UiNode::Input {
                     id: "confirm_word_input".into(),
-                    label: Some("Confirmation".into()),
-                    placeholder: Some("Type exact target shown above".into()),
+                    label: Some(pick_zh_tw(lang, "Confirmation", "确认文本", "確認文字").into()),
+                    placeholder: Some(pick_zh_tw(lang, "Type exact target shown above", "输入上方所示目标", "輸入上方所示目標").into()),
                     value: String::new(),
                     bind: Some("confirmInput".into()),
                     obscure: false,
                 },
             ],
         ),
-        submit_label: Some("Execute".into()),
+        submit_label: Some(pick_zh_tw(lang, "Execute", "执行", "執行").into()),
         submit_action: Some(
             UiActionSpec::remote("execute_confirmed").with_send_keys([
                 "confirmActionJson",
@@ -1523,13 +1569,13 @@ pub fn build_spec(lang: Lang) -> UiSpec {
             vec![
                 UiNode::Select {
                     id: "schedule_every".into(),
-                    label: Some("Cadence".into()),
+                    label: Some(pick_zh_tw(lang, "Cadence", "频率", "頻率").into()),
                     value: "off".into(),
                     bind: Some("formLayout".into()),
                     options: vec![
-                        UiOption::new("off", "Off"),
-                        UiOption::new("weekly", "Weekly"),
-                        UiOption::new("monthly", "Monthly"),
+                        UiOption::new("off", pick_zh_tw(lang, "Off", "关闭", "關閉")),
+                        UiOption::new("weekly", pick_zh_tw(lang, "Weekly", "每周", "每週")),
+                        UiOption::new("monthly", pick_zh_tw(lang, "Monthly", "每月", "每月")),
                     ],
                     action: None,
                 },
@@ -1539,17 +1585,17 @@ pub fn build_spec(lang: Lang) -> UiSpec {
                     truthy: None,
                     then: vec![UiNode::Select {
                         id: "schedule_weekday".into(),
-                        label: Some("Day of week".into()),
+                        label: Some(pick_zh_tw(lang, "Day of week", "星期", "星期").into()),
                         value: "6".into(),
                         bind: Some("formatLabel".into()),
                         options: vec![
-                            UiOption::new("0", "Monday"),
-                            UiOption::new("1", "Tuesday"),
-                            UiOption::new("2", "Wednesday"),
-                            UiOption::new("3", "Thursday"),
-                            UiOption::new("4", "Friday"),
-                            UiOption::new("5", "Saturday"),
-                            UiOption::new("6", "Sunday"),
+                            UiOption::new("0", pick_zh_tw(lang, "Monday", "周一", "週一")),
+                            UiOption::new("1", pick_zh_tw(lang, "Tuesday", "周二", "週二")),
+                            UiOption::new("2", pick_zh_tw(lang, "Wednesday", "周三", "週三")),
+                            UiOption::new("3", pick_zh_tw(lang, "Thursday", "周四", "週四")),
+                            UiOption::new("4", pick_zh_tw(lang, "Friday", "周五", "週五")),
+                            UiOption::new("5", pick_zh_tw(lang, "Saturday", "周六", "週六")),
+                            UiOption::new("6", pick_zh_tw(lang, "Sunday", "周日", "週日")),
                         ],
                         action: None,
                     }],
@@ -1561,7 +1607,7 @@ pub fn build_spec(lang: Lang) -> UiSpec {
                     truthy: None,
                     then: vec![UiNode::Input {
                         id: "schedule_monthday".into(),
-                        label: Some("Day of month (1-28)".into()),
+                        label: Some(pick_zh_tw(lang, "Day of month (1-28)", "日期 (1-28)", "日期 (1-28)").into()),
                         placeholder: Some("1".into()),
                         value: "1".into(),
                         bind: Some("mountPoint".into()),
@@ -1576,7 +1622,7 @@ pub fn build_spec(lang: Lang) -> UiSpec {
                     then: vec![],
                     otherwise: vec![UiNode::Input {
                         id: "schedule_at".into(),
-                        label: Some("Time (HH:MM)".into()),
+                        label: Some(pick_zh_tw(lang, "Time (HH:MM)", "时间 (HH:MM)", "時間 (HH:MM)").into()),
                         placeholder: Some("03:00".into()),
                         value: "03:00".into(),
                         bind: Some("formName".into()),
@@ -1585,7 +1631,7 @@ pub fn build_spec(lang: Lang) -> UiSpec {
                 },
             ],
         ),
-        submit_label: Some("Save".into()),
+        submit_label: Some(pick_zh_tw(lang, "Save", "保存", "儲存").into()),
         submit_action: Some(
             UiActionSpec::remote("save_schedule").with_send_keys([
                 "activeDevice",
@@ -1657,7 +1703,7 @@ pub fn build_spec(lang: Lang) -> UiSpec {
         .state("formName", json!(""))
         .state("formLayout", json!("1"))
         .state("selectedDevices", json!([]))
-        .state("selectedSummary", json!("0 selected"))
+        .state("selectedSummary", json!(pick_zh_tw(lang, "0 selected", "已选 0 项", "已選 0 項")))
         .state("pickerRows", json!([]))
         .state("confirmTitle", json!(""))
         .state("confirmDetail", json!(""))
@@ -1745,23 +1791,33 @@ pub fn build_spec(lang: Lang) -> UiSpec {
 // Pure state-building & row projection helpers (fully unit-tested)
 // -----------------------------------------------------------------------------
 
-fn smart_badge(h: Option<&DiskHealth>) -> String {
+fn smart_badge(h: Option<&DiskHealth>, lang: Lang) -> String {
     match h {
         None => String::new(),
         Some(h) => match h.verdict {
             HealthVerdict::Healthy => match h.temperature {
-                Some(t) => format!("Healthy · {:.0}°C", t),
-                None => "Healthy".into(),
+                Some(t) => match lang {
+                    Lang::Zh | Lang::ZhTw => format!("健康 · {:.0}°C", t),
+                    _ => format!("Healthy · {:.0}°C", t),
+                },
+                None => pick_zh_tw(lang, "Healthy", "健康", "健康").into(),
             },
-            HealthVerdict::Wearing => format!("Wearing ({} bad)", h.bad_sectors.unwrap_or(0)),
-            HealthVerdict::Failing => "Failing".into(),
-            HealthVerdict::Asleep => "Standby".into(),
-            HealthVerdict::Unsupported => "No SMART".into(),
+            HealthVerdict::Wearing => {
+                let bad = h.bad_sectors.unwrap_or(0);
+                match lang {
+                    Lang::Zh => format!("损耗 ({bad} 坏块)"),
+                    Lang::ZhTw => format!("損耗 ({bad} 壞塊)"),
+                    _ => format!("Wearing ({bad} bad)"),
+                }
+            }
+            HealthVerdict::Failing => pick_zh_tw(lang, "Failing", "故障", "故障").into(),
+            HealthVerdict::Asleep => pick_zh_tw(lang, "Standby", "待机", "待機").into(),
+            HealthVerdict::Unsupported => pick_zh_tw(lang, "No SMART", "无 SMART", "無 SMART").into(),
         },
     }
 }
 
-fn disk_rows(view: &StorageView, health_map: &HashMap<&str, &DiskHealth>) -> Vec<Value> {
+fn disk_rows(view: &StorageView, health_map: &HashMap<&str, &DiskHealth>, lang: Lang) -> Vec<Value> {
     let mut rows = Vec::new();
     for disk in view.disks.iter().filter(|d| is_physical_disk(d)) {
         if rows.len() >= MAX_ITEMS_IN_UI {
@@ -1778,27 +1834,39 @@ fn disk_rows(view: &StorageView, health_map: &HashMap<&str, &DiskHealth>) -> Vec
         }
         sub_parts.push(if disk.rotational { "HDD" } else { "SSD" }.into());
         if disk.removable {
-            sub_parts.push("Removable".into());
+            sub_parts.push(pick_zh_tw(lang, "Removable", "可移除", "可移除").into());
         }
         let tag = if let Some(why) = view.busy.get(&disk.path) {
             busy_reason_label(why).to_string()
         } else {
-            "Free".into()
+            pick_zh_tw(lang, "Free", "空闲", "空閒").into()
         };
         let meta = match h {
             Some(h) if h.testing.is_some() => {
-                format!("SMART test {}% left", h.testing.unwrap_or(0))
+                let left = h.testing.unwrap_or(0);
+                match lang {
+                    Lang::Zh => format!("SMART 检测剩余 {left}%"),
+                    Lang::ZhTw => format!("SMART 檢測剩餘 {left}%"),
+                    _ => format!("SMART test {left}% left"),
+                }
             }
             Some(h) if h.power_on_hours.is_some() => {
                 format!("{}h", h.power_on_hours.unwrap_or(0))
             }
-            _ => format!("{} parts", disk.children.len()),
+            _ => {
+                let n = disk.children.len();
+                match lang {
+                    Lang::Zh => format!("{n} 分区"),
+                    Lang::ZhTw => format!("{n} 分割區"),
+                    _ => format!("{n} parts"),
+                }
+            }
         };
         rows.push(json!({
             "path": disk.path,
             "title": title,
             "subtitle": sub_parts.join(" · "),
-            "healthBadge": smart_badge(h),
+            "healthBadge": smart_badge(h, lang),
             "tag": tag,
             "meta": meta,
         }));
@@ -1806,7 +1874,7 @@ fn disk_rows(view: &StorageView, health_map: &HashMap<&str, &DiskHealth>) -> Vec
     rows
 }
 
-fn volume_rows(view: &StorageView) -> Vec<Value> {
+fn volume_rows(view: &StorageView, lang: Lang) -> Vec<Value> {
     let mut rows = Vec::new();
     let mut seen = HashSet::new();
     let growable_parts: HashSet<&str> = view
@@ -1845,21 +1913,21 @@ fn volume_rows(view: &StorageView) -> Vec<Value> {
             }
             let is_grow = dev.expandable || growable_parts.contains(dev.path.as_str());
             let badge = if system_set.contains(dev.path.as_str()) {
-                "System"
+                pick_zh_tw(lang, "System", "系统", "系統")
             } else if dev.is_luks() {
                 if dev.is_luks_open() {
-                    "LUKS Open"
+                    pick_zh_tw(lang, "LUKS Open", "LUKS 已解锁", "LUKS 已解鎖")
                 } else {
-                    "LUKS Locked"
+                    pick_zh_tw(lang, "LUKS Locked", "LUKS 已锁定", "LUKS 已鎖定")
                 }
             } else if is_grow {
-                "Growable"
+                pick_zh_tw(lang, "Growable", "可扩展", "可擴展")
             } else if dev.mounted {
-                "Mounted"
+                pick_zh_tw(lang, "Mounted", "已挂载", "已掛載")
             } else if dev.mountable {
-                "Mountable"
+                pick_zh_tw(lang, "Mountable", "可挂载", "可掛載")
             } else if free_set.contains(dev.path.as_str()) {
-                "Free"
+                pick_zh_tw(lang, "Free", "空闲", "空閒")
             } else if let Some(why) = view.busy.get(&dev.path) {
                 busy_reason_label(why)
             } else {
@@ -1877,9 +1945,11 @@ fn volume_rows(view: &StorageView) -> Vec<Value> {
                 "other"
             };
             let meta = match (dev.used, dev.available) {
-                (Some(used), Some(avail)) => {
-                    format!("{} used · {} free", format_bytes(used), format_bytes(avail))
-                }
+                (Some(used), Some(avail)) => match lang {
+                    Lang::Zh => format!("已用 {} · 可用 {}", format_bytes(used), format_bytes(avail)),
+                    Lang::ZhTw => format!("已用 {} · 可用 {}", format_bytes(used), format_bytes(avail)),
+                    _ => format!("{} used · {} free", format_bytes(used), format_bytes(avail)),
+                },
                 _ => dev.kind.clone(),
             };
             rows.push(json!({
@@ -1896,14 +1966,25 @@ fn volume_rows(view: &StorageView) -> Vec<Value> {
     rows
 }
 
-fn raid_rows(arrays: &[MdArray]) -> Vec<Value> {
+fn raid_rows(arrays: &[MdArray], lang: Lang) -> Vec<Value> {
     arrays
         .iter()
         .take(MAX_ITEMS_IN_UI)
         .map(|a| {
             let counts = match (a.working_disks, a.raid_disks) {
-                (Some(w), Some(n)) => format!("{w}/{n} working"),
-                _ => format!("{} members", a.members.len()),
+                (Some(w), Some(n)) => match lang {
+                    Lang::Zh => format!("{w}/{n} 正常"),
+                    Lang::ZhTw => format!("{w}/{n} 正常"),
+                    _ => format!("{w}/{n} working"),
+                },
+                _ => {
+                    let n = a.members.len();
+                    match lang {
+                        Lang::Zh => format!("{n} 成员"),
+                        Lang::ZhTw => format!("{n} 成員"),
+                        _ => format!("{n} members"),
+                    }
+                }
             };
             let sync = a.sync.as_ref().map(|s| {
                 let pct = format!("{:.1}%", s.permille as f64 / 10.0);
@@ -1917,11 +1998,15 @@ fn raid_rows(arrays: &[MdArray]) -> Vec<Value> {
                 None => format!("/dev/{} · {counts}", a.name),
             };
             let badge = if a.degraded() {
-                "Degraded".into()
+                pick_zh_tw(lang, "Degraded", "降级", "降級").into()
             } else {
                 a.state.clone()
             };
-            let meta = if a.growable { "Growable" } else { "" };
+            let meta = if a.growable {
+                pick_zh_tw(lang, "Growable", "可扩展", "可擴展")
+            } else {
+                ""
+            };
             json!({
                 "name": a.name,
                 "title": format!("/dev/{}", a.name),
@@ -1934,19 +2019,33 @@ fn raid_rows(arrays: &[MdArray]) -> Vec<Value> {
         .collect()
 }
 
-fn pool_rows(pools: &[Pool]) -> Vec<Value> {
+fn pool_rows(pools: &[Pool], lang: Lang) -> Vec<Value> {
     pools
         .iter()
         .take(MAX_ITEMS_IN_UI)
         .map(|p| {
-            let subtitle = format!(
-                "{} / {} ({} free)",
-                format_bytes(p.allocated),
-                format_bytes(p.size),
-                format_bytes(p.free)
-            );
+            let subtitle = match lang {
+                Lang::Zh => format!(
+                    "{} / {} (可用 {})",
+                    format_bytes(p.allocated),
+                    format_bytes(p.size),
+                    format_bytes(p.free)
+                ),
+                Lang::ZhTw => format!(
+                    "{} / {} (可用 {})",
+                    format_bytes(p.allocated),
+                    format_bytes(p.size),
+                    format_bytes(p.free)
+                ),
+                _ => format!(
+                    "{} / {} ({} free)",
+                    format_bytes(p.allocated),
+                    format_bytes(p.size),
+                    format_bytes(p.free)
+                ),
+            };
             let meta = if p.scanning {
-                "Scanning...".into()
+                pick_zh_tw(lang, "Scanning...", "扫描中...", "掃描中...").into()
             } else {
                 format!("{} vdevs", p.vdevs.len())
             };
@@ -1971,6 +2070,7 @@ pub fn build_view_patch(
     view: &StorageView,
     health: &HealthProbe,
     _user: Option<&str>,
+    lang: Lang,
 ) -> UiActionResult {
     let health_map: HashMap<&str, &DiskHealth> = health
         .disks
@@ -1997,11 +2097,20 @@ pub fn build_view_patch(
         .filter(|h| matches!(h.verdict, HealthVerdict::Failing | HealthVerdict::Wearing))
         .count();
     let health_delta = if degraded_raids + degraded_pools > 0 {
-        format!("{} degraded", degraded_raids + degraded_pools)
+        let total = degraded_raids + degraded_pools;
+        match lang {
+            Lang::Zh => format!("{total} 降级"),
+            Lang::ZhTw => format!("{total} 降級"),
+            _ => format!("{total} degraded"),
+        }
     } else if smart_issues > 0 {
-        format!("{smart_issues} SMART warn")
+        match lang {
+            Lang::Zh => format!("{smart_issues} SMART 告警"),
+            Lang::ZhTw => format!("{smart_issues} SMART 警告"),
+            _ => format!("{smart_issues} SMART warn"),
+        }
     } else {
-        "Healthy".into()
+        pick_zh_tw(lang, "Healthy", "健康", "健康").into()
     };
 
     let mut activities = Vec::new();
@@ -2017,12 +2126,20 @@ pub fn build_view_patch(
     }
     for p in &view.pools {
         if p.scanning {
-            activities.push(format!("zpool {} scanning", p.name));
+            activities.push(match lang {
+                Lang::Zh => format!("zpool {} 扫描中", p.name),
+                Lang::ZhTw => format!("zpool {} 掃描中", p.name),
+                _ => format!("zpool {} scanning", p.name),
+            });
         }
     }
     for h in &health.disks {
         if let Some(left) = h.testing {
-            activities.push(format!("{} SMART test {left}% left", h.device));
+            activities.push(match lang {
+                Lang::Zh => format!("{} SMART 检测剩余 {left}%", h.device),
+                Lang::ZhTw => format!("{} SMART 檢測剩餘 {left}%", h.device),
+                _ => format!("{} SMART test {left}% left", h.device),
+            });
         }
     }
 
@@ -2044,6 +2161,12 @@ pub fn build_view_patch(
         "readonly"
     };
 
+    let free_count_text = match lang {
+        Lang::Zh => format!("{} 空闲", view.free.len()),
+        Lang::ZhTw => format!("{} 空閒", view.free.len()),
+        _ => format!("{} free", view.free.len()),
+    };
+
     patch_from(json!({
         "unsupportedText": "",
         "smartLocked": health.locked,
@@ -2051,7 +2174,7 @@ pub fn build_view_patch(
         "diskCountText": phys_disks.len().to_string(),
         "totalCapacityText": format_bytes(total_cap),
         "mountedCountText": mounted_count.to_string(),
-        "freeCountText": format!("{} free", view.free.len()),
+        "freeCountText": free_count_text,
         "arraysPoolsText": (view.arrays.len() + view.pools.len()).to_string(),
         "healthDeltaText": health_delta,
         "hasMdadm": mdadm_mode,
@@ -2061,14 +2184,14 @@ pub fn build_view_patch(
         "cannotCreateRaid": view.free.len() < 2,
         "viewJson": view_json,
         "healthJson": health_json,
-        "disks": disk_rows(view, &health_map),
-        "volumes": volume_rows(view),
-        "raidArrays": raid_rows(&view.arrays),
-        "zfsPools": pool_rows(&view.pools),
+        "disks": disk_rows(view, &health_map, lang),
+        "volumes": volume_rows(view, lang),
+        "raidArrays": raid_rows(&view.arrays, lang),
+        "zfsPools": pool_rows(&view.pools, lang),
     }))
 }
 
-pub fn free_picker_rows(view: &StorageView, selected: &[String]) -> Vec<Value> {
+pub fn free_picker_rows(view: &StorageView, selected: &[String], lang: Lang) -> Vec<Value> {
     let selected_set: HashSet<&str> = selected.iter().map(String::as_str).collect();
     let mut blocked: HashSet<&str> = HashSet::new();
     for s in selected {
@@ -2089,14 +2212,18 @@ pub fn free_picker_rows(view: &StorageView, selected: &[String]) -> Vec<Value> {
                 sub.push(model.clone());
             }
             if let Some(fs) = &dev.fstype {
-                sub.push(format!("existing {fs}"));
+                sub.push(match lang {
+                    Lang::Zh => format!("已有 {fs}"),
+                    Lang::ZhTw => format!("已有 {fs}"),
+                    _ => format!("existing {fs}"),
+                });
             }
             let badge = if is_blocked {
-                "Overlaps selection"
+                pick_zh_tw(lang, "Overlaps selection", "与已选重叠", "與已選重疊")
             } else if is_sel {
-                "Selected"
+                pick_zh_tw(lang, "Selected", "已选", "已選")
             } else {
-                "Free"
+                pick_zh_tw(lang, "Free", "空闲", "空閒")
             };
             Some(json!({
                 "path": path,
@@ -2139,10 +2266,13 @@ fn parse_cached_health(payload: &Value) -> Vec<DiskHealth> {
     serde_json::from_str::<Vec<DiskHealth>>(str_field(payload, "healthJson")).unwrap_or_default()
 }
 
-pub fn handle_open_schedule(payload: &Value) -> UiActionResult {
+pub fn handle_open_schedule(payload: &Value, lang: Lang) -> UiActionResult {
     let task_id = str_field(payload, "taskId");
     let Some(task) = Maintenance::from_id(task_id) else {
-        return UiActionResult::new().toast(UiTone::Warning, "Unknown maintenance task");
+        return UiActionResult::new().toast(
+            UiTone::Warning,
+            pick_zh_tw(lang, "Unknown maintenance task", "未知维护任务", "未知維護工作"),
+        );
     };
     let every = match str_field(payload, "every") {
         "weekly" => "weekly",
@@ -2184,7 +2314,7 @@ pub type ConfiguredSchedule = (String, String, String, u8, Option<String>, Optio
 
 /// Projects host-stored schedule rows onto the fixed set of storage
 /// maintenance tasks for UI rendering.
-pub fn build_maintenance_rows(configured: &[ConfiguredSchedule]) -> Vec<Value> {
+pub fn build_maintenance_rows(configured: &[ConfiguredSchedule], lang: Lang) -> Vec<Value> {
     Maintenance::ALL
         .iter()
         .map(|task| {
@@ -2193,16 +2323,43 @@ pub fn build_maintenance_rows(configured: &[ConfiguredSchedule]) -> Vec<Value> {
                 Some((_, every, at_time, day, last_run, last_error)) => {
                     let summary = format_schedule_summary(every, *day, at_time);
                     let meta = match (last_error.as_deref(), last_run.as_deref()) {
-                        (Some("sudoNeedsPassword"), _) => "Needs NOPASSWD sudo".to_string(),
-                        (Some(err), _) => format!("Error: {}", truncate_utf8(err, 80)),
-                        (None, Some(ts)) => format!("Last run: {}", ts.get(..16).unwrap_or(ts)),
-                        (None, None) => "Never run".to_string(),
+                        (Some("sudoNeedsPassword"), _) => pick_zh_tw(
+                            lang,
+                            "Needs NOPASSWD sudo",
+                            "需要 NOPASSWD sudo",
+                            "需要 NOPASSWD sudo",
+                        )
+                        .to_string(),
+                        (Some(err), _) => {
+                            let trunc = truncate_utf8(err, 80);
+                            match lang {
+                                Lang::Zh => format!("错误: {trunc}"),
+                                Lang::ZhTw => format!("錯誤: {trunc}"),
+                                _ => format!("Error: {trunc}"),
+                            }
+                        }
+                        (None, Some(ts)) => {
+                            let short = ts.get(..16).unwrap_or(ts);
+                            match lang {
+                                Lang::Zh => format!("上次运行: {short}"),
+                                Lang::ZhTw => format!("上次執行: {short}"),
+                                _ => format!("Last run: {short}"),
+                            }
+                        }
+                        (None, None) => {
+                            pick_zh_tw(lang, "Never run", "从未运行", "從未執行").to_string()
+                        }
                     };
                     (
                         every.clone(),
                         at_time.clone(),
                         day.to_string(),
-                        if last_error.is_some() { "Failed" } else { "Scheduled" }.to_string(),
+                        if last_error.is_some() {
+                            pick_zh_tw(lang, "Failed", "失败", "失敗")
+                        } else {
+                            pick_zh_tw(lang, "Scheduled", "已计划", "已排程")
+                        }
+                        .to_string(),
                         summary,
                         meta,
                     )
@@ -2211,8 +2368,8 @@ pub fn build_maintenance_rows(configured: &[ConfiguredSchedule]) -> Vec<Value> {
                     "off".to_string(),
                     task.default_at().to_string(),
                     "6".to_string(),
-                    "Off".to_string(),
-                    "Off".to_string(),
+                    pick_zh_tw(lang, "Off", "关闭", "關閉").to_string(),
+                    pick_zh_tw(lang, "Off", "关闭", "關閉").to_string(),
                     String::new(),
                 ),
             };
@@ -2230,49 +2387,71 @@ pub fn build_maintenance_rows(configured: &[ConfiguredSchedule]) -> Vec<Value> {
         .collect()
 }
 
-pub fn handle_open_disk(payload: &Value) -> UiActionResult {
+pub fn handle_open_disk(payload: &Value, lang: Lang) -> UiActionResult {
     let path = str_field(payload, "path");
     let Some(view) = parse_cached_view(payload) else {
-        return UiActionResult::new().toast(UiTone::Warning, "Refresh storage state first");
+        return UiActionResult::new().toast(
+            UiTone::Warning,
+            pick_zh_tw(lang, "Refresh storage state first", "请先刷新存储状态", "請先重新整理儲存狀態"),
+        );
     };
     let Some(disk) = model::find(&view.disks, path) else {
-        return UiActionResult::new().toast(UiTone::Warning, format!("Disk {path} not found"));
+        return UiActionResult::new().toast(
+            UiTone::Warning,
+            match lang {
+                Lang::Zh => format!("未找到磁盘 {path}"),
+                Lang::ZhTw => format!("找不到磁碟 {path}"),
+                _ => format!("Disk {path} not found"),
+            },
+        );
     };
     let health_list = parse_cached_health(payload);
     let h = health_list.iter().find(|d| d.device == path);
 
     let mut lines = vec![
-        format!("Path: {}", disk.path),
-        format!("Size: {}", format_bytes(disk.size)),
+        format!("{}: {}", pick_zh_tw(lang, "Path", "路径", "路徑"), disk.path),
+        format!("{}: {}", pick_zh_tw(lang, "Size", "容量", "容量"), format_bytes(disk.size)),
     ];
     if let Some(m) = &disk.model {
-        lines.push(format!("Model: {m}"));
+        lines.push(format!("{}: {m}", pick_zh_tw(lang, "Model", "型号", "型號")));
     }
     if let Some(s) = &disk.serial {
-        lines.push(format!("Serial: {s}"));
+        lines.push(format!("{}: {s}", pick_zh_tw(lang, "Serial", "序列号", "序號")));
     }
     if let Some(t) = &disk.transport {
         lines.push(format!(
-            "Interface: {} ({})",
+            "{}: {} ({})",
+            pick_zh_tw(lang, "Interface", "接口", "介面"),
             t.to_ascii_uppercase(),
             if disk.rotational { "HDD" } else { "SSD" }
         ));
     }
     if let Some(why) = view.busy.get(&disk.path) {
-        lines.push(format!("Status: {}", busy_reason_label(why)));
+        lines.push(format!("{}: {}", pick_zh_tw(lang, "Status", "状态", "狀態"), busy_reason_label(why)));
     } else {
-        lines.push("Status: Free".into());
+        lines.push(format!(
+            "{}: {}",
+            pick_zh_tw(lang, "Status", "状态", "狀態"),
+            pick_zh_tw(lang, "Free", "空闲", "空閒")
+        ));
     }
     if let Some(h) = h {
-        lines.push(format!("SMART: {}", smart_badge(Some(h))));
+        lines.push(format!("SMART: {}", smart_badge(Some(h), lang)));
         if let Some(hrs) = h.power_on_hours {
-            lines.push(format!("Power-on hours: {hrs}h"));
+            lines.push(format!("{}: {hrs}h", pick_zh_tw(lang, "Power-on hours", "通电时间", "通電時間")));
         }
         if let Some(bad) = h.bad_sectors {
-            lines.push(format!("Bad sectors / media errors: {bad}"));
+            lines.push(format!(
+                "{}: {bad}",
+                pick_zh_tw(lang, "Bad sectors / media errors", "坏扇区 / 介质错误", "壞軌 / 媒體錯誤")
+            ));
         }
         if let Some(left) = h.testing {
-            lines.push(format!("Self-test running: {left}% remaining"));
+            lines.push(match lang {
+                Lang::Zh => format!("自检进行中: 剩余 {left}%"),
+                Lang::ZhTw => format!("自檢進行中: 剩餘 {left}%"),
+                _ => format!("Self-test running: {left}% remaining"),
+            });
         }
     }
 
@@ -2304,7 +2483,11 @@ pub fn handle_open_disk(payload: &Value) -> UiActionResult {
             h.tests
                 .iter()
                 .map(|t| {
-                    let kind = if t.long { "Long" } else { "Short" };
+                    let kind = if t.long {
+                        pick_zh_tw(lang, "Long", "完整", "完整")
+                    } else {
+                        pick_zh_tw(lang, "Short", "快速", "快速")
+                    };
                     match t.hours {
                         Some(hrs) => format!("{kind}: {} @ {hrs}h", t.outcome),
                         None => format!("{kind}: {}", t.outcome),
@@ -2340,40 +2523,67 @@ pub fn handle_open_disk(payload: &Value) -> UiActionResult {
     })
 }
 
-pub fn handle_open_volume(payload: &Value) -> UiActionResult {
+pub fn handle_open_volume(payload: &Value, lang: Lang) -> UiActionResult {
     let path = str_field(payload, "path");
     let Some(view) = parse_cached_view(payload) else {
-        return UiActionResult::new().toast(UiTone::Warning, "Refresh storage state first");
+        return UiActionResult::new().toast(
+            UiTone::Warning,
+            pick_zh_tw(lang, "Refresh storage state first", "请先刷新存储状态", "請先重新整理儲存狀態"),
+        );
     };
     let Some(dev) = model::find(&view.disks, path) else {
-        return UiActionResult::new().toast(UiTone::Warning, format!("Volume {path} not found"));
+        return UiActionResult::new().toast(
+            UiTone::Warning,
+            match lang {
+                Lang::Zh => format!("未找到卷 {path}"),
+                Lang::ZhTw => format!("找不到卷 {path}"),
+                _ => format!("Volume {path} not found"),
+            },
+        );
     };
 
     let mut lines = vec![
-        format!("Path: {}", dev.path),
-        format!("Type: {} · Size: {}", dev.kind, format_bytes(dev.size)),
+        format!("{}: {}", pick_zh_tw(lang, "Path", "路径", "路徑"), dev.path),
+        format!(
+            "{}: {} · {}: {}",
+            pick_zh_tw(lang, "Type", "类型", "類型"),
+            dev.kind,
+            pick_zh_tw(lang, "Size", "容量", "容量"),
+            format_bytes(dev.size)
+        ),
     ];
     if let Some(fs) = &dev.fstype {
-        lines.push(format!("Filesystem: {fs}"));
+        lines.push(format!("{}: {fs}", pick_zh_tw(lang, "Filesystem", "文件系统", "檔案系統")));
     }
     if let Some(label) = &dev.label {
-        lines.push(format!("Label: {label}"));
+        lines.push(format!("{}: {label}", pick_zh_tw(lang, "Label", "卷标", "標籤")));
     }
     if let Some(uuid) = &dev.uuid {
         lines.push(format!("UUID: {uuid}"));
     }
     if !dev.mountpoints.is_empty() {
-        lines.push(format!("Mountpoints: {}", dev.mountpoints.join(", ")));
-    }
-    if let (Some(used), Some(avail)) = (dev.used, dev.available) {
         lines.push(format!(
-            "Usage: {} used / {} free",
-            format_bytes(used),
-            format_bytes(avail)
+            "{}: {}",
+            pick_zh_tw(lang, "Mountpoints", "挂载点", "掛載點"),
+            dev.mountpoints.join(", ")
         ));
     }
+    if let (Some(used), Some(avail)) = (dev.used, dev.available) {
+        lines.push(match lang {
+            Lang::Zh | Lang::ZhTw => format!(
+                "用量: 已用 {} / 可用 {}",
+                format_bytes(used),
+                format_bytes(avail)
+            ),
+            _ => format!(
+                "Usage: {} used / {} free",
+                format_bytes(used),
+                format_bytes(avail)
+            ),
+        });
+    }
     if let Some(why) = view.busy.get(&dev.path) {
-        lines.push(format!("State: {}", busy_reason_label(why)));
+        lines.push(format!("{}: {}", pick_zh_tw(lang, "State", "状态", "狀態"), busy_reason_label(why)));
     }
 
     let is_system = view.system.iter().any(|s| s == &dev.path);
@@ -2467,40 +2677,57 @@ pub fn handle_open_unlock(payload: &Value) -> UiActionResult {
     })
 }
 
-pub fn handle_open_raid(payload: &Value) -> UiActionResult {
+pub fn handle_open_raid(payload: &Value, lang: Lang) -> UiActionResult {
     let name = str_field(payload, "name");
     let Some(view) = parse_cached_view(payload) else {
-        return UiActionResult::new().toast(UiTone::Warning, "Refresh storage state first");
+        return UiActionResult::new().toast(
+            UiTone::Warning,
+            pick_zh_tw(lang, "Refresh storage state first", "请先刷新存储状态", "請先重新整理儲存狀態"),
+        );
     };
     let Some(array) = view.arrays.iter().find(|a| a.name == name) else {
-        return UiActionResult::new().toast(UiTone::Warning, format!("Array /dev/{name} not found"));
+        return UiActionResult::new().toast(
+            UiTone::Warning,
+            match lang {
+                Lang::Zh => format!("未找到阵列 /dev/{name}"),
+                Lang::ZhTw => format!("找不到陣列 /dev/{name}"),
+                _ => format!("Array /dev/{name} not found"),
+            },
+        );
     };
 
     let mut lines = vec![
-        format!("Array: /dev/{}", array.name),
+        format!("{}: /dev/{}", pick_zh_tw(lang, "Array", "阵列", "陣列"), array.name),
         format!(
-            "Level: {} · State: {}",
+            "{}: {} · {}: {}",
+            pick_zh_tw(lang, "Level", "级别", "等級"),
             array.level.as_deref().unwrap_or("inactive"),
+            pick_zh_tw(lang, "State", "状态", "狀態"),
             array.state
         ),
     ];
     if let (Some(w), Some(n)) = (array.working_disks, array.raid_disks) {
-        lines.push(format!("Disks: {w}/{n} working"));
+        lines.push(match lang {
+            Lang::Zh => format!("磁盘: {w}/{n} 正常"),
+            Lang::ZhTw => format!("磁碟: {w}/{n} 正常"),
+            _ => format!("Disks: {w}/{n} working"),
+        });
     }
     if let Some(s) = &array.sync {
         let pct = format!("{:.1}%", s.permille as f64 / 10.0);
+        let sync_lbl = pick_zh_tw(lang, "Sync", "同步", "同步");
         lines.push(match &s.finish {
-            Some(eta) => format!("Sync: {} {pct} (ETA {eta})", s.action),
-            None => format!("Sync: {} {pct}", s.action),
+            Some(eta) => format!("{sync_lbl}: {} {pct} (ETA {eta})", s.action),
+            None => format!("{sync_lbl}: {} {pct}", s.action),
         });
     }
     if let Some(dev) = model::find(&view.disks, &format!("/dev/{}", array.name)) {
-        lines.push(format!("Size: {}", format_bytes(dev.size)));
+        lines.push(format!("{}: {}", pick_zh_tw(lang, "Size", "容量", "容量"), format_bytes(dev.size)));
         if let Some(fs) = &dev.fstype {
-            lines.push(format!("Filesystem: {fs}"));
+            lines.push(format!("{}: {fs}", pick_zh_tw(lang, "Filesystem", "文件系统", "檔案系統")));
         }
         if let Some(mp) = dev.primary_mountpoint() {
-            lines.push(format!("Mounted at: {mp}"));
+            lines.push(format!("{}: {mp}", pick_zh_tw(lang, "Mounted at", "挂载于", "掛載於")));
         }
     }
 
@@ -2510,11 +2737,11 @@ pub fn handle_open_raid(payload: &Value) -> UiActionResult {
         .map(|m| {
             let path = format!("/dev/{}", m.name);
             let badge = if m.faulty {
-                "Faulty"
+                pick_zh_tw(lang, "Faulty", "故障", "故障")
             } else if m.spare {
-                "Spare"
+                pick_zh_tw(lang, "Spare", "热备", "備援")
             } else {
-                "Working"
+                pick_zh_tw(lang, "Working", "正常", "正常")
             };
             json!({
                 "name": m.name,
@@ -2537,16 +2764,19 @@ pub fn handle_open_raid(payload: &Value) -> UiActionResult {
     })
 }
 
-pub fn handle_open_create_raid(payload: &Value) -> UiActionResult {
+pub fn handle_open_create_raid(payload: &Value, lang: Lang) -> UiActionResult {
     let Some(view) = parse_cached_view(payload) else {
-        return UiActionResult::new().toast(UiTone::Warning, "Refresh storage state first");
+        return UiActionResult::new().toast(
+            UiTone::Warning,
+            pick_zh_tw(lang, "Refresh storage state first", "请先刷新存储状态", "請先重新整理儲存狀態"),
+        );
     };
-    let rows = free_picker_rows(&view, &[]);
+    let rows = free_picker_rows(&view, &[], lang);
     patch_from(json!({
         "formName": view.next_md,
         "formLayout": "1",
         "selectedDevices": [],
-        "selectedSummary": "0 selected",
+        "selectedSummary": pick_zh_tw(lang, "0 selected", "已选 0 项", "已選 0 項"),
         "pickerRows": rows,
     }))
     .effect(UiEffect::OpenSheet {
@@ -2554,26 +2784,44 @@ pub fn handle_open_create_raid(payload: &Value) -> UiActionResult {
     })
 }
 
-pub fn handle_open_pool(payload: &Value) -> UiActionResult {
+pub fn handle_open_pool(payload: &Value, lang: Lang) -> UiActionResult {
     let name = str_field(payload, "name");
     let Some(view) = parse_cached_view(payload) else {
-        return UiActionResult::new().toast(UiTone::Warning, "Refresh storage state first");
+        return UiActionResult::new().toast(
+            UiTone::Warning,
+            pick_zh_tw(lang, "Refresh storage state first", "请先刷新存储状态", "請先重新整理儲存狀態"),
+        );
     };
     let Some(pool) = view.pools.iter().find(|p| p.name == name) else {
-        return UiActionResult::new().toast(UiTone::Warning, format!("Pool {name} not found"));
+        return UiActionResult::new().toast(
+            UiTone::Warning,
+            match lang {
+                Lang::Zh => format!("未找到存储池 {name}"),
+                Lang::ZhTw => format!("找不到儲存池 {name}"),
+                _ => format!("Pool {name} not found"),
+            },
+        );
     };
 
     let mut lines = vec![
-        format!("Pool: {} ({})", pool.name, pool.health),
-        format!(
-            "Capacity: {} used / {} total ({} free)",
-            format_bytes(pool.allocated),
-            format_bytes(pool.size),
-            format_bytes(pool.free)
-        ),
+        format!("{}: {} ({})", pick_zh_tw(lang, "Pool", "存储池", "儲存池"), pool.name, pool.health),
+        match lang {
+            Lang::Zh | Lang::ZhTw => format!(
+                "容量: 已用 {} / 共 {} (可用 {})",
+                format_bytes(pool.allocated),
+                format_bytes(pool.size),
+                format_bytes(pool.free)
+            ),
+            _ => format!(
+                "Capacity: {} used / {} total ({} free)",
+                format_bytes(pool.allocated),
+                format_bytes(pool.size),
+                format_bytes(pool.free)
+            ),
+        },
     ];
     if let Some(scan) = &pool.scan {
-        lines.push(format!("Scan: {scan}"));
+        lines.push(format!("{}: {scan}", pick_zh_tw(lang, "Scan", "扫描", "掃描")));
     }
 
     let vdev_rows: Vec<Value> = pool
@@ -2588,27 +2836,34 @@ pub fn handle_open_pool(payload: &Value) -> UiActionResult {
                 sub_parts.push(sec.clone());
             }
             if v.errors > 0 {
-                sub_parts.push(format!("{} errors", v.errors));
+                sub_parts.push(match lang {
+                    Lang::Zh => format!("{} 错误", v.errors),
+                    Lang::ZhTw => format!("{} 錯誤", v.errors),
+                    _ => format!("{} errors", v.errors),
+                });
             }
             let act_hint = [
-                v.actions.replace.then_some("replace"),
-                v.actions.attach.then_some("attach"),
-                v.actions.remove.then_some("remove"),
-                v.actions.online.then_some("online"),
+                v.actions.replace.then_some(pick_zh_tw(lang, "replace", "替换", "取代")),
+                v.actions.attach.then_some(pick_zh_tw(lang, "attach", "附加", "附加")),
+                v.actions.remove.then_some(pick_zh_tw(lang, "remove", "移除", "移除")),
+                v.actions.online.then_some(pick_zh_tw(lang, "online", "上线", "上線")),
             ]
             .into_iter()
             .flatten()
             .collect::<Vec<_>>()
             .join(", ");
             let summary = format!(
-                "Pool: {}\nVdev: {}\nState: {}\nErrors: {}{}",
+                "{}: {}\nVdev: {}\n{}: {}\n{}: {}{}",
+                pick_zh_tw(lang, "Pool", "存储池", "儲存池"),
                 pool.name,
                 v.name,
+                pick_zh_tw(lang, "State", "状态", "狀態"),
                 v.state,
+                pick_zh_tw(lang, "Errors", "错误", "錯誤"),
                 v.errors,
                 v.section
                     .as_deref()
-                    .map(|s| format!("\nSection: {s}"))
+                    .map(|s| format!("\n{}: {s}", pick_zh_tw(lang, "Section", "分段", "區段")))
                     .unwrap_or_default()
             );
             json!({
@@ -2638,7 +2893,7 @@ pub fn handle_open_pool(payload: &Value) -> UiActionResult {
     })
 }
 
-pub fn handle_open_vdev(payload: &Value) -> UiActionResult {
+pub fn handle_open_vdev(payload: &Value, lang: Lang) -> UiActionResult {
     let vdev = str_field(payload, "vdev");
     let can_replace = bool_field(payload, "canReplace");
     let can_attach = bool_field(payload, "canAttach");
@@ -2647,7 +2902,11 @@ pub fn handle_open_vdev(payload: &Value) -> UiActionResult {
     if !(can_replace || can_attach || can_remove || can_online) {
         return UiActionResult::new().toast(
             UiTone::Neutral,
-            format!("No direct device actions for {vdev}"),
+            match lang {
+                Lang::Zh => format!("{vdev} 无可用直接操作"),
+                Lang::ZhTw => format!("{vdev} 無可用直接操作"),
+                _ => format!("No direct device actions for {vdev}"),
+            },
         );
     }
     patch_from(json!({
@@ -2665,25 +2924,33 @@ pub fn handle_open_vdev(payload: &Value) -> UiActionResult {
     })
 }
 
-pub fn handle_open_pool_form(payload: &Value) -> UiActionResult {
+pub fn handle_open_pool_form(payload: &Value, lang: Lang) -> UiActionResult {
     let mode = str_field(payload, "mode");
     let from_sheet = bool_field(payload, "fromSheet");
     let Some(view) = parse_cached_view(payload) else {
-        return UiActionResult::new().toast(UiTone::Warning, "Refresh storage state first");
+        return UiActionResult::new().toast(
+            UiTone::Warning,
+            pick_zh_tw(lang, "Refresh storage state first", "请先刷新存储状态", "請先重新整理儲存狀態"),
+        );
     };
     let title = if mode == "add_vdev" {
-        format!("Add vdev to {}", str_field(payload, "activePool"))
+        let pool = str_field(payload, "activePool");
+        match lang {
+            Lang::Zh => format!("向 {pool} 添加 vdev"),
+            Lang::ZhTw => format!("向 {pool} 新增 vdev"),
+            _ => format!("Add vdev to {pool}"),
+        }
     } else {
-        "Create ZFS Pool".into()
+        pick_zh_tw(lang, "Create ZFS Pool", "创建 ZFS 存储池", "建立 ZFS 儲存池").into()
     };
-    let rows = free_picker_rows(&view, &[]);
+    let rows = free_picker_rows(&view, &[], lang);
     let mut res = patch_from(json!({
         "pickMode": mode,
         "pickTitle": title,
         "formName": "",
         "formLayout": "mirror",
         "selectedDevices": [],
-        "selectedSummary": "0 selected",
+        "selectedSummary": pick_zh_tw(lang, "0 selected", "已选 0 项", "已選 0 項"),
         "pickerRows": rows,
     }));
     if from_sheet {
@@ -2694,28 +2961,46 @@ pub fn handle_open_pool_form(payload: &Value) -> UiActionResult {
     })
 }
 
-pub fn handle_open_pick_device(payload: &Value) -> UiActionResult {
+pub fn handle_open_pick_device(payload: &Value, lang: Lang) -> UiActionResult {
     let mode = str_field(payload, "mode");
     let Some(view) = parse_cached_view(payload) else {
-        return UiActionResult::new().toast(UiTone::Warning, "Refresh storage state first");
+        return UiActionResult::new().toast(
+            UiTone::Warning,
+            pick_zh_tw(lang, "Refresh storage state first", "请先刷新存储状态", "請先重新整理儲存狀態"),
+        );
     };
+    let arr = str_field(payload, "activeArray");
+    let pool = str_field(payload, "activePool");
+    let vdev = str_field(payload, "activeVdev");
     let title = match mode {
-        "add_to_raid" => format!("Add device to /dev/{}", str_field(payload, "activeArray")),
-        "grow_raid" => format!("Grow /dev/{}", str_field(payload, "activeArray")),
-        "add_spare" => format!("Add spare to {}", str_field(payload, "activePool")),
-        "replace_in_pool" => format!(
-            "Replace {} in {}",
-            str_field(payload, "activeVdev"),
-            str_field(payload, "activePool")
-        ),
-        "attach_to_pool" => format!(
-            "Attach mirror to {} in {}",
-            str_field(payload, "activeVdev"),
-            str_field(payload, "activePool")
-        ),
-        _ => "Select device".into(),
+        "add_to_raid" => match lang {
+            Lang::Zh => format!("向 /dev/{arr} 添加设备"),
+            Lang::ZhTw => format!("向 /dev/{arr} 新增裝置"),
+            _ => format!("Add device to /dev/{arr}"),
+        },
+        "grow_raid" => match lang {
+            Lang::Zh => format!("扩展 /dev/{arr}"),
+            Lang::ZhTw => format!("擴展 /dev/{arr}"),
+            _ => format!("Grow /dev/{arr}"),
+        },
+        "add_spare" => match lang {
+            Lang::Zh => format!("向 {pool} 添加热备盘"),
+            Lang::ZhTw => format!("向 {pool} 新增備援磁碟"),
+            _ => format!("Add spare to {pool}"),
+        },
+        "replace_in_pool" => match lang {
+            Lang::Zh => format!("在 {pool} 中替换 {vdev}"),
+            Lang::ZhTw => format!("在 {pool} 中取代 {vdev}"),
+            _ => format!("Replace {vdev} in {pool}"),
+        },
+        "attach_to_pool" => match lang {
+            Lang::Zh => format!("在 {pool} 中为 {vdev} 附加镜像"),
+            Lang::ZhTw => format!("在 {pool} 中為 {vdev} 附加鏡像"),
+            _ => format!("Attach mirror to {vdev} in {pool}"),
+        },
+        _ => pick_zh_tw(lang, "Select device", "选择设备", "選擇裝置").into(),
     };
-    let rows = free_picker_rows(&view, &[]);
+    let rows = free_picker_rows(&view, &[], lang);
     patch_from(json!({
         "pickMode": mode,
         "pickTitle": title,
@@ -2727,7 +3012,7 @@ pub fn handle_open_pick_device(payload: &Value) -> UiActionResult {
     })
 }
 
-pub fn handle_toggle_device(payload: &Value) -> UiActionResult {
+pub fn handle_toggle_device(payload: &Value, lang: Lang) -> UiActionResult {
     let path = str_field(payload, "path").to_string();
     let mut selected = str_vec_field(payload, "selectedDevices");
     let Some(view) = parse_cached_view(payload) else {
@@ -2743,11 +3028,15 @@ pub fn handle_toggle_device(payload: &Value) -> UiActionResult {
             && selected.iter().any(|s| ov.contains(s))
         {
             return patch_from(json!({
-                "pickerRows": free_picker_rows(&view, &selected),
+                "pickerRows": free_picker_rows(&view, &selected, lang),
             }))
             .toast(
                 UiTone::Warning,
-                format!("{path} overlaps an already selected device"),
+                match lang {
+                    Lang::Zh => format!("{path} 与已选设备重叠"),
+                    Lang::ZhTw => format!("{path} 與已選裝置重疊"),
+                    _ => format!("{path} overlaps an already selected device"),
+                },
             );
         }
         if !selected.contains(&path) {
@@ -2758,11 +3047,17 @@ pub fn handle_toggle_device(payload: &Value) -> UiActionResult {
     }
 
     let summary = if selected.is_empty() {
-        "0 selected".into()
+        pick_zh_tw(lang, "0 selected", "已选 0 项", "已選 0 項").into()
     } else {
-        format!("{} selected: {}", selected.len(), selected.join(", "))
+        let count = selected.len();
+        let joined = selected.join(", ");
+        match lang {
+            Lang::Zh => format!("已选 {count} 项: {joined}"),
+            Lang::ZhTw => format!("已選 {count} 項: {joined}"),
+            _ => format!("{count} selected: {joined}"),
+        }
     };
-    let rows = free_picker_rows(&view, &selected);
+    let rows = free_picker_rows(&view, &selected, lang);
     patch_from(json!({
         "selectedDevices": selected,
         "selectedSummary": summary,
@@ -2770,7 +3065,7 @@ pub fn handle_toggle_device(payload: &Value) -> UiActionResult {
     }))
 }
 
-pub fn handle_prepare_confirm(payload: &Value) -> UiActionResult {
+pub fn handle_prepare_confirm(payload: &Value, lang: Lang) -> UiActionResult {
     let op = str_field(payload, "op");
     let (action, title, detail, expected, keep_pass): (
         StorageAction,
@@ -2785,8 +3080,16 @@ pub fn handle_prepare_confirm(payload: &Value) -> UiActionResult {
                 StorageAction::Partition {
                     device: device.clone(),
                 },
-                format!("Initialize {device} with a new GPT partition"),
-                format!("All partitions and data on {device} will be wiped."),
+                match lang {
+                    Lang::Zh => format!("将 {device} 初始化为 GPT 分区表"),
+                    Lang::ZhTw => format!("將 {device} 初始化為 GPT 分割區表"),
+                    _ => format!("Initialize {device} with a new GPT partition"),
+                },
+                match lang {
+                    Lang::Zh => format!("{device} 上的所有分区和数据将被清除。"),
+                    Lang::ZhTw => format!("{device} 上的所有分割區與資料將被清除。"),
+                    _ => format!("All partitions and data on {device} will be wiped."),
+                },
                 device,
                 false,
             )
@@ -2805,17 +3108,30 @@ pub fn handle_prepare_confirm(payload: &Value) -> UiActionResult {
                         .toast(UiTone::Danger, model::StorageError::InvalidPassphrase.message());
                 }
                 if p1 != p2 {
-                    return UiActionResult::new()
-                        .toast(UiTone::Danger, "LUKS passphrases do not match");
+                    return UiActionResult::new().toast(
+                        UiTone::Danger,
+                        pick_zh_tw(
+                            lang,
+                            "LUKS passphrases do not match",
+                            "两次输入的 LUKS 密码不一致",
+                            "兩次輸入的 LUKS 密碼不一致",
+                        ),
+                    );
                 }
             }
             let detail = format!(
-                "Device: {device}\nFilesystem: {fstype}{}{}",
+                "{}: {device}\n{}: {fstype}{}{}",
+                pick_zh_tw(lang, "Device", "设备", "裝置"),
+                pick_zh_tw(lang, "Filesystem", "文件系统", "檔案系統"),
                 label
                     .as_deref()
-                    .map(|l| format!("\nLabel: {l}"))
+                    .map(|l| format!("\n{}: {l}", pick_zh_tw(lang, "Label", "卷标", "標籤")))
                     .unwrap_or_default(),
-                if encrypt { "\nEncryption: LUKS2" } else { "" }
+                if encrypt {
+                    format!("\n{}: LUKS2", pick_zh_tw(lang, "Encryption", "加密", "加密"))
+                } else {
+                    String::new()
+                }
             );
             (
                 StorageAction::Format {
@@ -2824,7 +3140,11 @@ pub fn handle_prepare_confirm(payload: &Value) -> UiActionResult {
                     label,
                     encrypt,
                 },
-                format!("Format {device} (erases all data)"),
+                match lang {
+                    Lang::Zh => format!("格式化 {device}（清除所有数据）"),
+                    Lang::ZhTw => format!("格式化 {device}（清除所有資料）"),
+                    _ => format!("Format {device} (erases all data)"),
+                },
                 detail,
                 device,
                 encrypt,
@@ -2835,7 +3155,10 @@ pub fn handle_prepare_confirm(payload: &Value) -> UiActionResult {
             let level: u8 = str_field(payload, "formLayout").parse().unwrap_or(1);
             let devices = str_vec_field(payload, "selectedDevices");
             let detail = format!(
-                "Array: /dev/{name}\nLevel: RAID {level}\nDevices ({}): {}",
+                "{}: /dev/{name}\n{}: RAID {level}\n{} ({}): {}",
+                pick_zh_tw(lang, "Array", "阵列", "陣列"),
+                pick_zh_tw(lang, "Level", "级别", "等級"),
+                pick_zh_tw(lang, "Devices", "设备", "裝置"),
                 devices.len(),
                 devices.join(", ")
             );
@@ -2845,7 +3168,11 @@ pub fn handle_prepare_confirm(payload: &Value) -> UiActionResult {
                     level,
                     devices,
                 },
-                format!("Create RAID {level} array /dev/{name}"),
+                match lang {
+                    Lang::Zh => format!("创建 RAID {level} 阵列 /dev/{name}"),
+                    Lang::ZhTw => format!("建立 RAID {level} 陣列 /dev/{name}"),
+                    _ => format!("Create RAID {level} array /dev/{name}"),
+                },
                 detail,
                 name,
                 false,
@@ -2857,10 +3184,16 @@ pub fn handle_prepare_confirm(payload: &Value) -> UiActionResult {
                 StorageAction::DeleteRaid {
                     array: array.clone(),
                 },
-                format!("Stop and delete RAID array /dev/{array}"),
-                format!(
-                    "Stops /dev/{array}, zeroes member superblocks, and removes it from mdadm.conf."
-                ),
+                match lang {
+                    Lang::Zh => format!("停止并删除 RAID 阵列 /dev/{array}"),
+                    Lang::ZhTw => format!("停止並刪除 RAID 陣列 /dev/{array}"),
+                    _ => format!("Stop and delete RAID array /dev/{array}"),
+                },
+                match lang {
+                    Lang::Zh => format!("停止 /dev/{array}，清除成员超级块并从 mdadm.conf 移除。"),
+                    Lang::ZhTw => format!("停止 /dev/{array}，清除成員超級區塊並從 mdadm.conf 移除。"),
+                    _ => format!("Stops /dev/{array}, zeroes member superblocks, and removes it from mdadm.conf."),
+                },
                 array,
                 false,
             )
@@ -2874,8 +3207,16 @@ pub fn handle_prepare_confirm(payload: &Value) -> UiActionResult {
                     array: array.clone(),
                     device: device.clone(),
                 },
-                format!("Fail and remove {device} from /dev/{array}"),
-                format!("Marks {device} faulty and removes it from /dev/{array}."),
+                match lang {
+                    Lang::Zh => format!("将 {device} 标记故障并从 /dev/{array} 移除"),
+                    Lang::ZhTw => format!("將 {device} 標記故障並從 /dev/{array} 移除"),
+                    _ => format!("Fail and remove {device} from /dev/{array}"),
+                },
+                match lang {
+                    Lang::Zh => format!("将 {device} 标记为故障并从 /dev/{array} 移除。"),
+                    Lang::ZhTw => format!("將 {device} 標記為故障並從 /dev/{array} 移除。"),
+                    _ => format!("Marks {device} faulty and removes it from /dev/{array}."),
+                },
                 expected,
                 false,
             )
@@ -2884,8 +3225,16 @@ pub fn handle_prepare_confirm(payload: &Value) -> UiActionResult {
             let name = str_field(payload, "activePool").to_string();
             (
                 StorageAction::DestroyPool { name: name.clone() },
-                format!("Destroy ZFS pool {name}"),
-                format!("Permanently destroys ZFS pool {name} and all datasets in it."),
+                match lang {
+                    Lang::Zh => format!("销毁 ZFS 存储池 {name}"),
+                    Lang::ZhTw => format!("銷毀 ZFS 儲存池 {name}"),
+                    _ => format!("Destroy ZFS pool {name}"),
+                },
+                match lang {
+                    Lang::Zh => format!("永久销毁 ZFS 存储池 {name} 及其所有数据集。"),
+                    Lang::ZhTw => format!("永久銷毀 ZFS 儲存池 {name} 及其所有資料集。"),
+                    _ => format!("Permanently destroys ZFS pool {name} and all datasets in it."),
+                },
                 name,
                 false,
             )
@@ -2897,7 +3246,10 @@ pub fn handle_prepare_confirm(payload: &Value) -> UiActionResult {
             if mode == "add_vdev" {
                 let name = str_field(payload, "activePool").to_string();
                 let detail = format!(
-                    "Pool: {name}\nNew vdev layout: {layout}\nDevices ({}): {}",
+                    "{}: {name}\n{}: {layout}\n{} ({}): {}",
+                    pick_zh_tw(lang, "Pool", "存储池", "儲存池"),
+                    pick_zh_tw(lang, "New vdev layout", "新 vdev 布局", "新 vdev 配置"),
+                    pick_zh_tw(lang, "Devices", "设备", "裝置"),
                     devices.len(),
                     devices.join(", ")
                 );
@@ -2907,7 +3259,11 @@ pub fn handle_prepare_confirm(payload: &Value) -> UiActionResult {
                         layout,
                         devices,
                     },
-                    format!("Add vdev to ZFS pool {name}"),
+                    match lang {
+                        Lang::Zh => format!("向 ZFS 存储池 {name} 添加 vdev"),
+                        Lang::ZhTw => format!("向 ZFS 儲存池 {name} 新增 vdev"),
+                        _ => format!("Add vdev to ZFS pool {name}"),
+                    },
                     detail,
                     name,
                     false,
@@ -2915,7 +3271,10 @@ pub fn handle_prepare_confirm(payload: &Value) -> UiActionResult {
             } else {
                 let name = str_field(payload, "formName").trim().to_string();
                 let detail = format!(
-                    "Pool: {name}\nLayout: {layout}\nDevices ({}): {}",
+                    "{}: {name}\n{}: {layout}\n{} ({}): {}",
+                    pick_zh_tw(lang, "Pool", "存储池", "儲存池"),
+                    pick_zh_tw(lang, "Layout", "布局", "配置"),
+                    pick_zh_tw(lang, "Devices", "设备", "裝置"),
                     devices.len(),
                     devices.join(", ")
                 );
@@ -2925,7 +3284,11 @@ pub fn handle_prepare_confirm(payload: &Value) -> UiActionResult {
                         layout,
                         devices,
                     },
-                    format!("Create ZFS pool {name}"),
+                    match lang {
+                        Lang::Zh => format!("创建 ZFS 存储池 {name}"),
+                        Lang::ZhTw => format!("建立 ZFS 儲存池 {name}"),
+                        _ => format!("Create ZFS pool {name}"),
+                    },
                     detail,
                     name,
                     false,
@@ -2943,8 +3306,16 @@ pub fn handle_prepare_confirm(payload: &Value) -> UiActionResult {
                             array: array.clone(),
                             device: device.clone(),
                         },
-                        format!("Add {device} to /dev/{array}"),
-                        format!("Zeroes any stale superblock on {device} and adds it to /dev/{array}."),
+                        match lang {
+                            Lang::Zh => format!("将 {device} 添加到 /dev/{array}"),
+                            Lang::ZhTw => format!("將 {device} 新增至 /dev/{array}"),
+                            _ => format!("Add {device} to /dev/{array}"),
+                        },
+                        match lang {
+                            Lang::Zh => format!("清除 {device} 上的旧超级块并添加到 /dev/{array}。"),
+                            Lang::ZhTw => format!("清除 {device} 上的舊超級區塊並新增至 /dev/{array}。"),
+                            _ => format!("Zeroes any stale superblock on {device} and adds it to /dev/{array}."),
+                        },
                         device,
                         false,
                     )
@@ -2956,8 +3327,16 @@ pub fn handle_prepare_confirm(payload: &Value) -> UiActionResult {
                             array: array.clone(),
                             device: device.clone(),
                         },
-                        format!("Grow /dev/{array} with {device}"),
-                        format!("Adds {device} and increments --raid-devices on /dev/{array}."),
+                        match lang {
+                            Lang::Zh => format!("使用 {device} 扩展 /dev/{array}"),
+                            Lang::ZhTw => format!("使用 {device} 擴展 /dev/{array}"),
+                            _ => format!("Grow /dev/{array} with {device}"),
+                        },
+                        match lang {
+                            Lang::Zh => format!("添加 {device} 并增加 /dev/{array} 的 --raid-devices。"),
+                            Lang::ZhTw => format!("新增 {device} 並增加 /dev/{array} 的 --raid-devices。"),
+                            _ => format!("Adds {device} and increments --raid-devices on /dev/{array}."),
+                        },
                         device,
                         false,
                     )
@@ -2969,8 +3348,16 @@ pub fn handle_prepare_confirm(payload: &Value) -> UiActionResult {
                             name: name.clone(),
                             devices: vec![device.clone()],
                         },
-                        format!("Add spare {device} to ZFS pool {name}"),
-                        format!("Wipes {device} and adds it as a hot spare to pool {name}."),
+                        match lang {
+                            Lang::Zh => format!("向 ZFS 存储池 {name} 添加热备盘 {device}"),
+                            Lang::ZhTw => format!("向 ZFS 儲存池 {name} 新增備援磁碟 {device}"),
+                            _ => format!("Add spare {device} to ZFS pool {name}"),
+                        },
+                        match lang {
+                            Lang::Zh => format!("清除 {device} 并作为热备盘添加到存储池 {name}。"),
+                            Lang::ZhTw => format!("清除 {device} 並作為備援磁碟新增至儲存池 {name}。"),
+                            _ => format!("Wipes {device} and adds it as a hot spare to pool {name}."),
+                        },
                         device,
                         false,
                     )
@@ -2984,8 +3371,16 @@ pub fn handle_prepare_confirm(payload: &Value) -> UiActionResult {
                             old: old.clone(),
                             new: device.clone(),
                         },
-                        format!("Replace {old} with {device} in {name}"),
-                        format!("Wipes {device}, enables autoexpand, and replaces {old} in pool {name}."),
+                        match lang {
+                            Lang::Zh => format!("在 {name} 中用 {device} 替换 {old}"),
+                            Lang::ZhTw => format!("在 {name} 中用 {device} 取代 {old}"),
+                            _ => format!("Replace {old} with {device} in {name}"),
+                        },
+                        match lang {
+                            Lang::Zh => format!("清除 {device}，启用 autoexpand 并在存储池 {name} 中替换 {old}。"),
+                            Lang::ZhTw => format!("清除 {device}，啟用 autoexpand 並在儲存池 {name} 中取代 {old}。"),
+                            _ => format!("Wipes {device}, enables autoexpand, and replaces {old} in pool {name}."),
+                        },
                         device,
                         false,
                     )
@@ -2999,23 +3394,44 @@ pub fn handle_prepare_confirm(payload: &Value) -> UiActionResult {
                             existing: existing.clone(),
                             new: device.clone(),
                         },
-                        format!("Attach {device} to {existing} in {name}"),
-                        format!("Wipes {device} and attaches it as a mirror side to {existing} in {name}."),
+                        match lang {
+                            Lang::Zh => format!("在 {name} 中将 {device} 附加为 {existing} 的镜像"),
+                            Lang::ZhTw => format!("在 {name} 中將 {device} 附加為 {existing} 的鏡像"),
+                            _ => format!("Attach {device} to {existing} in {name}"),
+                        },
+                        match lang {
+                            Lang::Zh => format!("清除 {device} 并作为镜像附加到 {name} 中的 {existing}。"),
+                            Lang::ZhTw => format!("清除 {device} 並作為鏡像附加至 {name} 中的 {existing}。"),
+                            _ => format!("Wipes {device} and attaches it as a mirror side to {existing} in {name}."),
+                        },
                         device,
                         false,
                     )
                 }
-                _ => return UiActionResult::new().toast(UiTone::Danger, "Unknown operation"),
+                _ => {
+                    return UiActionResult::new().toast(
+                        UiTone::Danger,
+                        pick_zh_tw(lang, "Unknown operation", "未知操作", "未知操作"),
+                    );
+                }
             }
         }
-        _ => return UiActionResult::new().toast(UiTone::Danger, "Unknown operation"),
+        _ => {
+            return UiActionResult::new().toast(
+                UiTone::Danger,
+                pick_zh_tw(lang, "Unknown operation", "未知操作", "未知操作"),
+            );
+        }
     };
 
     if let Err(err) = action.validate() {
         return UiActionResult::new().toast(UiTone::Danger, err.message());
     }
     let Ok(action_json) = serde_json::to_string(&action) else {
-        return UiActionResult::new().toast(UiTone::Danger, "Failed to encode action");
+        return UiActionResult::new().toast(
+            UiTone::Danger,
+            pick_zh_tw(lang, "Failed to encode action", "操作编码失败", "操作編碼失敗"),
+        );
     };
 
     let mut patch = json!({
@@ -3060,50 +3476,137 @@ pub fn expected_confirm_for_action(action: &StorageAction) -> Option<String> {
     }
 }
 
-pub fn action_success_message(action: &StorageAction) -> String {
+pub fn action_success_message(action: &StorageAction, lang: Lang) -> String {
     match action {
-        StorageAction::Partition { device } => format!("Initialized GPT partition on {device}"),
-        StorageAction::Format { device, fstype, .. } => format!("Formatted {device} as {fstype}"),
+        StorageAction::Partition { device } => match lang {
+            Lang::Zh => format!("已在 {device} 上初始化 GPT 分区"),
+            Lang::ZhTw => format!("已在 {device} 上初始化 GPT 分割區"),
+            _ => format!("Initialized GPT partition on {device}"),
+        },
+        StorageAction::Format { device, fstype, .. } => match lang {
+            Lang::Zh => format!("已将 {device} 格式化为 {fstype}"),
+            Lang::ZhTw => format!("已將 {device} 格式化為 {fstype}"),
+            _ => format!("Formatted {device} as {fstype}"),
+        },
         StorageAction::Mount {
             device, mountpoint, ..
-        } => format!("Mounted {device} at {mountpoint}"),
-        StorageAction::Unmount { mountpoint } => format!("Unmounted {mountpoint}"),
-        StorageAction::CreateRaid { name, .. } => format!("Created RAID array /dev/{name}"),
-        StorageAction::AddToRaid { array, device } => format!("Added {device} to /dev/{array}"),
-        StorageAction::RemoveFromRaid { array, device } => {
-            format!("Removed {device} from /dev/{array}")
-        }
-        StorageAction::DeleteRaid { array } => format!("Deleted RAID array /dev/{array}"),
-        StorageAction::CreatePool { name, .. } => format!("Created ZFS pool {name}"),
-        StorageAction::ScrubPool { name } => format!("Started scrub on pool {name}"),
-        StorageAction::DestroyPool { name } => format!("Destroyed ZFS pool {name}"),
-        StorageAction::SmartTest { device, long } => format!(
-            "Started {} SMART self-test on {device}",
-            if *long { "long" } else { "short" }
-        ),
-        StorageAction::GrowRaid { array, device } => {
-            format!("Started growing /dev/{array} with {device}")
-        }
-        StorageAction::ExpandFilesystem { device } => format!("Expanded filesystem on {device}"),
-        StorageAction::AddToPool { name, .. } => format!("Added vdev to ZFS pool {name}"),
-        StorageAction::ReplaceInPool { name, old, new } => {
-            format!("Started replacing {old} with {new} in {name}")
-        }
+        } => match lang {
+            Lang::Zh => format!("已将 {device} 挂载到 {mountpoint}"),
+            Lang::ZhTw => format!("已將 {device} 掛載到 {mountpoint}"),
+            _ => format!("Mounted {device} at {mountpoint}"),
+        },
+        StorageAction::Unmount { mountpoint } => match lang {
+            Lang::Zh => format!("已卸载 {mountpoint}"),
+            Lang::ZhTw => format!("已卸載 {mountpoint}"),
+            _ => format!("Unmounted {mountpoint}"),
+        },
+        StorageAction::CreateRaid { name, .. } => match lang {
+            Lang::Zh => format!("已创建 RAID 阵列 /dev/{name}"),
+            Lang::ZhTw => format!("已建立 RAID 陣列 /dev/{name}"),
+            _ => format!("Created RAID array /dev/{name}"),
+        },
+        StorageAction::AddToRaid { array, device } => match lang {
+            Lang::Zh => format!("已将 {device} 添加到 /dev/{array}"),
+            Lang::ZhTw => format!("已將 {device} 新增至 /dev/{array}"),
+            _ => format!("Added {device} to /dev/{array}"),
+        },
+        StorageAction::RemoveFromRaid { array, device } => match lang {
+            Lang::Zh | Lang::ZhTw => format!("已从 /dev/{array} 移除 {device}"),
+            _ => format!("Removed {device} from /dev/{array}"),
+        },
+        StorageAction::DeleteRaid { array } => match lang {
+            Lang::Zh => format!("已删除 RAID 阵列 /dev/{array}"),
+            Lang::ZhTw => format!("已刪除 RAID 陣列 /dev/{array}"),
+            _ => format!("Deleted RAID array /dev/{array}"),
+        },
+        StorageAction::CreatePool { name, .. } => match lang {
+            Lang::Zh => format!("已创建 ZFS 存储池 {name}"),
+            Lang::ZhTw => format!("已建立 ZFS 儲存池 {name}"),
+            _ => format!("Created ZFS pool {name}"),
+        },
+        StorageAction::ScrubPool { name } => match lang {
+            Lang::Zh => format!("已开始校验存储池 {name}"),
+            Lang::ZhTw => format!("已開始校驗儲存池 {name}"),
+            _ => format!("Started scrub on pool {name}"),
+        },
+        StorageAction::DestroyPool { name } => match lang {
+            Lang::Zh => format!("已销毁 ZFS 存储池 {name}"),
+            Lang::ZhTw => format!("已銷毀 ZFS 儲存池 {name}"),
+            _ => format!("Destroyed ZFS pool {name}"),
+        },
+        StorageAction::SmartTest { device, long } => match lang {
+            Lang::Zh => format!(
+                "已在 {device} 上启动 {} SMART 自检",
+                if *long { "完整" } else { "快速" }
+            ),
+            Lang::ZhTw => format!(
+                "已在 {device} 上啟動 {} SMART 自檢",
+                if *long { "完整" } else { "快速" }
+            ),
+            _ => format!(
+                "Started {} SMART self-test on {device}",
+                if *long { "long" } else { "short" }
+            ),
+        },
+        StorageAction::GrowRaid { array, device } => match lang {
+            Lang::Zh => format!("已开始使用 {device} 扩展 /dev/{array}"),
+            Lang::ZhTw => format!("已開始使用 {device} 擴展 /dev/{array}"),
+            _ => format!("Started growing /dev/{array} with {device}"),
+        },
+        StorageAction::ExpandFilesystem { device } => match lang {
+            Lang::Zh => format!("已扩展 {device} 上的文件系统"),
+            Lang::ZhTw => format!("已擴展 {device} 上的檔案系統"),
+            _ => format!("Expanded filesystem on {device}"),
+        },
+        StorageAction::AddToPool { name, .. } => match lang {
+            Lang::Zh => format!("已向 ZFS 存储池 {name} 添加 vdev"),
+            Lang::ZhTw => format!("已向 ZFS 儲存池 {name} 新增 vdev"),
+            _ => format!("Added vdev to ZFS pool {name}"),
+        },
+        StorageAction::ReplaceInPool { name, old, new } => match lang {
+            Lang::Zh => format!("已开始在 {name} 中用 {new} 替换 {old}"),
+            Lang::ZhTw => format!("已開始在 {name} 中用 {new} 取代 {old}"),
+            _ => format!("Started replacing {old} with {new} in {name}"),
+        },
         StorageAction::AttachToPool {
             name,
             existing,
             new,
-        } => format!("Attached {new} to {existing} in {name}"),
-        StorageAction::AddSpare { name, .. } => format!("Added spare to ZFS pool {name}"),
-        StorageAction::RemoveFromPool { name, device } => {
-            format!("Removed {device} from ZFS pool {name}")
-        }
-        StorageAction::OnlineInPool { name, device } => {
-            format!("Brought {device} online in ZFS pool {name}")
-        }
-        StorageAction::GrowPartition { device } => format!("Grew partition {device}"),
-        StorageAction::Unlock { device } => format!("Unlocked LUKS container {device}"),
-        StorageAction::Lock { device } => format!("Locked LUKS container {device}"),
+        } => match lang {
+            Lang::Zh => format!("已将 {new} 附加到 {name} 中的 {existing}"),
+            Lang::ZhTw => format!("已將 {new} 附加至 {name} 中的 {existing}"),
+            _ => format!("Attached {new} to {existing} in {name}"),
+        },
+        StorageAction::AddSpare { name, .. } => match lang {
+            Lang::Zh => format!("已向 ZFS 存储池 {name} 添加热备盘"),
+            Lang::ZhTw => format!("已向 ZFS 儲存池 {name} 新增備援磁碟"),
+            _ => format!("Added spare to ZFS pool {name}"),
+        },
+        StorageAction::RemoveFromPool { name, device } => match lang {
+            Lang::Zh => format!("已从 ZFS 存储池 {name} 移除 {device}"),
+            Lang::ZhTw => format!("已從 ZFS 儲存池 {name} 移除 {device}"),
+            _ => format!("Removed {device} from ZFS pool {name}"),
+        },
+        StorageAction::OnlineInPool { name, device } => match lang {
+            Lang::Zh => format!("已将 ZFS 存储池 {name} 中的 {device} 上线"),
+            Lang::ZhTw => format!("已將 ZFS 儲存池 {name} 中的 {device} 上線"),
+            _ => format!("Brought {device} online in ZFS pool {name}"),
+        },
+        StorageAction::GrowPartition { device } => match lang {
+            Lang::Zh => format!("已扩展分区 {device}"),
+            Lang::ZhTw => format!("已擴展分割區 {device}"),
+            _ => format!("Grew partition {device}"),
+        },
+        StorageAction::Unlock { device } => match lang {
+            Lang::Zh => format!("已解锁 LUKS 容器 {device}"),
+            Lang::ZhTw => format!("已解鎖 LUKS 容器 {device}"),
+            _ => format!("Unlocked LUKS container {device}"),
+        },
+        StorageAction::Lock { device } => match lang {
+            Lang::Zh => format!("已锁定 LUKS 容器 {device}"),
+            Lang::ZhTw => format!("已鎖定 LUKS 容器 {device}"),
+            _ => format!("Locked LUKS container {device}"),
+        },
     }
 }
 
@@ -3296,14 +3799,14 @@ mod wasm_entry {
         Some((hour, minute))
     }
 
-    fn load_maintenance_rows() -> Vec<Value> {
+    fn load_maintenance_rows(lang: Lang) -> Vec<Value> {
         let Ok(rows) = schedule::list_tasks() else {
             return Vec::new();
         };
-        map_maintenance_rows(rows)
+        map_maintenance_rows(rows, lang)
     }
 
-    fn map_maintenance_rows(rows: Vec<schedule::TaskSchedule>) -> Vec<Value> {
+    fn map_maintenance_rows(rows: Vec<schedule::TaskSchedule>, lang: Lang) -> Vec<Value> {
         let mapped: Vec<ConfiguredSchedule> = rows
             .into_iter()
             .map(|r| {
@@ -3311,7 +3814,7 @@ mod wasm_entry {
                 (r.task_id, every, at_time, day, r.last_run, r.last_error)
             })
             .collect();
-        build_maintenance_rows(&mapped)
+        build_maintenance_rows(&mapped, lang)
     }
 
     fn error_code_string(err: &Error) -> String {
@@ -3381,6 +3884,17 @@ mod wasm_entry {
 
     fn is_monitor_sudo_error(err: &Error) -> bool {
         matches!(err, Error::PermissionDenied(m) if sbm_plugin_sdk::is_monitor_sudo_denied(m))
+    }
+
+    fn wipe_string(s: &mut String) {
+        // SAFETY: overwriting initialized UTF-8 bytes with valid NUL bytes before clear.
+        unsafe {
+            for b in s.as_bytes_mut() {
+                std::ptr::write_volatile(b, 0);
+            }
+        }
+        std::sync::atomic::compiler_fence(std::sync::atomic::Ordering::SeqCst);
+        s.clear();
     }
 
     fn probe_live() -> Result<ProbeOutcome, Error> {
@@ -3479,7 +3993,7 @@ mod wasm_entry {
         samples
     }
 
-    fn load_darwin_smart_ui() -> UiActionResult {
+    fn load_darwin_smart_ui(lang: Lang) -> UiActionResult {
         let probe = match exec_shell(model::SMART_PROBE_DARWIN_COMMAND) {
             Ok(out) => model::parse_health_probe(&out.stdout),
             Err(_) => HealthProbe {
@@ -3493,7 +4007,12 @@ mod wasm_entry {
         }
         if probe.disks.is_empty() {
             return patch_from(json!({
-                "unsupportedText": "No SMART-capable disks found on macOS (install smartmontools for SMART health).",
+                "unsupportedText": pick_zh_tw(
+                    lang,
+                    "No SMART-capable disks found on macOS (install smartmontools for SMART health).",
+                    "在 macOS 上未找到支持 SMART 的磁盘（请安装 smartmontools）。",
+                    "在 macOS 上找不到支援 SMART 的磁碟（請安裝 smartmontools）。",
+                ),
                 "smartLocked": false,
                 "activityNotice": "",
                 "disks": [],
@@ -3547,16 +4066,20 @@ mod wasm_entry {
             pools: Vec::new(),
             tools: vec!["smartctl".into()],
         };
-        build_view_patch(&view, &probe, None)
+        build_view_patch(&view, &probe, None, lang)
     }
 
-    fn load_full_ui() -> Result<UiActionResult, Error> {
+    fn load_full_ui(lang: Lang) -> Result<UiActionResult, Error> {
         match probe_live()? {
             ProbeOutcome::UnsupportedOs(os) if os.eq_ignore_ascii_case("darwin") => {
-                Ok(load_darwin_smart_ui())
+                Ok(load_darwin_smart_ui(lang))
             }
             ProbeOutcome::UnsupportedOs(os) => Ok(patch_from(json!({
-                "unsupportedText": format!("Storage management is only supported on Linux (detected: {os})."),
+                "unsupportedText": match lang {
+                    Lang::Zh => format!("存储管理仅支持 Linux（检测到: {os}）。"),
+                    Lang::ZhTw => format!("儲存管理僅支援 Linux（偵測到: {os}）。"),
+                    _ => format!("Storage management is only supported on Linux (detected: {os})."),
+                },
                 "smartLocked": false,
                 "activityNotice": "",
                 "disks": [],
@@ -3565,7 +4088,12 @@ mod wasm_entry {
                 "zfsPools": [],
             }))),
             ProbeOutcome::MissingLsblk => Ok(patch_from(json!({
-                "unsupportedText": "lsblk is unavailable or returned invalid JSON. Storage management requires util-linux on Linux.",
+                "unsupportedText": pick_zh_tw(
+                    lang,
+                    "lsblk is unavailable or returned invalid JSON. Storage management requires util-linux on Linux.",
+                    "lsblk 不可用或返回无效 JSON。存储管理需要 Linux 上的 util-linux。",
+                    "lsblk 無法使用或傳回無效 JSON。儲存管理需要 Linux 上的 util-linux。",
+                ),
                 "smartLocked": false,
                 "activityNotice": "",
                 "disks": [],
@@ -3575,9 +4103,9 @@ mod wasm_entry {
             }))),
             ProbeOutcome::Ready { view, user } => {
                 let health = probe_health_non_root(&view);
-                let mut res = build_view_patch(&view, &health, user.as_deref());
+                let mut res = build_view_patch(&view, &health, user.as_deref(), lang);
                 res.patch
-                    .insert("maintenanceTasks".into(), json!(load_maintenance_rows()));
+                    .insert("maintenanceTasks".into(), json!(load_maintenance_rows(lang)));
                 Ok(res)
             }
         }
@@ -3587,6 +4115,7 @@ mod wasm_entry {
         action: &StorageAction,
         passphrase: Option<&str>,
         close_sheet: bool,
+        lang: Lang,
     ) -> Result<UiActionResult, Error> {
         // Always re-probe fresh state right before executing any root mutation.
         let ProbeOutcome::Ready { view, .. } = probe_live()? else {
@@ -3595,7 +4124,15 @@ mod wasm_entry {
                 "secretPassConfirm": "",
                 "confirmInput": "",
             }))
-            .toast(UiTone::Danger, "Failed to read latest storage state");
+            .toast(
+                UiTone::Danger,
+                pick_zh_tw(
+                    lang,
+                    "Failed to read latest storage state",
+                    "读取最新存储状态失败",
+                    "讀取最新儲存狀態失敗",
+                ),
+            );
             if close_sheet {
                 res = res.effect(UiEffect::CloseSheet);
             }
@@ -3609,7 +4146,7 @@ mod wasm_entry {
             .toast(UiTone::Danger, truncate_utf8(&err.message(), 512)));
         }
 
-        let script = if action.needs_key() {
+        let mut script = if action.needs_key() {
             let Some(pw) = passphrase else {
                 return Ok(patch_from(json!({
                     "secretPass": "",
@@ -3630,12 +4167,23 @@ mod wasm_entry {
         } else {
             match action.script() {
                 Ok(s) => s,
-                Err(e) => return Ok(UiActionResult::new().toast(UiTone::Danger, e.message())),
+                Err(e) => {
+                    return Ok(patch_from(json!({
+                        "secretPass": "",
+                        "secretPassConfirm": "",
+                    }))
+                    .toast(UiTone::Danger, e.message()));
+                }
             }
         };
 
-        let out = match exec_root_shell(&script) {
+        let exec_res = exec_root_shell(&script);
+        wipe_string(&mut script);
+        let out = match exec_res {
             Ok(out) => out,
+            // TODO: WIT `ui::action` returns `Result<String, Error>` with no patch channel
+            // on `Err`, so host-side `secretPass`/`secretPassConfirm` cannot be cleared here
+            // without breaking Monitor's `AppSudoDialog` retry flow.
             Err(err) if is_monitor_sudo_error(&err) => return Err(err),
             Err(err) => {
                 return Ok(patch_from(json!({
@@ -3644,7 +4192,14 @@ mod wasm_entry {
                 }))
                 .toast(
                     UiTone::Danger,
-                    truncate_utf8(&format!("Action failed: {err:?}"), 512),
+                    truncate_utf8(
+                        &match lang {
+                            Lang::Zh => format!("操作失败: {err:?}"),
+                            Lang::ZhTw => format!("操作失敗: {err:?}"),
+                            _ => format!("Action failed: {err:?}"),
+                        },
+                        512,
+                    ),
                 ));
             }
         };
@@ -3655,7 +4210,11 @@ mod wasm_entry {
             } else if !out.stdout.trim().is_empty() {
                 out.stdout.trim().to_string()
             } else {
-                format!("Command exited with code {}", out.code)
+                match lang {
+                    Lang::Zh => format!("命令退出，状态码 {}", out.code),
+                    Lang::ZhTw => format!("命令退出，狀態碼 {}", out.code),
+                    _ => format!("Command exited with code {}", out.code),
+                }
             };
             return Ok(patch_from(json!({
                 "secretPass": "",
@@ -3664,7 +4223,7 @@ mod wasm_entry {
             .toast(UiTone::Danger, truncate_utf8(&msg, 512)));
         }
 
-        let mut res = load_full_ui()?;
+        let mut res = load_full_ui(lang)?;
         res.patch.insert("secretPass".into(), json!(""));
         res.patch.insert("secretPassConfirm".into(), json!(""));
         res.patch.insert("confirmInput".into(), json!(""));
@@ -3674,7 +4233,7 @@ mod wasm_entry {
         }
         Ok(res.toast(
             UiTone::Success,
-            truncate_utf8(&action_success_message(action), 512),
+            truncate_utf8(&action_success_message(action, lang), 512),
         ))
     }
 
@@ -3739,10 +4298,11 @@ mod wasm_entry {
         }
 
         fn action(action_id: String, payload_json: String) -> Result<String, Error> {
+            let lang = Lang::from_tag(&sbm::app::host::locale());
             let payload: Value =
                 serde_json::from_str(&payload_json).unwrap_or(Value::Object(Default::default()));
             let result = match action_id.as_str() {
-                "load" => load_full_ui()?,
+                "load" => load_full_ui(lang)?,
                 "load_health" => {
                     let root_out = match exec_root_shell(model::HEALTH_ROOT_COMMAND) {
                         Ok(o) => o,
@@ -3751,7 +4311,14 @@ mod wasm_entry {
                             return UiActionResult::new()
                                 .toast(
                                     UiTone::Warning,
-                                    truncate_utf8(&format!("SMART read skipped: {err:?}"), 512),
+                                    truncate_utf8(
+                                        &match lang {
+                                            Lang::Zh => format!("已跳过 SMART 读取: {err:?}"),
+                                            Lang::ZhTw => format!("已略過 SMART 讀取: {err:?}"),
+                                            _ => format!("SMART read skipped: {err:?}"),
+                                        },
+                                        512,
+                                    ),
                                 )
                                 .to_json()
                                 .map_err(|e| Error::Internal(e.to_string()));
@@ -3768,22 +4335,33 @@ mod wasm_entry {
                     cache_smart_reading(&health.disks);
                     match probe_live()? {
                         ProbeOutcome::Ready { view, user } => {
-                            let mut res = build_view_patch(&view, &health, user.as_deref());
+                            let mut res = build_view_patch(&view, &health, user.as_deref(), lang);
                             res.patch.insert(
                                 "maintenanceTasks".into(),
-                                json!(load_maintenance_rows()),
+                                json!(load_maintenance_rows(lang)),
                             );
-                            res.toast(UiTone::Success, "SMART disk health updated")
+                            res.toast(
+                                UiTone::Success,
+                                pick_zh_tw(
+                                    lang,
+                                    "SMART disk health updated",
+                                    "SMART 磁盘健康状态已更新",
+                                    "SMART 磁碟健康狀態已更新",
+                                ),
+                            )
                         }
-                        _ => load_full_ui()?,
+                        _ => load_full_ui(lang)?,
                     }
                 }
-                "open_schedule" => handle_open_schedule(&payload),
+                "open_schedule" => handle_open_schedule(&payload, lang),
                 "save_schedule" => {
                     let task_id = str_field(&payload, "activeDevice");
                     if Maintenance::from_id(task_id).is_none() {
                         return UiActionResult::new()
-                            .toast(UiTone::Warning, "Unknown maintenance task")
+                            .toast(
+                                UiTone::Warning,
+                                pick_zh_tw(lang, "Unknown maintenance task", "未知维护任务", "未知維護工作"),
+                            )
                             .to_json()
                             .map_err(|e| Error::Internal(e.to_string()));
                     }
@@ -3793,13 +4371,24 @@ mod wasm_entry {
                         "weekly" => {
                             let Some((hour, minute)) = parse_hhmm(at_time) else {
                                 return UiActionResult::new()
-                                    .toast(UiTone::Warning, "Invalid time (HH:MM)")
+                                    .toast(
+                                        UiTone::Warning,
+                                        pick_zh_tw(lang, "Invalid time (HH:MM)", "无效时间 (HH:MM)", "無效時間 (HH:MM)"),
+                                    )
                                     .to_json()
                                     .map_err(|e| Error::Internal(e.to_string()));
                             };
-                            let Ok(weekday) = str_field(&payload, "formatLabel").trim().parse::<u8>() else {
+                            let Some(weekday) = str_field(&payload, "formatLabel")
+                                .trim()
+                                .parse::<u8>()
+                                .ok()
+                                .filter(|&d| d <= 6)
+                            else {
                                 return UiActionResult::new()
-                                    .toast(UiTone::Warning, "Invalid day")
+                                    .toast(
+                                        UiTone::Warning,
+                                        pick_zh_tw(lang, "Invalid day of week (0-6)", "无效星期 (0-6)", "無效星期 (0-6)"),
+                                    )
                                     .to_json()
                                     .map_err(|e| Error::Internal(e.to_string()));
                             };
@@ -3812,13 +4401,24 @@ mod wasm_entry {
                         "monthly" => {
                             let Some((hour, minute)) = parse_hhmm(at_time) else {
                                 return UiActionResult::new()
-                                    .toast(UiTone::Warning, "Invalid time (HH:MM)")
+                                    .toast(
+                                        UiTone::Warning,
+                                        pick_zh_tw(lang, "Invalid time (HH:MM)", "无效时间 (HH:MM)", "無效時間 (HH:MM)"),
+                                    )
                                     .to_json()
                                     .map_err(|e| Error::Internal(e.to_string()));
                             };
-                            let Ok(day) = str_field(&payload, "mountPoint").trim().parse::<u8>() else {
+                            let Some(day) = str_field(&payload, "mountPoint")
+                                .trim()
+                                .parse::<u8>()
+                                .ok()
+                                .filter(|&d| (1..=28).contains(&d))
+                            else {
                                 return UiActionResult::new()
-                                    .toast(UiTone::Warning, "Invalid day")
+                                    .toast(
+                                        UiTone::Warning,
+                                        pick_zh_tw(lang, "Invalid day of month (1-28)", "无效日期 (1-28)", "無效日期 (1-28)"),
+                                    )
                                     .to_json()
                                     .map_err(|e| Error::Internal(e.to_string()));
                             };
@@ -3828,35 +4428,75 @@ mod wasm_entry {
                                 minute,
                             }))
                         }
-                        _ => None,
+                        "off" => None,
+                        _ => {
+                            return UiActionResult::new()
+                                .toast(
+                                    UiTone::Warning,
+                                    pick_zh_tw(
+                                        lang,
+                                        "Invalid schedule cadence",
+                                        "无效的维护频率",
+                                        "無效的維護頻率",
+                                    ),
+                                )
+                                .to_json()
+                                .map_err(|e| Error::Internal(e.to_string()));
+                        }
                     };
                     match schedule::set(task_id, cadence) {
                         Ok(rows) => patch_from(json!({
-                            "maintenanceTasks": map_maintenance_rows(rows),
+                            "maintenanceTasks": map_maintenance_rows(rows, lang),
                         }))
                         .effect(UiEffect::CloseSheet)
-                        .toast(UiTone::Success, "Maintenance schedule saved"),
-                        Err(err) => UiActionResult::new().toast(
-                            UiTone::Danger,
-                            truncate_utf8(&format!("Schedule failed: {}", error_code_string(&err)), 512),
+                        .toast(
+                            UiTone::Success,
+                            pick_zh_tw(lang, "Maintenance schedule saved", "维护计划已保存", "維護排程已儲存"),
                         ),
+                        Err(err) => {
+                            let reason = error_code_string(&err);
+                            UiActionResult::new().toast(
+                                UiTone::Danger,
+                                truncate_utf8(
+                                    &match lang {
+                                        Lang::Zh => format!("计划保存失败: {reason}"),
+                                        Lang::ZhTw => format!("排程儲存失敗: {reason}"),
+                                        _ => format!("Schedule failed: {reason}"),
+                                    },
+                                    512,
+                                ),
+                            )
+                        }
                     }
                 }
                 "run_maintenance" => {
                     let task_id = str_field(&payload, "taskId");
                     let outcome = schedule::run_now(task_id);
-                    let rows = load_maintenance_rows();
+                    let rows = load_maintenance_rows(lang);
                     match outcome {
                         Ok(()) => patch_from(json!({
                             "maintenanceTasks": rows,
                         }))
-                        .toast(UiTone::Success, "Maintenance task started"),
+                        .toast(
+                            UiTone::Success,
+                            pick_zh_tw(lang, "Maintenance task started", "维护任务已启动", "維護工作已啟動"),
+                        ),
                         Err(err) => {
                             let reason = error_code_string(&err);
                             let msg = if reason == "sudoNeedsPassword" {
-                                "Unattended run requires root or NOPASSWD sudoers".to_string()
+                                pick_zh_tw(
+                                    lang,
+                                    "Unattended run requires root or NOPASSWD sudoers",
+                                    "后台运行需要 root 或 NOPASSWD sudoers 配置",
+                                    "背景執行需要 root 或 NOPASSWD sudoers 設定",
+                                )
+                                .to_string()
                             } else {
-                                format!("Maintenance failed: {reason}")
+                                match lang {
+                                    Lang::Zh => format!("维护任务失败: {reason}"),
+                                    Lang::ZhTw => format!("維護工作失敗: {reason}"),
+                                    _ => format!("Maintenance failed: {reason}"),
+                                }
                             };
                             patch_from(json!({
                                 "maintenanceTasks": rows,
@@ -3865,19 +4505,19 @@ mod wasm_entry {
                         }
                     }
                 }
-                "open_disk" => handle_open_disk(&payload),
-                "open_volume" => handle_open_volume(&payload),
+                "open_disk" => handle_open_disk(&payload, lang),
+                "open_volume" => handle_open_volume(&payload, lang),
                 "open_mount" => handle_open_mount(&payload),
                 "open_format" => handle_open_format(&payload),
                 "open_unlock" => handle_open_unlock(&payload),
-                "open_raid" => handle_open_raid(&payload),
-                "open_create_raid" => handle_open_create_raid(&payload),
-                "open_pool" => handle_open_pool(&payload),
-                "open_vdev" => handle_open_vdev(&payload),
-                "open_pool_form" => handle_open_pool_form(&payload),
-                "open_pick_device" => handle_open_pick_device(&payload),
-                "toggle_device" => handle_toggle_device(&payload),
-                "prepare_confirm" => handle_prepare_confirm(&payload),
+                "open_raid" => handle_open_raid(&payload, lang),
+                "open_create_raid" => handle_open_create_raid(&payload, lang),
+                "open_pool" => handle_open_pool(&payload, lang),
+                "open_vdev" => handle_open_vdev(&payload, lang),
+                "open_pool_form" => handle_open_pool_form(&payload, lang),
+                "open_pick_device" => handle_open_pick_device(&payload, lang),
+                "toggle_device" => handle_toggle_device(&payload, lang),
+                "prepare_confirm" => handle_prepare_confirm(&payload, lang),
                 "smart_test" => {
                     let device = {
                         let d = str_field(&payload, "device");
@@ -3893,6 +4533,7 @@ mod wasm_entry {
                         &StorageAction::SmartTest { device, long },
                         None,
                         from_sheet,
+                        lang,
                     )?
                 }
                 "scrub_pool" => {
@@ -3905,7 +4546,7 @@ mod wasm_entry {
                         }
                     };
                     let from_sheet = bool_field(&payload, "fromSheet");
-                    run_checked_action(&StorageAction::ScrubPool { name }, None, from_sheet)?
+                    run_checked_action(&StorageAction::ScrubPool { name }, None, from_sheet, lang)?
                 }
                 "exec_direct" => {
                     let op = str_field(&payload, "op");
@@ -3965,12 +4606,15 @@ mod wasm_entry {
                         ),
                         _ => {
                             return UiActionResult::new()
-                                .toast(UiTone::Danger, "Unknown storage operation")
+                                .toast(
+                                    UiTone::Danger,
+                                    pick_zh_tw(lang, "Unknown storage operation", "未知存储操作", "未知儲存操作"),
+                                )
                                 .to_json()
                                 .map_err(|e| Error::Internal(e.to_string()));
                         }
                     };
-                    run_checked_action(&action, pw, true)?
+                    run_checked_action(&action, pw, true, lang)?
                 }
                 "execute_confirmed" => {
                     let Ok(action) = serde_json::from_str::<StorageAction>(str_field(
@@ -3983,7 +4627,10 @@ mod wasm_entry {
                             "confirmInput": "",
                         }))
                         .effect(UiEffect::CloseSheet)
-                        .toast(UiTone::Danger, "Invalid pending storage action")
+                        .toast(
+                            UiTone::Danger,
+                            pick_zh_tw(lang, "Invalid pending storage action", "待执行的存储操作无效", "待執行的儲存操作無效"),
+                        )
                         .to_json()
                         .map_err(|e| Error::Internal(e.to_string()));
                     };
@@ -3994,7 +4641,10 @@ mod wasm_entry {
                             "confirmInput": "",
                         }))
                         .effect(UiEffect::CloseSheet)
-                        .toast(UiTone::Danger, "Action does not support confirmation")
+                        .toast(
+                            UiTone::Danger,
+                            pick_zh_tw(lang, "Action does not support confirmation", "此操作不支持确认", "此操作不支援確認"),
+                        )
                         .to_json()
                         .map_err(|e| Error::Internal(e.to_string()));
                     };
@@ -4003,7 +4653,11 @@ mod wasm_entry {
                         return UiActionResult::new()
                             .toast(
                                 UiTone::Warning,
-                                format!("Type '{expected}' exactly to confirm"),
+                                match lang {
+                                    Lang::Zh => format!("请输入 '{expected}' 以确认"),
+                                    Lang::ZhTw => format!("請輸入 '{expected}' 以確認"),
+                                    _ => format!("Type '{expected}' exactly to confirm"),
+                                },
                             )
                             .to_json()
                             .map_err(|e| Error::Internal(e.to_string()));
@@ -4011,14 +4665,20 @@ mod wasm_entry {
                     let pw = action
                         .needs_key()
                         .then(|| str_field(&payload, "secretPass"));
-                    let mut res = run_checked_action(&action, pw, true)?;
+                    let mut res = run_checked_action(&action, pw, true, lang)?;
                     res.patch.insert("secretPass".into(), json!(""));
                     res.patch.insert("secretPassConfirm".into(), json!(""));
                     res.patch.insert("confirmInput".into(), json!(""));
                     res
                 }
-                _ => UiActionResult::new()
-                    .toast(UiTone::Warning, format!("Unknown action: {action_id}")),
+                _ => UiActionResult::new().toast(
+                    UiTone::Warning,
+                    match lang {
+                        Lang::Zh => format!("未知操作: {action_id}"),
+                        Lang::ZhTw => format!("未知操作: {action_id}"),
+                        _ => format!("Unknown action: {action_id}"),
+                    },
+                ),
             };
             result
                 .to_json()
@@ -4045,7 +4705,7 @@ mod wasm_entry {
                             .iter()
                             .filter(|p| !p.health.eq_ignore_ascii_case("ONLINE"))
                             .count();
-                    let smart_badge = cached_smart_summary_badge();
+                    let smart_badge = cached_smart_summary_badge(lang);
                     let mut badge_row = vec![
                         UiNode::Badge {
                             text: match lang {
@@ -4096,11 +4756,11 @@ mod wasm_entry {
                     }
                     UiNode::column(8.0, children)
                 }
-                ProbeOutcome::UnsupportedOs(_) => match cached_smart_summary_badge() {
+                ProbeOutcome::UnsupportedOs(_) => match cached_smart_summary_badge(lang) {
                     Some(sb) => UiNode::row(8.0, vec![sb]),
                     None => UiNode::Hidden,
                 },
-                ProbeOutcome::MissingLsblk => match cached_smart_summary_badge() {
+                ProbeOutcome::MissingLsblk => match cached_smart_summary_badge(lang) {
                     Some(sb) => UiNode::row(8.0, vec![sb]),
                     None => UiNode::Text {
                         text: pick_zh_tw(lang, "lsblk unavailable", "lsblk 不可用", "lsblk 無法使用").into(),
@@ -4115,7 +4775,7 @@ mod wasm_entry {
         }
     }
 
-    fn cached_smart_summary_badge() -> Option<UiNode> {
+    fn cached_smart_summary_badge(lang: Lang) -> Option<UiNode> {
         let samples = metrics::query_latest("plugin.serverbox.storage.smart_").ok()?;
         let mut healthy = 0u64;
         let mut warning = 0u64;
@@ -4158,11 +4818,32 @@ mod wasm_entry {
             .map(|t| format!(" · {:.0}°C", t))
             .unwrap_or_default();
         let (label, tone) = if failed > 0 {
-            (format!("SMART fail ({failed}){temp_suffix}"), UiTone::Danger)
+            (
+                match lang {
+                    Lang::Zh => format!("SMART 故障 ({failed}){temp_suffix}"),
+                    Lang::ZhTw => format!("SMART 故障 ({failed}){temp_suffix}"),
+                    _ => format!("SMART fail ({failed}){temp_suffix}"),
+                },
+                UiTone::Danger,
+            )
         } else if warning > 0 {
-            (format!("SMART wear ({warning}){temp_suffix}"), UiTone::Warning)
+            (
+                match lang {
+                    Lang::Zh => format!("SMART 损耗 ({warning}){temp_suffix}"),
+                    Lang::ZhTw => format!("SMART 損耗 ({warning}){temp_suffix}"),
+                    _ => format!("SMART wear ({warning}){temp_suffix}"),
+                },
+                UiTone::Warning,
+            )
         } else {
-            (format!("SMART pass ({healthy}){temp_suffix}"), UiTone::Success)
+            (
+                match lang {
+                    Lang::Zh => format!("SMART 正常 ({healthy}){temp_suffix}"),
+                    Lang::ZhTw => format!("SMART 正常 ({healthy}){temp_suffix}"),
+                    _ => format!("SMART pass ({healthy}){temp_suffix}"),
+                },
+                UiTone::Success,
+            )
         };
         Some(UiNode::Badge {
             text: label,
@@ -4582,7 +5263,7 @@ cryptsetup
             disks: Vec::new(),
             locked: true,
         };
-        let patch = build_view_patch(&view, &health, user.as_deref());
+        let patch = build_view_patch(&view, &health, user.as_deref(), Lang::En);
         assert_eq!(patch.patch["diskCountText"], json!("2"));
         assert_eq!(patch.patch["mountedCountText"], json!("1"));
         assert_eq!(patch.patch["smartLocked"], json!(true));
@@ -4595,7 +5276,7 @@ cryptsetup
             "__value": true,
             "selectedDevices": [],
             "viewJson": view_json,
-        }));
+        }), Lang::En);
         assert_eq!(r1.patch["selectedDevices"], json!(["/dev/sdb"]));
 
         let r2 = handle_toggle_device(&json!({
@@ -4603,7 +5284,7 @@ cryptsetup
             "__value": true,
             "selectedDevices": ["/dev/sdb"],
             "viewJson": view_json,
-        }));
+        }), Lang::En);
         assert!(!r2.patch.contains_key("selectedDevices"));
         assert!(!r2.effects.is_empty());
     }

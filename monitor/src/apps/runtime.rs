@@ -6,7 +6,7 @@
 //! [`AppHost`] against Monitor's local machine services (`exec`, `sudo`,
 //! `stores`, `stacks`, `agent`, `reqwest`, `Job`).
 
-use std::path::Path;
+use std::path::{Component, Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
@@ -23,6 +23,7 @@ use serde_json::Value;
 use tokio::sync::{mpsc, watch};
 use zeroize::Zeroizing;
 
+use super::AppJob;
 use crate::agent_mode::command::{self, Spec, Stream};
 use crate::api::server::AppState;
 use crate::stacks::job::Job;
@@ -287,9 +288,9 @@ impl Backend {
         let permissions = ctx.grant.permissions.clone();
         let mut _cancel_guard = AbortOnDrop(None);
         let cancel_rx = if kind == Kind::Job
-            && let Some(job) = &ctx.job
+            && let Some(app_job) = &ctx.app_job
         {
-            let token = job.cancel_token();
+            let token = app_job.job.cancel_token();
             let (tx, rx) = watch::channel(token.is_cancelled());
             let handle = tokio::spawn(async move {
                 token.cancelled().await;
@@ -878,7 +879,10 @@ fn machine_access(permissions: &[String], reach: &Result<(), String>) -> Result<
 pub struct Ctx {
     grant: Grant,
     password: Option<Zeroizing<String>>,
-    job: Option<Arc<Job>>,
+    app_job: Option<Arc<AppJob>>,
+    /// Lifecycle epoch captured when preparing the request so uninstall or
+    /// replacement stops in-flight calls from recreating dirs or writing state.
+    expected_epoch: u64,
     /// Optional override capping script execution wall time (e.g. for hooks).
     script_cap: Option<Duration>,
     /// The job's private files, removed automatically when `Ctx` drops.
@@ -887,23 +891,44 @@ pub struct Ctx {
 }
 
 impl Ctx {
-    /// For a call ([job] none) or a job; [password] is sudo's, when the
+    /// For a call ([app_job] none) or a job; [password] is sudo's, when the
     /// caller gave one.
-    pub fn new(grant: Grant, password: Option<Zeroizing<String>>, job: Option<Arc<Job>>) -> Self {
+    pub fn new(
+        grant: Grant,
+        password: Option<Zeroizing<String>>,
+        app_job: Option<Arc<AppJob>>,
+        expected_epoch: u64,
+    ) -> Self {
         Self {
             grant,
             password,
-            job,
+            app_job,
+            expected_epoch,
             script_cap: None,
             #[cfg(unix)]
             private: Mutex::new(Vec::new()),
         }
     }
 
-    /// The same, for [job]: its lines, its cancel.
-    pub fn with_job(mut self, job: Arc<Job>) -> Self {
-        self.job = Some(job);
+    /// The same, for [app_job]: its lines, output tracking, and cancel.
+    pub fn with_job(mut self, app_job: Arc<AppJob>) -> Self {
+        self.app_job = Some(app_job);
         self
+    }
+
+    fn job(&self) -> Option<&Arc<Job>> {
+        self.app_job.as_ref().map(|j| &j.job)
+    }
+
+    fn check_alive(&self) -> Result<(), AppError> {
+        if self.grant.state.apps.probe_app_epoch(&self.grant.app) != self.expected_epoch {
+            return Err(AppError::Cancelled);
+        }
+        Ok(())
+    }
+
+    pub fn expected_epoch(&self) -> u64 {
+        self.expected_epoch
     }
 
     /// Whether this invocation has both approved `status` permission and an
@@ -916,12 +941,25 @@ impl Ctx {
         if let Some(cap) = self.script_cap {
             return cap;
         }
-        if self.job.is_some() { JOB_SCRIPT_TIMEOUT } else { CALL_WALL }
+        if self.app_job.is_some() { JOB_SCRIPT_TIMEOUT } else { CALL_WALL }
     }
 
     fn cancel(&self) -> fl_pi_llm::host::Cancel {
-        self.job.as_ref().map(|j| j.cancel_token()).unwrap_or_default()
+        self.job().map(|j| j.cancel_token()).unwrap_or_default()
     }
+}
+
+/// Writes [script] to a `0600` private file (auto-removed on drop) so secrets
+/// never appear in `/proc/<pid>/cmdline` or sudo logs.
+#[cfg(unix)]
+fn private_script_invocation(
+    script: &str,
+) -> Result<(crate::api::machine::PrivateScript, String), AppError> {
+    let file = crate::api::machine::PrivateScript::write(script)
+        .map_err(|e| AppError::Internal(e.to_string()))?;
+    let path = file.path().to_string_lossy();
+    let cmd = format!("sh {}", sbm_parser::script::shell_quote_unix(&path));
+    Ok((file, cmd))
 }
 
 /// Runs [script] as the account, or as root with [password] (`sudo -S`, an
@@ -1024,6 +1062,9 @@ async fn download(mut url: reqwest::Url, limit: Duration) -> Result<reqwest::Res
     for _ in 0..=5 {
         let was_https = url.scheme() == "https";
         let left = deadline.saturating_duration_since(Instant::now());
+        if left.is_zero() {
+            return Err(AppError::DeadlineExceeded);
+        }
         let response = http_clients()?.for_url(&url).get(url.clone()).timeout(left).send().await.map_err(send_error)?;
         let next = response.headers().get(reqwest::header::LOCATION).and_then(|l| l.to_str().ok());
         match next {
@@ -1077,7 +1118,7 @@ async fn send(r: wit_http::Request, default_timeout: Option<Duration>) -> Result
 async fn body(mut response: reqwest::Response, max: usize) -> Result<Vec<u8>, AppError> {
     let mut out = Vec::new();
     while let Some(chunk) = response.chunk().await.map_err(send_error)? {
-        if out.len() + chunk.len() > max {
+        if out.len().saturating_add(chunk.len()) > max {
             return Err(AppError::Unavailable("tooLarge".into()));
         }
         out.extend_from_slice(&chunk);
@@ -1085,10 +1126,46 @@ async fn body(mut response: reqwest::Response, max: usize) -> Result<Vec<u8>, Ap
     Ok(out)
 }
 
+/// Canonicalizes [path], or when it does not exist yet (`NotFound`), walks up
+/// to the nearest existing ancestor, canonicalizes it, and rejoins the missing
+/// tail. Returns `None` (fail closed) for dangling symlinks, non-`Normal` tail
+/// components (such as `..` or `.`), empty results, or unexpected I/O errors.
+fn canonicalize_or_existing_ancestor(path: &Path) -> Option<PathBuf> {
+    let mut tail = Vec::new();
+    let mut cursor = path;
+    let anchor = loop {
+        match std::fs::canonicalize(cursor) {
+            Ok(canonical) => break canonical,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                // Dangling symlinks report NotFound on canonicalize; fail closed
+                // because their target cannot be verified.
+                if std::fs::symlink_metadata(cursor).is_ok() {
+                    return None;
+                }
+                let Some(Component::Normal(name)) = cursor.components().next_back() else {
+                    return None;
+                };
+                let parent = cursor.parent()?;
+                tail.push(name.to_os_string());
+                cursor = parent;
+            }
+            Err(_) => return None,
+        }
+    };
+    let mut resolved = anchor;
+    for name in tail.into_iter().rev() {
+        resolved.push(name);
+    }
+    if resolved.as_os_str().is_empty() {
+        return None;
+    }
+    Some(resolved)
+}
+
 #[async_trait]
 impl AppHost for Ctx {
     fn resident_key(&self) -> Option<String> {
-        if self.job.is_some() || self.password.is_some() || self.grant.reach.is_err() {
+        if self.app_job.is_some() || self.password.is_some() || self.grant.reach.is_err() {
             None
         } else {
             Some(format!("{}\0{}", self.grant.app, self.grant.user))
@@ -1113,10 +1190,15 @@ impl AppHost for Ctx {
         expected_plugin_epoch: Option<u64>,
         samples: Vec<sbm_app_runtime::metrics::MetricSample>,
     ) {
+        if self.check_alive().is_err() {
+            return;
+        }
         persist_checked(&self.grant.state, plugin_id, expected_plugin_epoch, &samples).await;
     }
 
     fn check_permission(&self, _perm: &str) -> Result<(), AppError> {
+        // Gate `store` and `series` by transport reach too so plugin-persisted
+        // state cannot be read or mutated over insecure transport.
         self.grant.reach.clone().map_err(AppError::PermissionDenied)
     }
 
@@ -1134,15 +1216,25 @@ impl AppHost for Ctx {
     }
 
     async fn exec(&self, script: String, stdin: Option<Vec<u8>>) -> Result<ExecOutput, AppError> {
+        self.check_alive()?;
         let stdin = stdin.map(String::from_utf8).transpose().map_err(|_| AppError::InvalidArgument("stdin: UTF-8 text".into()))?;
         let state = self.grant.state.clone();
         // A listing (packages, kernels) is longer than `/exec`'s own cap, while
         // hooks still cap wall time via `script_timeout()`.
         let mut limits = crate::api::machine::at_least(&state.remote_access.exec, MAX_OUTPUT);
         limits.timeout = limits.timeout.min(self.script_timeout());
-        let out = crate::api::exec::run(&script, stdin.as_deref(), None, &limits)
-            .await
-            .map_err(|e| AppError::Internal(e.to_string()))?;
+        let cancel = self.cancel();
+        if cancel.is_cancelled() {
+            return Err(AppError::Cancelled);
+        }
+        let out = tokio::select! {
+            res = crate::api::exec::run(&script, stdin.as_deref(), None, &limits) => {
+                res.map_err(|e| AppError::Internal(e.to_string()))?
+            }
+            _ = cancel.cancelled() => {
+                return Err(AppError::Cancelled);
+            }
+        };
         if out.timed_out {
             return Err(AppError::DeadlineExceeded);
         }
@@ -1150,17 +1242,10 @@ impl AppHost for Ctx {
     }
 
     async fn exec_root(&self, script: String) -> Result<ExecOutput, AppError> {
+        self.check_alive()?;
         let password = self.password.clone().ok_or_else(|| AppError::PermissionDenied("sudo".into()))?;
         #[cfg(unix)]
-        let (_private, invocation) = {
-            // Write script to a 0600 private file (auto-removed on drop) so secrets
-            // (e.g. chpasswd heredocs) never appear in /proc/<pid>/cmdline or sudo logs.
-            let file = crate::api::machine::PrivateScript::write(&script)
-                .map_err(|e| AppError::Internal(e.to_string()))?;
-            let path = file.path().to_string_lossy();
-            let cmd = format!("sh {}", sbm_parser::script::shell_quote_unix(&path));
-            (file, cmd)
-        };
+        let (_private, invocation) = private_script_invocation(&script)?;
         #[cfg(not(unix))]
         let invocation = script;
         let (mut stdout, mut stderr) = (Vec::new(), Vec::new());
@@ -1184,6 +1269,7 @@ impl AppHost for Ctx {
     }
 
     async fn store_get(&self, bucket: String, key: String) -> Result<Option<Vec<u8>>, AppError> {
+        self.check_alive()?;
         self.grant
             .state
             .apps
@@ -1199,6 +1285,7 @@ impl AppHost for Ctx {
         value: Vec<u8>,
         ttl_secs: Option<u32>,
     ) -> Result<(), AppError> {
+        self.check_alive()?;
         self.grant
             .state
             .apps
@@ -1208,6 +1295,7 @@ impl AppHost for Ctx {
     }
 
     async fn store_delete(&self, bucket: String, key: String) -> Result<(), AppError> {
+        self.check_alive()?;
         self.grant
             .state
             .apps
@@ -1217,6 +1305,7 @@ impl AppHost for Ctx {
     }
 
     async fn store_clear_bucket(&self, bucket: String) -> Result<u64, AppError> {
+        self.check_alive()?;
         self.grant
             .state
             .apps
@@ -1231,6 +1320,7 @@ impl AppHost for Ctx {
         prefix: Option<String>,
         limit: u32,
     ) -> Result<Vec<sbm_app_runtime::runtime::StoreEntry>, AppError> {
+        self.check_alive()?;
         self.grant
             .state
             .apps
@@ -1245,6 +1335,7 @@ impl AppHost for Ctx {
         labels: Vec<(String, String)>,
         points: Vec<sbm_app_runtime::metrics::SeriesPoint>,
     ) -> Result<(), AppError> {
+        self.check_alive()?;
         self.grant
             .state
             .apps
@@ -1261,6 +1352,7 @@ impl AppHost for Ctx {
         to_ms: u64,
         max_points: u32,
     ) -> Result<Vec<sbm_app_runtime::metrics::SeriesPoint>, AppError> {
+        self.check_alive()?;
         self.grant
             .state
             .apps
@@ -1277,6 +1369,7 @@ impl AppHost for Ctx {
     }
 
     async fn series_delete(&self, series: String) -> Result<u64, AppError> {
+        self.check_alive()?;
         self.grant
             .state
             .apps
@@ -1286,6 +1379,7 @@ impl AppHost for Ctx {
     }
 
     async fn store_usage(&self) -> Result<sbm_app_runtime::runtime::StoreUsage, AppError> {
+        self.check_alive()?;
         self.grant.state.apps.stores.usage(&self.grant.app).await
     }
 
@@ -1298,9 +1392,13 @@ impl AppHost for Ctx {
 
     async fn data_dir(&self) -> Result<String, AppError> {
         self.grant.knows_machine()?;
-        let (apps, app) = (self.grant.state.apps.clone(), self.grant.app.clone());
-        let dir = tokio::task::spawn_blocking(move || apps.data_dir(&app)).await.map_err(|e| AppError::Internal(e.to_string()))?;
-        dir.map(|d| d.to_string_lossy().into_owned()).map_err(|e| AppError::Internal(e.to_string()))
+        self.check_alive()?;
+        let (apps, app, epoch) = (self.grant.state.apps.clone(), self.grant.app.clone(), self.expected_epoch);
+        let dir = tokio::task::spawn_blocking(move || apps.data_dir_if_epoch(&app, epoch))
+            .await
+            .map_err(|e| AppError::Internal(e.to_string()))?
+            .map_err(|e| AppError::Internal(e.to_string()))?;
+        dir.map(|d| d.to_string_lossy().into_owned()).ok_or(AppError::Cancelled)
     }
 
     async fn http_fetch(&self, request: wit_http::Request) -> Result<wit_http::Response, AppError> {
@@ -1329,6 +1427,7 @@ impl AppHost for Ctx {
         }
         // The file lands in, and its path names, the app's own folder.
         self.grant.knows_machine()?;
+        self.check_alive()?;
         let mut response = download(http_url(&url)?, Duration::from_secs(600)).await?;
         if !response.status().is_success() {
             return Err(AppError::Unavailable(format!("HTTP {}", response.status().as_u16())));
@@ -1336,11 +1435,12 @@ impl AppHost for Ctx {
         if response.content_length().is_some_and(|len| len > MAX_DOWNLOAD as u64) {
             return Err(AppError::Unavailable("tooLarge".into()));
         }
-        let (apps, app) = (self.grant.state.apps.clone(), self.grant.app.clone());
-        let dir = tokio::task::spawn_blocking(move || apps.data_dir(&app))
+        let (apps, app, epoch) = (self.grant.state.apps.clone(), self.grant.app.clone(), self.expected_epoch);
+        let dir = tokio::task::spawn_blocking(move || apps.data_dir_if_epoch(&app, epoch))
             .await
             .map_err(|e| AppError::Internal(e.to_string()))?
-            .map_err(|e| AppError::Internal(e.to_string()))?;
+            .map_err(|e| AppError::Internal(e.to_string()))?
+            .ok_or(AppError::Cancelled)?;
 
         static DOWNLOAD_SEQ: AtomicU64 = AtomicU64::new(1);
         let seq = DOWNLOAD_SEQ.fetch_add(1, Ordering::Relaxed);
@@ -1380,6 +1480,7 @@ impl AppHost for Ctx {
         if digest != sha256 {
             return Err(AppError::FailedPrecondition(format!("sha256 {digest}")));
         }
+        self.check_alive()?;
         tokio::fs::rename(&part, &path).await.map_err(|e| AppError::Internal(e.to_string()))?;
         part_guard.0 = None;
         Ok(path.to_string_lossy().into_owned())
@@ -1389,14 +1490,11 @@ impl AppHost for Ctx {
         if self.grant.knows_machine().is_err() {
             return true;
         }
-        let canonical = tokio::task::spawn_blocking(move || {
-            std::fs::canonicalize(&path).unwrap_or_else(|_| Path::new(&path).to_path_buf())
-        })
-        .await
-        .unwrap_or_else(|_| Path::new("").to_path_buf());
-        if canonical.as_os_str().is_empty() {
+        // Fail closed when canonicalization fails so suspicious or unreadable
+        // paths cannot bypass protected-root checks.
+        let Ok(Some(canonical)) = tokio::task::spawn_blocking(move || canonicalize_or_existing_ancestor(Path::new(&path))).await else {
             return true;
-        }
+        };
         self.grant.state.remote_access.fs.roots.check_mutable(&canonical).is_err()
     }
 
@@ -1472,26 +1570,33 @@ impl AppHost for Ctx {
     }
 
     async fn job_line(&self, text: String) {
-        if let Some(job) = &self.job {
-            job.push(text);
+        if let Some(app_job) = &self.app_job {
+            app_job.record_output(text);
         }
     }
 
     async fn job_run_root(&self, script: String) -> Result<i32, AppError> {
-        let job = self.job.clone().ok_or_else(|| AppError::FailedPrecondition("notAJob".into()))?;
+        self.check_alive()?;
+        let app_job = self.app_job.clone().ok_or_else(|| AppError::FailedPrecondition("notAJob".into()))?;
         let password = self.password.clone().ok_or_else(|| AppError::PermissionDenied("sudo".into()))?;
-        job.push(format!("# {script}"));
-        streamed(Some(password), &script, JOB_SCRIPT_TIMEOUT, job.cancel_token(), |_, line| job.push(line)).await
+        #[cfg(unix)]
+        let (_private, invocation) = private_script_invocation(&script)?;
+        #[cfg(not(unix))]
+        let invocation = script;
+        app_job.job.push("# [root script]");
+        streamed(Some(password), &invocation, JOB_SCRIPT_TIMEOUT, app_job.job.cancel_token(), |_, line| app_job.record_output(line)).await
     }
 
     async fn job_run(&self, script: String) -> Result<i32, AppError> {
-        let job = self.job.clone().ok_or_else(|| AppError::FailedPrecondition("notAJob".into()))?;
-        job.push(format!("# {script}"));
-        streamed(None, &script, JOB_SCRIPT_TIMEOUT, job.cancel_token(), |_, line| job.push(line)).await
+        self.check_alive()?;
+        let app_job = self.app_job.clone().ok_or_else(|| AppError::FailedPrecondition("notAJob".into()))?;
+        app_job.job.push("# [script]");
+        streamed(None, &script, JOB_SCRIPT_TIMEOUT, app_job.job.cancel_token(), |_, line| app_job.record_output(line)).await
     }
 
     async fn job_private_file(&self, contents: Vec<u8>) -> Result<String, AppError> {
-        if self.job.is_none() {
+        self.check_alive()?;
+        if self.app_job.is_none() {
             return Err(AppError::FailedPrecondition("notAJob".into()));
         }
         if contents.len() > MAX_PRIVATE_FILE {
@@ -1517,6 +1622,7 @@ impl AppHost for Ctx {
     }
 
     async fn notify(&self, notice: Notice) -> Result<(), AppError> {
+        self.check_alive()?;
         dispatch_plugin_notice(&self.grant.state, &self.grant.app, notice).await
     }
 
@@ -1529,6 +1635,7 @@ impl AppHost for Ctx {
         task_id: String,
         cadence: Option<TaskCadence>,
     ) -> Result<Vec<TaskSchedule>, AppError> {
+        self.check_alive()?;
         crate::apps::background::set_schedule(
             &self.grant.state,
             &self.grant.app,
@@ -1539,6 +1646,7 @@ impl AppHost for Ctx {
     }
 
     async fn schedule_run_now(&self, task_id: String) -> Result<(), AppError> {
+        self.check_alive()?;
         crate::apps::background::run_task_now(&self.grant.state, &self.grant.app, &task_id).await
     }
 }
@@ -1566,5 +1674,30 @@ mod tests {
         assert!(machine_access(&perms(&["root"]), &Ok(())).is_ok());
         assert_eq!(denied(machine_access(&perms(&["network"]), &Ok(()))), "process");
         assert_eq!(denied(machine_access(&perms(&["process"]), &Err("insecureLink".into()))), "insecureLink");
+    }
+
+    #[test]
+    fn canonicalize_or_existing_ancestor_resolves_missing_tail_and_fails_closed() {
+        let tmp = tempfile::tempdir().unwrap();
+        let real = tmp.path().join("real");
+        std::fs::create_dir(&real).unwrap();
+        let real_canon = std::fs::canonicalize(&real).unwrap();
+
+        #[cfg(unix)]
+        {
+            let link = tmp.path().join("link");
+            std::os::unix::fs::symlink(&real, &link).unwrap();
+            let resolved = canonicalize_or_existing_ancestor(&link.join("missing/child")).unwrap();
+            assert_eq!(resolved, real_canon.join("missing/child"));
+
+            let dangling = tmp.path().join("dangling");
+            std::os::unix::fs::symlink(tmp.path().join("nope"), &dangling).unwrap();
+            assert!(canonicalize_or_existing_ancestor(&dangling).is_none());
+            assert!(canonicalize_or_existing_ancestor(&dangling.join("child")).is_none());
+        }
+
+        let traversal = tmp.path().join("missing").join("..").join("other");
+        assert!(canonicalize_or_existing_ancestor(&traversal).is_none());
+        assert_eq!(canonicalize_or_existing_ancestor(&real).unwrap(), real_canon);
     }
 }

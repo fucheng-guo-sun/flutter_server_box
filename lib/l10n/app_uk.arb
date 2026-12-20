@@ -2056,5 +2056,12 @@
   "snippetSearchHint": "Пошук за назвою або командою",
   "snippetUntrustedWarn": "Відкрито за посиланням serverbox:// — перевірте перед запуском",
   "snippetRunAgain": "Запустити знову",
-  "snippetExited": "Завершено"
+  "snippetExited": "Завершено",
+  "mountsFmt": "точок монтування: {count}",
+  "networkInterfacesAndTcp": "Мережеві інтерфейси та TCP",
+  "interfacesFmt": "інтерфейсів: {count}",
+  "probesFmt": "датчиків: {count}",
+  "guestsFmt": "гостей: {count}",
+  "runningCountFmt": "запущено: {count}",
+  "shownGuestsOfFmt": "{shown} із {total} {total, plural, one{гостя} few{гостей} many{гостей} other{гостей}}"
 }

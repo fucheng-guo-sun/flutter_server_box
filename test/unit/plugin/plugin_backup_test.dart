@@ -70,11 +70,26 @@ void main() {
 
     final restoreDir = await Directory.systemTemp.createTemp('plugin_backup_meta_r_');
     addTearDown(() => restoreDir.delete(recursive: true));
+    // Stale/undated snapshot (updatedAtMs: 0 <= localAt: 0) with force: false
+    // must not overwrite local dismissed state.
     await PluginBackup.restoreSnapshot(
       {
         ...snap,
         'approvedPermissions': ['process', 'root'],
       },
+      rootDir: restoreDir,
+    );
+    expect(
+      await BundledPluginTracker(restoreDir.path).loadDismissed(),
+      isEmpty,
+    );
+
+    await PluginBackup.restoreSnapshot(
+      {
+        ...snap,
+        'approvedPermissions': ['process', 'root'],
+      },
+      force: true,
       rootDir: restoreDir,
     );
     expect(

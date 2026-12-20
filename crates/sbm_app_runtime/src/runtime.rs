@@ -923,6 +923,7 @@ impl wit::sbm::app::metrics::Host for StoreState {
 
 impl wit::sbm::app::store::Host for StoreState {
     async fn get(&mut self, bucket: String, key: String) -> Result<Option<Vec<u8>>, AppError> {
+        self.host.check_permission("store")?;
         let limit = self.host.store_read_timeout();
         tokio::time::timeout(limit, self.host.store_get(bucket, key))
             .await
@@ -936,6 +937,7 @@ impl wit::sbm::app::store::Host for StoreState {
         value: Vec<u8>,
         ttl_secs: Option<u32>,
     ) -> Result<(), AppError> {
+        self.host.check_permission("store")?;
         let limit = self.host.store_write_timeout();
         tokio::time::timeout(limit, self.host.store_set(bucket, key, value, ttl_secs))
             .await
@@ -943,6 +945,7 @@ impl wit::sbm::app::store::Host for StoreState {
     }
 
     async fn delete(&mut self, bucket: String, key: String) -> Result<(), AppError> {
+        self.host.check_permission("store")?;
         let limit = self.host.store_write_timeout();
         tokio::time::timeout(limit, self.host.store_delete(bucket, key))
             .await
@@ -950,6 +953,7 @@ impl wit::sbm::app::store::Host for StoreState {
     }
 
     async fn clear_bucket(&mut self, bucket: String) -> Result<u64, AppError> {
+        self.host.check_permission("store")?;
         let limit = self.host.store_write_timeout();
         tokio::time::timeout(limit, self.host.store_clear_bucket(bucket))
             .await
@@ -962,6 +966,7 @@ impl wit::sbm::app::store::Host for StoreState {
         prefix: Option<String>,
         limit_rows: u32,
     ) -> Result<Vec<StoreEntry>, AppError> {
+        self.host.check_permission("store")?;
         let limit = self.host.store_read_timeout();
         tokio::time::timeout(limit, self.host.store_list(bucket, prefix, limit_rows))
             .await
@@ -969,6 +974,7 @@ impl wit::sbm::app::store::Host for StoreState {
     }
 
     async fn usage(&mut self) -> Result<StoreUsage, AppError> {
+        self.host.check_permission("store")?;
         let limit = self.host.store_read_timeout();
         tokio::time::timeout(limit, self.host.store_usage())
             .await
@@ -983,6 +989,7 @@ impl wit::sbm::monitor::series::Host for StoreState {
         labels: Vec<(String, String)>,
         points: Vec<wit::sbm::app::metrics::SeriesPoint>,
     ) -> Result<(), AppError> {
+        self.host.check_permission("series")?;
         let limit = self.host.store_write_timeout();
         let converted: Vec<SeriesPoint> = points
             .into_iter()
@@ -1004,6 +1011,7 @@ impl wit::sbm::monitor::series::Host for StoreState {
         to_ms: u64,
         max_points: u32,
     ) -> Result<Vec<wit::sbm::app::metrics::SeriesPoint>, AppError> {
+        self.host.check_permission("series")?;
         let limit = self.host.store_read_timeout();
         let points = tokio::time::timeout(
             limit,
@@ -1016,6 +1024,7 @@ impl wit::sbm::monitor::series::Host for StoreState {
     }
 
     async fn delete(&mut self, series: String) -> Result<u64, AppError> {
+        self.host.check_permission("series")?;
         let limit = self.host.store_write_timeout();
         tokio::time::timeout(limit, self.host.series_delete(series))
             .await
@@ -2125,5 +2134,144 @@ mod tests {
         assert_eq!(lim2.total_table_elements(), 50);
         lim2.table_grow_failed(wasmtime::Error::msg("table oom")).unwrap();
         assert_eq!(lim2.total_table_elements(), 0);
+    }
+
+    struct ReachHost {
+        allow: bool,
+    }
+
+    #[async_trait]
+    impl AppHost for ReachHost {
+        fn check_permission(&self, _perm: &str) -> Result<(), AppError> {
+            if self.allow {
+                Ok(())
+            } else {
+                Err(AppError::PermissionDenied("insecure_transport".into()))
+            }
+        }
+
+        async fn store_get(&self, _bucket: String, _key: String) -> Result<Option<Vec<u8>>, AppError> {
+            Ok(Some(vec![1]))
+        }
+
+        async fn store_set(
+            &self,
+            _bucket: String,
+            _key: String,
+            _value: Vec<u8>,
+            _ttl_secs: Option<u32>,
+        ) -> Result<(), AppError> {
+            Ok(())
+        }
+
+        async fn store_delete(&self, _bucket: String, _key: String) -> Result<(), AppError> {
+            Ok(())
+        }
+
+        async fn store_clear_bucket(&self, _bucket: String) -> Result<u64, AppError> {
+            Ok(1)
+        }
+
+        async fn store_list(
+            &self,
+            _bucket: String,
+            _prefix: Option<String>,
+            _limit: u32,
+        ) -> Result<Vec<StoreEntry>, AppError> {
+            Ok(Vec::new())
+        }
+
+        async fn store_usage(&self) -> Result<StoreUsage, AppError> {
+            Ok(StoreUsage { used_bytes: 0, max_bytes: 1024 })
+        }
+
+        async fn series_append(
+            &self,
+            _series: String,
+            _labels: Vec<(String, String)>,
+            _points: Vec<SeriesPoint>,
+        ) -> Result<(), AppError> {
+            Ok(())
+        }
+
+        async fn series_query(
+            &self,
+            _series: String,
+            _labels: Vec<(String, String)>,
+            _from_ms: u64,
+            _to_ms: u64,
+            _max_points: u32,
+        ) -> Result<Vec<SeriesPoint>, AppError> {
+            Ok(Vec::new())
+        }
+
+        async fn series_delete(&self, _series: String) -> Result<u64, AppError> {
+            Ok(1)
+        }
+    }
+
+    fn make_state(allow: bool) -> StoreState {
+        StoreState {
+            host: Arc::new(ReachHost { allow }),
+            permissions: Vec::new(),
+            is_job: false,
+            used_root: false,
+            wasi: WasiCtx::builder().build(),
+            table: ResourceTable::new(),
+            limits: StoreBudgetLimiter::default(),
+            clock: Arc::new(Mutex::new(Clock::default())),
+            open_http_lines: 0,
+            cpu_timed_out: Arc::new(AtomicBool::new(false)),
+            metric_epochs: None,
+            epoch_activity: None,
+        }
+    }
+
+    #[tokio::test]
+    async fn store_and_series_enforce_host_transport_check_without_manifest_perm() {
+        use wit::sbm::app::store::Host as StoreHost;
+        use wit::sbm::monitor::series::Host as SeriesHost;
+
+        let mut denied = make_state(false);
+        assert!(matches!(
+            StoreHost::get(&mut denied, "b".into(), "k".into()).await,
+            Err(AppError::PermissionDenied(ref m)) if m == "insecure_transport"
+        ));
+        assert!(matches!(
+            StoreHost::set(&mut denied, "b".into(), "k".into(), vec![1], None).await,
+            Err(AppError::PermissionDenied(ref m)) if m == "insecure_transport"
+        ));
+        assert!(matches!(
+            StoreHost::delete(&mut denied, "b".into(), "k".into()).await,
+            Err(AppError::PermissionDenied(ref m)) if m == "insecure_transport"
+        ));
+        assert!(matches!(
+            StoreHost::clear_bucket(&mut denied, "b".into()).await,
+            Err(AppError::PermissionDenied(ref m)) if m == "insecure_transport"
+        ));
+        assert!(matches!(
+            StoreHost::list_entries(&mut denied, "b".into(), None, 10).await,
+            Err(AppError::PermissionDenied(ref m)) if m == "insecure_transport"
+        ));
+        assert!(matches!(
+            StoreHost::usage(&mut denied).await,
+            Err(AppError::PermissionDenied(ref m)) if m == "insecure_transport"
+        ));
+        assert!(matches!(
+            SeriesHost::append(&mut denied, "s".into(), Vec::new(), Vec::new()).await,
+            Err(AppError::PermissionDenied(ref m)) if m == "insecure_transport"
+        ));
+        assert!(matches!(
+            SeriesHost::query(&mut denied, "s".into(), Vec::new(), 0, 10, 10).await,
+            Err(AppError::PermissionDenied(ref m)) if m == "insecure_transport"
+        ));
+        assert!(matches!(
+            SeriesHost::delete(&mut denied, "s".into()).await,
+            Err(AppError::PermissionDenied(ref m)) if m == "insecure_transport"
+        ));
+
+        let mut allowed = make_state(true);
+        assert_eq!(StoreHost::get(&mut allowed, "b".into(), "k".into()).await.unwrap(), Some(vec![1]));
+        assert_eq!(SeriesHost::delete(&mut allowed, "s".into()).await.unwrap(), 1);
     }
 }

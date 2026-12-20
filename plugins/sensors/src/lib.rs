@@ -8,9 +8,9 @@
 
 pub mod model;
 
-use model::SensorChip;
+use model::{SensorChip, SensorKind};
 #[cfg(target_arch = "wasm32")]
-use model::{SensorKind, summarize};
+use model::summarize;
 use sbm_plugin_sdk::{
     UiActionResult, UiActionSpec, UiChartSeries, UiDerived, UiDerivedOp, UiHeaderAction, UiNode,
     UiOption, UiSpec, UiTone,
@@ -161,7 +161,17 @@ const MAX_LABEL_BYTES: usize = 64;
 /// Truncates a string to at most `max_bytes` UTF-8 bytes on a valid char boundary.
 pub use sbm_plugin_sdk::text::truncate_utf8;
 
-pub fn build_rows(chips: &[SensorChip]) -> Vec<Value> {
+fn sensor_kind_label(kind: SensorKind, lang: Lang) -> &'static str {
+    match kind {
+        SensorKind::Temp => pick_zh_tw(lang, "Temp", "温度", "溫度"),
+        SensorKind::Fan => pick_zh_tw(lang, "Fan", "风扇", "風扇"),
+        SensorKind::Voltage => pick_zh_tw(lang, "Voltage", "电压", "電壓"),
+        SensorKind::Power => pick_zh_tw(lang, "Power", "功耗", "功耗"),
+        SensorKind::Other => pick_zh_tw(lang, "Other", "其他", "其他"),
+    }
+}
+
+pub fn build_rows(chips: &[SensorChip], lang: Lang) -> Vec<Value> {
     let mut rows = Vec::new();
     for (ci, chip) in chips.iter().enumerate() {
         for (ri, r) in chip.readings.iter().enumerate() {
@@ -185,7 +195,7 @@ pub fn build_rows(chips: &[SensorChip]) -> Vec<Value> {
                 "subtitle": truncate_utf8(&subtitle, 160),
                 "badge": truncate_utf8(primary, 48),
                 "tag": truncate_utf8(&chip.device, 64),
-                "meta": r.kind.as_str(),
+                "meta": sensor_kind_label(r.kind, lang),
                 "kind": r.kind.as_str(),
             }));
         }
@@ -193,8 +203,8 @@ pub fn build_rows(chips: &[SensorChip]) -> Vec<Value> {
     rows
 }
 
-pub fn build_refresh_patch(chips: &[SensorChip]) -> UiActionResult {
-    let rows = build_rows(chips);
+pub fn build_refresh_patch(chips: &[SensorChip], lang: Lang) -> UiActionResult {
+    let rows = build_rows(chips, lang);
     patch_from(json!({
         "rows": rows,
     }))
@@ -292,6 +302,22 @@ mod guest {
         let out = shell::exec(model::LIVE_SENSORS_CMD, None)?;
         let stdout = String::from_utf8_lossy(&out.stdout);
         let trimmed = stdout.trim();
+        if out.status != 0 {
+            if trimmed.is_empty() {
+                // Fallback for native Windows hosts (`cmd.exe` rejects POSIX syntax).
+                let win_out = shell::exec(model::WINDOWS_SENSORS_CMD, None)?;
+                if win_out.status != 0 {
+                    return Err(Error::Internal("sensors live probe failed".into()));
+                }
+                let win_stdout = String::from_utf8_lossy(&win_out.stdout);
+                let win_trimmed = win_stdout.trim();
+                if win_trimmed.is_empty() {
+                    return Ok(Vec::new());
+                }
+                return Ok(model::parse_windows_probes(win_trimmed));
+            }
+            return Err(Error::Internal("sensors live probe failed".into()));
+        }
         if trimmed.is_empty() {
             return Ok(Vec::new());
         }
@@ -370,11 +396,12 @@ mod guest {
         }
 
         fn action(action_id: String, _payload: String) -> Result<String, Error> {
+            let lang = current_lang();
             let res = match action_id.as_str() {
                 "refresh" => {
                     let chips = probe_live_chips()?;
                     let _ = publish_chips(&chips);
-                    build_refresh_patch(&chips)
+                    build_refresh_patch(&chips, lang)
                 }
                 _ => UiActionResult::new(),
             };
@@ -507,6 +534,9 @@ mod guest {
                 let probes::ProbePayload::CmdOutput(out) = item.payload else {
                     continue;
                 };
+                if out.status != 0 {
+                    continue;
+                }
                 let stdout = String::from_utf8_lossy(&out.stdout);
                 let chips = match item.probe_id.as_str() {
                     "lm-sensors" => model::parse_lm_sensors(&stdout),

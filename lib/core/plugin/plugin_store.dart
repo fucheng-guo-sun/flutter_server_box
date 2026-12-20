@@ -121,6 +121,8 @@ final class PluginStore {
   final Map<String, Future<void>> _queues = {};
   final Map<String, Future<void>> _deleting = {};
   final Map<String, Future<void>> _scopeBarriers = {};
+  int _migrationCount = 0;
+  Completer<void>? _migrationIdle;
   int _tmpSeq = 0;
 
   PluginStore(
@@ -193,7 +195,7 @@ final class PluginStore {
   Future<T> _serialized<T>(
     String pluginId,
     String slotKey,
-    Future<T> Function() action, {
+    Future<T> Function(DateTime? deadline) action, {
     Duration? timeout,
   }) async {
     final deadline = timeout == null ? null : DateTime.now().add(timeout);
@@ -219,14 +221,14 @@ final class PluginStore {
       }
     }
 
-    if (deadline != null && DateTime.now().isAfter(deadline)) {
+    if (deadline != null && !DateTime.now().isBefore(deadline)) {
       throw TimeoutException('Plugin store operation timed out in queue', timeout);
     }
 
     final prev = _queues[slotKey] ?? Future<void>.value();
     final completer = Completer<T>();
     final next = prev.catchError((_) {}).then((_) async {
-      if (deadline != null && DateTime.now().isAfter(deadline)) {
+      if (deadline != null && !DateTime.now().isBefore(deadline)) {
         if (!completer.isCompleted) {
           completer.completeError(
             TimeoutException('Plugin store operation timed out in queue', timeout),
@@ -235,7 +237,7 @@ final class PluginStore {
         return;
       }
       try {
-        final result = await action();
+        final result = await action(deadline);
         if (!completer.isCompleted) completer.complete(result);
       } catch (e, s) {
         if (!completer.isCompleted) completer.completeError(e, s);
@@ -322,7 +324,7 @@ final class PluginStore {
 
   Future<void> _restrictMode(String path) async {
     try {
-      final res = await Process.run('chmod', ['600', path]);
+      final res = await Process.run('chmod', ['600', '--', path]);
       if (res.exitCode != 0) {
         Loggers.app.warning('chmod 600 failed for $path: ${res.stderr}');
       }
@@ -407,12 +409,21 @@ final class PluginStore {
     return total;
   }
 
+  static void _throwIfPastDeadline(DateTime? deadline, Duration? timeout) {
+    if (deadline != null && !DateTime.now().isBefore(deadline)) {
+      throw TimeoutException('Plugin store write timed out before commit', timeout);
+    }
+  }
+
   Future<void> _save(
     String pluginId,
     String? scopeHash,
     Map<String, Map<String, _StoredValue>> buckets, {
     int? logicalBytes,
+    DateTime? deadline,
+    Duration? timeout,
   }) async {
+    _throwIfPastDeadline(deadline, timeout);
     final used = logicalBytes ?? _logicalUsedBytes(buckets, _nowMs());
     final encoded = used >= _isolateEncodeThresholdBytes
         ? await _encodeInIsolate(buckets)
@@ -420,6 +431,7 @@ final class PluginStore {
     if (encoded.length > maxEncodedBytes) {
       throw PluginStorageFullException(maxStoreBytes);
     }
+    _throwIfPastDeadline(deadline, timeout);
     final file = _fileFor(pluginId, scopeHash);
     await file.parent.create(recursive: true);
     final seq = _tmpSeq++;
@@ -430,6 +442,7 @@ final class PluginStore {
         await _restrictMode(tmp.path);
       }
       await tmp.writeAsBytes(encoded, flush: true);
+      _throwIfPastDeadline(deadline, timeout);
       await tmp.rename(file.path);
     } catch (_) {
       if (await tmp.exists()) {
@@ -461,7 +474,7 @@ final class PluginStore {
     return _serialized(
       pluginId,
       slot,
-      () async {
+      (_) async {
         final buckets = await _load(pluginId, scopeHash);
         final entry = buckets[bucket]?[key];
         if (entry == null || entry.isExpired(_nowMs())) return null;
@@ -502,7 +515,7 @@ final class PluginStore {
     return _serialized(
       pluginId,
       slot,
-      () async {
+      (deadline) async {
         final nowMs = _nowMs();
         final buckets = await _load(pluginId, scopeHash);
         _purgeExpired(buckets, nowMs);
@@ -534,7 +547,14 @@ final class PluginStore {
             existing.expiresAtMs != expiresAtMs ||
             !_bytesEqual(existing.value, copy);
         try {
-          await _save(pluginId, scopeHash, buckets, logicalBytes: projected);
+          await _save(
+            pluginId,
+            scopeHash,
+            buckets,
+            logicalBytes: projected,
+            deadline: deadline,
+            timeout: writeTimeout,
+          );
         } catch (_) {
           if (existing != null) {
             bucketMap[key] = existing;
@@ -544,7 +564,10 @@ final class PluginStore {
           }
           rethrow;
         }
-        if (valueChanged && ttlSecs == null && !isSensitiveKey(bucket, key)) {
+        final clearedNonTtl = existing != null && existing.expiresAtMs == null;
+        if (valueChanged &&
+            (ttlSecs == null || clearedNonTtl) &&
+            !isSensitiveKey(bucket, key)) {
           onNonSensitiveChanged?.call();
         }
       },
@@ -574,14 +597,20 @@ final class PluginStore {
     return _serialized(
       pluginId,
       slot,
-      () async {
+      (deadline) async {
         final buckets = await _load(pluginId, scopeHash);
         final bucketMap = buckets[bucket];
         if (bucketMap == null || !bucketMap.containsKey(key)) return;
         final prev = bucketMap.remove(key)!;
         if (bucketMap.isEmpty) buckets.remove(bucket);
         try {
-          await _save(pluginId, scopeHash, buckets);
+          await _save(
+            pluginId,
+            scopeHash,
+            buckets,
+            deadline: deadline,
+            timeout: writeTimeout,
+          );
         } catch (_) {
           buckets.putIfAbsent(bucket, () => {})[key] = prev;
           rethrow;
@@ -614,12 +643,18 @@ final class PluginStore {
     return _serialized(
       pluginId,
       slot,
-      () async {
+      (deadline) async {
         final buckets = await _load(pluginId, scopeHash);
         final prev = buckets.remove(bucket);
         if (prev == null || prev.isEmpty) return 0;
         try {
-          await _save(pluginId, scopeHash, buckets);
+          await _save(
+            pluginId,
+            scopeHash,
+            buckets,
+            deadline: deadline,
+            timeout: writeTimeout,
+          );
         } catch (_) {
           buckets[bucket] = prev;
           rethrow;
@@ -659,7 +694,7 @@ final class PluginStore {
     return _serialized(
       pluginId,
       slot,
-      () async {
+      (_) async {
         final nowMs = _nowMs();
         final buckets = await _load(pluginId, scopeHash);
         final bucketMap = buckets[bucket];
@@ -706,7 +741,7 @@ final class PluginStore {
     return _serialized(
       pluginId,
       slot,
-      () async {
+      (_) async {
         final buckets = await _load(pluginId, scopeHash);
         return PluginStoreUsageData(
           usedBytes: _logicalUsedBytes(buckets, _nowMs()),
@@ -718,13 +753,39 @@ final class PluginStore {
   }
 
   static final _sensitiveKeyRe = RegExp(
-    r'(?:token|secret|password|passwd|passphrase|credential|api[_-]?key|access[_-]?key|ssh[_-]?key|private[_-]?key|bearer|jwt|pem|auth|cookie|session)',
+    r'(?:token|secret|password|passwd|passphrase|credential|api[_-]?key|access[_-]?key|ssh[_-]?key|private[_-]?key|priv[_-]?key|bearer|jwt|cookie|session|oauth|authorization|auth[_-]?(?:header|code)|basic[_-]?auth|(?<![a-z])x[_-]?auth|(?:key|cert|tls|client)[_-]?pem|pem[_-]?(?:data|key|cert|file)|pem(?![a-z]))',
     caseSensitive: false,
   );
+  static const _sensitiveKeyTokens = {
+    'pwd',
+    'pass',
+    'cred',
+    'creds',
+    'privkey',
+    'pem',
+    'auth',
+  };
+  static final _camelBoundaryRe1 = RegExp(r'([a-z0-9])([A-Z])');
+  static final _camelBoundaryRe2 = RegExp(r'([A-Z]+)([A-Z][a-z])');
+  static final _tokenSplitRe = RegExp(r'[^a-zA-Z0-9]+');
+
+  static bool _isSensitiveIdent(String ident) {
+    if (_sensitiveKeyRe.hasMatch(ident)) return true;
+    final normalized = ident
+        .replaceAllMapped(_camelBoundaryRe2, (m) => '${m[1]} ${m[2]}')
+        .replaceAllMapped(_camelBoundaryRe1, (m) => '${m[1]} ${m[2]}');
+    for (final token in normalized.split(_tokenSplitRe)) {
+      if (token.isNotEmpty &&
+          _sensitiveKeyTokens.contains(token.toLowerCase())) {
+        return true;
+      }
+    }
+    return false;
+  }
 
   /// Whether [key] or [bucket] looks sensitive and must be excluded from backups.
   static bool isSensitiveKey(String bucket, String key) =>
-      _sensitiveKeyRe.hasMatch(bucket) || _sensitiveKeyRe.hasMatch(key);
+      _isSensitiveIdent(bucket) || _isSensitiveIdent(key);
 
   /// Exports non-sensitive, unexpired KV entries across all plugins for
   /// encrypted backup/sync, bounded by [maxPluginBytes] and [maxTotalBytes].
@@ -756,7 +817,7 @@ final class PluginStore {
       return _serialized(
         pluginId,
         slot,
-        () async {
+        (_) async {
           final buckets = await _load(pluginId, scopeHash);
           final slotOut = <String, Object?>{};
           var used = 0;
@@ -869,7 +930,7 @@ final class PluginStore {
       await _serialized(
         pluginId,
         slot,
-        () async {
+        (deadline) async {
           final buckets = await _load(pluginId, scopeHash);
           final updates = <(String, String, _StoredValue)>[];
           final maxExpiresAt = nowMs + maxTtlSecs * 1000;
@@ -939,7 +1000,14 @@ final class PluginStore {
           }
           if (!applied) return;
           final nextUsed = _logicalUsedBytes(nextBuckets, nowMs);
-          await _save(pluginId, scopeHash, nextBuckets, logicalBytes: nextUsed);
+          await _save(
+            pluginId,
+            scopeHash,
+            nextBuckets,
+            logicalBytes: nextUsed,
+            deadline: deadline,
+            timeout: writeTimeout,
+          );
           _putCache(slot, nextBuckets);
         },
         timeout: writeTimeout,
@@ -951,8 +1019,7 @@ final class PluginStore {
       if (!_validPluginId(pluginId)) continue;
       final payload = entry.value;
       if (payload is! Map) continue;
-      final map = payload.cast<String, Object?>();
-      final global = map['global'];
+      final global = payload['global'];
       if (global is Map) {
         final safeGlobal = <String, Object?>{
           for (final e in global.entries)
@@ -960,7 +1027,7 @@ final class PluginStore {
         };
         await mergeSlot(pluginId, null, safeGlobal);
       }
-      final scoped = map['scoped'];
+      final scoped = payload['scoped'];
       if (scoped is Map) {
         for (final sEntry in scoped.entries) {
           final hash = sEntry.key;
@@ -1002,91 +1069,106 @@ final class PluginStore {
       return;
     }
     final ids = [fromId, toId]..sort();
-    while (true) {
-      final active = [
-        for (final id in ids)
-          if (_deleting[id] case final f?) f.catchError((_) {}),
-      ];
-      if (active.isEmpty) break;
-      await Future.wait(active);
-    }
-    final barrier = Completer<void>();
-    for (final id in ids) {
-      _deleting[id] = barrier.future;
-    }
-    final fromPrefix = '$fromId/';
-    final toPrefix = '$toId/';
-    final createdFiles = <File>[];
-    var committed = false;
-    void markCommitted() {
-      committed = true;
-    }
+    _migrationCount++;
+    final migrationIdle = _migrationIdle ??= Completer<void>();
     try {
+      while (_scopeBarriers.isNotEmpty) {
+        await Future.wait([
+          for (final f in _scopeBarriers.values) f.catchError((_) {}),
+        ]);
+      }
       while (true) {
-        final pending = [
-          for (final entry in _queues.entries)
-            if (entry.key == fromId ||
-                entry.key.startsWith(fromPrefix) ||
-                entry.key == toId ||
-                entry.key.startsWith(toPrefix))
-              entry.value.catchError((_) {}),
+        final active = [
+          for (final id in ids)
+            if (_deleting[id] case final f?) f.catchError((_) {}),
         ];
-        if (pending.isEmpty) break;
-        await Future.wait(pending);
+        if (active.isEmpty) break;
+        await Future.wait(active);
       }
-      _cache.removeWhere(
-        (k, _) =>
-            k == fromId ||
-            k.startsWith(fromPrefix) ||
-            k == toId ||
-            k.startsWith(toPrefix),
-      );
-      await _dir.create(recursive: true);
-      final srcFile = File('${_dir.path}/$fromId.json');
-      final dstFile = File('${_dir.path}/$toId.json');
-      if (await _atomicCopy(srcFile, dstFile, overwrite: overwrite)) {
-        createdFiles.add(dstFile);
+      final barrier = Completer<void>();
+      for (final id in ids) {
+        _deleting[id] = barrier.future;
       }
-      final srcDir = Directory('${_dir.path}/$fromId');
-      final dstDir = Directory('${_dir.path}/$toId');
-      if (await srcDir.exists()) {
-        await dstDir.create(recursive: true);
-        await for (final entity in srcDir.list()) {
-          if (entity is! File) continue;
-          final name = entity.uri.pathSegments.last;
-          if (!name.endsWith('.json')) continue;
-          final hash = name.substring(0, name.length - 5);
-          if (!_scopeHashRe.hasMatch(hash)) continue;
-          final target = File('${dstDir.path}/$name');
-          if (await _atomicCopy(entity, target, overwrite: overwrite)) {
-            createdFiles.add(target);
-          }
-        }
-      }
-      if (action != null) {
-        await action(() => _removePluginFilesUnlocked(fromId), markCommitted);
-      } else {
+      final fromPrefix = '$fromId/';
+      final toPrefix = '$toId/';
+      final createdFiles = <File>[];
+      var committed = false;
+      void markCommitted() {
         committed = true;
       }
-    } finally {
-      if (!committed && createdFiles.isNotEmpty) {
-        _cache.removeWhere((k, _) => k == toId || k.startsWith(toPrefix));
-        for (final f in createdFiles) {
-          try {
-            if (await f.exists()) await f.delete();
-          } on PathNotFoundException {
-            // Already removed.
-          } catch (_) {
-            // Preserve the original failure.
+      try {
+        while (true) {
+          final pending = [
+            for (final entry in _queues.entries)
+              if (entry.key == fromId ||
+                  entry.key.startsWith(fromPrefix) ||
+                  entry.key == toId ||
+                  entry.key.startsWith(toPrefix))
+                entry.value.catchError((_) {}),
+          ];
+          if (pending.isEmpty) break;
+          await Future.wait(pending);
+        }
+        _cache.removeWhere(
+          (k, _) =>
+              k == fromId ||
+              k.startsWith(fromPrefix) ||
+              k == toId ||
+              k.startsWith(toPrefix),
+        );
+        await _dir.create(recursive: true);
+        final srcFile = File('${_dir.path}/$fromId.json');
+        final dstFile = File('${_dir.path}/$toId.json');
+        if (await _atomicCopy(srcFile, dstFile, overwrite: overwrite)) {
+          createdFiles.add(dstFile);
+        }
+        final srcDir = Directory('${_dir.path}/$fromId');
+        final dstDir = Directory('${_dir.path}/$toId');
+        if (await srcDir.exists()) {
+          await dstDir.create(recursive: true);
+          await for (final entity in srcDir.list()) {
+            if (entity is! File) continue;
+            final name = entity.uri.pathSegments.last;
+            if (!name.endsWith('.json')) continue;
+            final hash = name.substring(0, name.length - 5);
+            if (!_scopeHashRe.hasMatch(hash)) continue;
+            final target = File('${dstDir.path}/$name');
+            if (await _atomicCopy(entity, target, overwrite: overwrite)) {
+              createdFiles.add(target);
+            }
           }
         }
-      }
-      for (final id in ids) {
-        if (identical(_deleting[id], barrier.future)) {
-          unawaited(_deleting.remove(id));
+        if (action != null) {
+          await action(() => _removePluginFilesUnlocked(fromId), markCommitted);
+        } else {
+          committed = true;
         }
+      } finally {
+        if (!committed && createdFiles.isNotEmpty) {
+          _cache.removeWhere((k, _) => k == toId || k.startsWith(toPrefix));
+          for (final f in createdFiles) {
+            try {
+              if (await f.exists()) await f.delete();
+            } on PathNotFoundException {
+              // Already removed.
+            } catch (_) {
+              // Preserve the original failure.
+            }
+          }
+        }
+        for (final id in ids) {
+          if (identical(_deleting[id], barrier.future)) {
+            unawaited(_deleting.remove(id));
+          }
+        }
+        barrier.complete();
       }
-      barrier.complete();
+    } finally {
+      _migrationCount--;
+      if (_migrationCount == 0 && identical(_migrationIdle, migrationIdle)) {
+        _migrationIdle = null;
+        migrationIdle.complete();
+      }
     }
   }
 
@@ -1110,7 +1192,27 @@ final class PluginStore {
     if (!overwrite && existed) return false;
     final tmp = File('${dst.path}.$pid.${_tmpSeq++}.part');
     try {
-      await src.copy(tmp.path);
+      await tmp.create(exclusive: true);
+      if (Platform.isLinux || Platform.isMacOS) {
+        await _restrictMode(tmp.path);
+      }
+      final raf = await tmp.open(mode: FileMode.writeOnly);
+      var writeFailed = false;
+      try {
+        await for (final chunk in src.openRead()) {
+          await raf.writeFrom(chunk);
+        }
+        await raf.flush();
+      } catch (_) {
+        writeFailed = true;
+        rethrow;
+      } finally {
+        try {
+          await raf.close();
+        } catch (_) {
+          if (!writeFailed) rethrow;
+        }
+      }
       await tmp.rename(dst.path);
       return !existed;
     } catch (_) {
@@ -1285,6 +1387,11 @@ final class PluginStore {
   ) async {
     final hashes = scopeHashes.toSet();
     while (true) {
+      final migrating = _migrationIdle?.future;
+      if (migrating != null) {
+        await migrating;
+        continue;
+      }
       final active = hashes.map((h) => _scopeBarriers[h]).nonNulls.firstOrNull;
       if (active == null) break;
       await active.catchError((_) {});

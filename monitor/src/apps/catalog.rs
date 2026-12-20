@@ -31,6 +31,18 @@ pub const MAX_PLUGIN_INDEX_BYTES: usize = 2 * 1024 * 1024;
 pub const MAX_PLUGIN_PACKAGE_BYTES: usize = 8 * 1024 * 1024;
 pub const MAX_PLUGIN_CATALOG_TOTAL_BYTES: usize = 64 * 1024 * 1024;
 const MAX_PLUGIN_INDEX_ENTRIES: usize = 200;
+const MAX_SOURCE_BYTES: usize = 4096;
+
+fn read_file_bounded(path: &Path, max_bytes: usize) -> std::io::Result<Vec<u8>> {
+    use std::io::Read;
+    let file = std::fs::File::open(path)?;
+    let mut buf = Vec::new();
+    file.take((max_bytes as u64).saturating_add(1)).read_to_end(&mut buf)?;
+    if buf.len() > max_bytes {
+        return Err(std::io::Error::new(std::io::ErrorKind::InvalidData, "tooLarge"));
+    }
+    Ok(buf)
+}
 
 /// One validated plugin entry parsed from a static `index.json` catalog.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -119,12 +131,19 @@ pub fn parse_plugin_index(bytes: &[u8], base_url: &url::Url) -> Result<Vec<Plugi
             .map(str::trim)
             .filter(|s| !s.is_empty())
             .map(str::to_string);
-        let raw_url = obj
-            .get("url")
-            .and_then(|v| v.as_str())
-            .map(str::trim)
-            .filter(|s| !s.is_empty())
-            .or_else(|| obj.get("downloadUrl").and_then(|v| v.as_str()).map(str::trim).filter(|s| !s.is_empty()));
+        let parse_url_field = |key: &str| -> Result<Option<&str>, ()> {
+            match obj.get(key) {
+                None | Some(serde_json::Value::Null) => Ok(None),
+                Some(serde_json::Value::String(s)) => {
+                    let trimmed = s.trim();
+                    Ok((!trimmed.is_empty()).then_some(trimmed))
+                }
+                Some(_) => Err(()),
+            }
+        };
+        let Ok(url_field) = parse_url_field("url") else { continue };
+        let Ok(download_url_field) = parse_url_field("downloadUrl") else { continue };
+        let raw_url = url_field.or(download_url_field);
         let fallback_rel = format!("{id}.fsba");
         let Ok(resolved) = base_url.join(raw_url.unwrap_or(&fallback_rel)) else { continue };
         if !matches!(resolved.scheme(), "http" | "https") || resolved.host_str().is_none() {
@@ -265,7 +284,7 @@ fn read_local_bundled_dir(dir: &Path, out: &mut BTreeMap<String, Arc<Offered>>) 
         if id.starts_with("example.") {
             continue;
         }
-        match std::fs::read(&path)
+        match read_file_bounded(&path, crate::api::apps::MAX_PACKAGE_BYTES)
             .map_err(|e| e.to_string())
             .and_then(|b| read_package(&b).map(|p| (b, p)).map_err(|e| e.error.to_string()))
         {
@@ -449,8 +468,14 @@ fn read_cache(cache: &Path) -> BTreeMap<String, Arc<Offered>> {
     for entry in entries.flatten() {
         let path = entry.path();
         let Some(id) = path.file_name().and_then(|n| n.to_str()).and_then(|n| n.strip_suffix(".fsba")).map(str::to_owned) else { continue };
-        let repo = std::fs::read_to_string(cache.join(format!("{id}{SOURCE_SUFFIX}"))).ok().map(|s| s.trim().to_string());
-        match std::fs::read(&path).map_err(|e| e.to_string()).and_then(|b| read_package(&b).map(|p| (b, p)).map_err(|e| e.error.to_string())) {
+        let repo = read_file_bounded(&cache.join(format!("{id}{SOURCE_SUFFIX}")), MAX_SOURCE_BYTES)
+            .ok()
+            .and_then(|b| String::from_utf8(b).ok())
+            .map(|s| s.trim().to_string());
+        match read_file_bounded(&path, crate::api::apps::MAX_PACKAGE_BYTES)
+            .map_err(|e| e.to_string())
+            .and_then(|b| read_package(&b).map(|p| (b, p)).map_err(|e| e.error.to_string()))
+        {
             Ok((bytes, package)) if package.manifest.id() == id => {
                 out.insert(id, Arc::new(Offered { bytes, package, source: Source::Store, repo }));
             }
@@ -469,7 +494,9 @@ fn write_cache(cache: &Path, entries: &BTreeMap<String, Arc<Offered>>) -> std::i
         let staged = cache.join(format!(".{id}.part"));
         std::fs::write(&staged, &o.bytes)?;
         std::fs::rename(&staged, cache.join(format!("{id}.fsba")))?;
-        std::fs::write(cache.join(format!("{id}{SOURCE_SUFFIX}")), o.repo.as_deref().unwrap_or_default())?;
+        let staged_source = cache.join(format!(".{id}{SOURCE_SUFFIX}.part"));
+        std::fs::write(&staged_source, o.repo.as_deref().unwrap_or_default())?;
+        std::fs::rename(&staged_source, cache.join(format!("{id}{SOURCE_SUFFIX}")))?;
     }
     for entry in std::fs::read_dir(cache)?.flatten() {
         let name = entry.file_name().to_string_lossy().into_owned();
@@ -620,6 +647,24 @@ mod tests {
         assert_eq!(host_entries.iter().map(|e| e.id.as_str()).collect::<Vec<_>>(), vec!["acme.dual", "acme.empty_kind"]);
         assert!(parse_plugin_index(br#"{"plugins":[{"id":"acme.app_only","version":"1.0.0","hosts":["app"]}]}"#, &base).unwrap().is_empty());
         assert!(parse_plugin_index(br#"{"plugins":[{"id":"acme.bad","version":"1.0.0","hosts":["cli"]}]}"#, &base).is_err());
+
+        // Non-string, non-null url / downloadUrl fields are rejected rather than falling back.
+        let bad_urls = serde_json::json!({
+            "plugins": [
+                {"id": "acme.numurl", "version": "1.0.0", "url": 42},
+                {"id": "acme.arrurl", "version": "1.0.0", "url": null, "downloadUrl": ["a.fsba"]},
+            ]
+        });
+        assert!(parse_plugin_index(bad_urls.to_string().as_bytes(), &base).is_err());
+    }
+
+    #[test]
+    fn read_file_bounded_rejects_oversized_files() {
+        let tmp = tempfile::tempdir().unwrap();
+        let file = tmp.path().join("sample.source");
+        std::fs::write(&file, b"hello").unwrap();
+        assert_eq!(read_file_bounded(&file, 5).unwrap(), b"hello");
+        assert!(read_file_bounded(&file, 4).is_err());
     }
 
     #[test]

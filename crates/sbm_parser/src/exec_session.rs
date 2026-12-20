@@ -45,14 +45,21 @@ const MARKER_END: &[u8] = b"\x1e\n";
 ///
 /// `nonce` is hex, as the client draws it: it is written into the program
 /// unquoted.
-pub fn wrap(command: &str, nonce: &str) -> String {
-    assert_hex(nonce);
+pub fn try_wrap(command: &str, nonce: &str) -> Option<String> {
+    if !is_hex(nonce) {
+        return None;
+    }
     let arg = command.replace('\\', r"\0134").replace('\'', r"\0047");
     // `exit $?` after it, so the login shell is never the last command, which
     // an `sh` may `exec` in its own place too.
-    format!(
+    Some(format!(
         r#"exec env {ENV_NAME}={nonce} sh -c 'printf "\036sbm-sid:%s\036\n" $$ >&2; "${{SHELL:-sh}}" -c "$(printf %b "$1")"; exit $?' sbm '{arg}'"#
-    )
+    ))
+}
+
+pub fn wrap(command: &str, nonce: &str) -> String {
+    assert_hex(nonce);
+    try_wrap(command, nonce).expect("validated nonce")
 }
 
 /// Kills every process left in session `id` and prints [`GONE`] when none
@@ -63,10 +70,18 @@ pub fn wrap(command: &str, nonce: &str) -> String {
 /// Waits a moment only when there was something to kill, for it to be gone
 /// from the process table. `entry` is how it reaches the session's processes:
 /// as the account, or through sudo when they changed user.
-pub fn kill_command(id: u32, entry: SudoEntry) -> String {
-    entry.wrap(&format!(
+pub fn try_kill_command(id: u32, entry: SudoEntry) -> Option<String> {
+    if id == 0 {
+        return None;
+    }
+    Some(entry.wrap(&format!(
         "sh -c 'kill -KILL -- -{id} 2>/dev/null; pkill -KILL -s {id} 2>/dev/null && sleep 1; pgrep -s {id} >/dev/null 2>&1; [ $? -eq 1 ] && echo {GONE}'"
-    ))
+    )))
+}
+
+pub fn kill_command(id: u32, entry: SudoEntry) -> String {
+    assert!(id > 0, "a session id is positive");
+    try_kill_command(id, entry).expect("validated session id")
 }
 
 /// Prints [`OWNED`] when one of session `id`'s processes carries
@@ -79,17 +94,29 @@ pub fn kill_command(id: u32, entry: SudoEntry) -> String {
 /// the account nor, through its sudo password, one it could not have touched.
 /// Asked before the signal, which ends the [`wrap`]per that carries the nonce:
 /// sudo resets the environment of what it runs.
-pub fn owns_command(id: u32, nonce: &str) -> String {
-    assert_hex(nonce);
-    format!(
+pub fn try_owns_command(id: u32, nonce: &str) -> Option<String> {
+    if id == 0 || !is_hex(nonce) {
+        return None;
+    }
+    Some(format!(
         r#"sh -c 'for p in $(pgrep -s {id}); do tr "\0" "\n" </proc/$p/environ 2>/dev/null | grep -qx {ENV_NAME}={nonce} && echo {OWNED} && exit 0; done'"#
-    )
+    ))
+}
+
+pub fn owns_command(id: u32, nonce: &str) -> String {
+    assert!(id > 0, "a session id is positive");
+    assert_hex(nonce);
+    try_owns_command(id, nonce).expect("validated session id and nonce")
 }
 
 /// A nonce is interpolated into shell programs unquoted, so it is never
 /// anything but hex digits.
+fn is_hex(nonce: &str) -> bool {
+    !nonce.is_empty() && nonce.bytes().all(|b| b.is_ascii_hexdigit())
+}
+
 fn assert_hex(nonce: &str) {
-    assert!(!nonce.is_empty() && nonce.bytes().all(|b| b.is_ascii_hexdigit()), "a nonce is hex digits");
+    assert!(is_hex(nonce), "a nonce is hex digits");
 }
 
 /// Where [`wrap`]'s marker is in what the caller searched, and the id it
@@ -112,9 +139,15 @@ pub fn find_marker(head: &[u8]) -> Option<SessionMarker> {
         let len = head[digits..].iter().take_while(|b| b.is_ascii_digit()).count();
         let after = digits + len;
         if len > 0 && head[after..].starts_with(MARKER_END) {
-            // An id too large for a pid is not this marker: keep looking.
-            if let Some(id) = std::str::from_utf8(&head[digits..after]).ok().and_then(|d| d.parse().ok()) {
-                return Some(SessionMarker { start: start as u32, end: (after + MARKER_END.len()) as u32, id });
+            // Zero or an id too large for a pid is not this marker: keep looking.
+            let Ok(start_u32) = u32::try_from(start) else { break };
+            let Ok(end_u32) = u32::try_from(after + MARKER_END.len()) else { break };
+            if let Some(id) = std::str::from_utf8(&head[digits..after])
+                .ok()
+                .and_then(|d| d.parse::<u32>().ok())
+                .filter(|&id| id > 0)
+            {
+                return Some(SessionMarker { start: start_u32, end: end_u32, id });
             }
         }
         from = start + 1;
@@ -153,6 +186,22 @@ mod tests {
     #[should_panic(expected = "a nonce is hex digits")]
     fn a_nonce_that_is_not_hex_is_refused() {
         owns_command(1, "x; rm -rf ~");
+    }
+
+    #[test]
+    fn zero_session_id_and_invalid_nonce_are_rejected() {
+        assert_eq!(find_marker(b"\x1esbm-sid:0\x1e\n\x1esbm-sid:9\x1e\n").map(|m| m.id), Some(9));
+        assert_eq!(find_marker(b"\x1esbm-sid:0\x1e\n"), None);
+        assert_eq!(try_kill_command(0, SudoEntry::Direct), None);
+        assert_eq!(try_owns_command(0, "0abc"), None);
+        assert_eq!(try_owns_command(1, "not-hex"), None);
+        assert_eq!(try_wrap("echo ok", "not-hex"), None);
+    }
+
+    #[test]
+    #[should_panic(expected = "a session id is positive")]
+    fn kill_command_rejects_zero_session_id() {
+        kill_command(0, SudoEntry::Direct);
     }
 }
 

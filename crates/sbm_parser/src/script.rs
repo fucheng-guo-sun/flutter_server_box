@@ -1196,6 +1196,7 @@ pub struct GrantPermissionCommands {
 
 fn is_safe_shell_ident(s: &str) -> bool {
     !s.is_empty()
+        && !s.starts_with('-')
         && s.bytes()
             .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-'))
 }
@@ -1226,6 +1227,8 @@ pub fn grant_group_commands(user: Option<&str>, group: &str) -> GrantPermissionC
             "PATH=\"$PATH:/usr/sbin:/sbin\"; \
              TARGET_USER=\"${{SUDO_USER:-}}\"; \
              if [ -z \"$TARGET_USER\" ]; then echo \"target user required\" >&2; exit 1; fi; \
+             case \"$TARGET_USER\" in -*) echo \"invalid target user\" >&2; exit 1;; esac; \
+             case {g} in -*) echo \"invalid group\" >&2; exit 1;; esac; \
              if command -v usermod >/dev/null 2>&1; then usermod -aG {g} \"$TARGET_USER\"; \
              elif command -v addgroup >/dev/null 2>&1; then addgroup \"$TARGET_USER\" {g}; \
              else echo \"usermod/addgroup not found\" >&2; exit 1; fi"
@@ -1233,26 +1236,22 @@ pub fn grant_group_commands(user: Option<&str>, group: &str) -> GrantPermissionC
     } else {
         format!(
             "PATH=\"$PATH:/usr/sbin:/sbin\"; \
+             case {u} in -*) echo \"invalid target user\" >&2; exit 1;; esac; \
+             case {g} in -*) echo \"invalid group\" >&2; exit 1;; esac; \
              if command -v usermod >/dev/null 2>&1; then usermod -aG {g} {u}; \
              elif command -v addgroup >/dev/null 2>&1; then addgroup {u} {g}; \
              else echo \"usermod/addgroup not found\" >&2; exit 1; fi"
         )
     };
-    let display = if is_env_var {
-        format!(
-            "TARGET_USER=\"$USER\" && sudo sh -c 'PATH=\"$PATH:/usr/sbin:/sbin\"; \
-             if command -v usermod >/dev/null 2>&1; then usermod -aG \"$2\" \"$1\"; \
-             elif command -v addgroup >/dev/null 2>&1; then addgroup \"$1\" \"$2\"; \
-             else echo \"usermod/addgroup not found\" >&2; exit 1; fi' sh \"$TARGET_USER\" {g}"
-        )
-    } else {
-        format!(
-            "sudo sh -c 'PATH=\"$PATH:/usr/sbin:/sbin\"; \
-             if command -v usermod >/dev/null 2>&1; then usermod -aG \"$2\" \"$1\"; \
-             elif command -v addgroup >/dev/null 2>&1; then addgroup \"$1\" \"$2\"; \
-             else echo \"usermod/addgroup not found\" >&2; exit 1; fi' sh {u} {g}"
-        )
-    };
+    let target = if is_env_var { "\"$USER\"" } else { &u };
+    let display = format!(
+        "sudo sh -c 'PATH=\"$PATH:/usr/sbin:/sbin\"; \
+         case \"$1\" in -*) echo \"invalid target user\" >&2; exit 1;; esac; \
+         case \"$2\" in -*) echo \"invalid group\" >&2; exit 1;; esac; \
+         if command -v usermod >/dev/null 2>&1; then usermod -aG \"$2\" \"$1\"; \
+         elif command -v addgroup >/dev/null 2>&1; then addgroup \"$1\" \"$2\"; \
+         else echo \"usermod/addgroup not found\" >&2; exit 1; fi' sh {target} {g}"
+    );
     GrantPermissionCommands { display, script }
 }
 
@@ -1290,7 +1289,15 @@ mod tests {
         let cmds = grant_group_commands(None, "DOMAIN\\ops team");
         assert!(cmds.script.contains("SUDO_USER"));
         assert!(!cmds.script.contains("$USER"));
+        assert!(cmds.display.starts_with("sudo sh -c '"));
+        assert!(cmds.display.contains("sh \"$USER\" 'DOMAIN\\ops team'"));
         assert!(cmds.display.contains("usermod -aG \"$2\" \"$1\""));
         assert!(cmds.display.ends_with(" 'DOMAIN\\ops team'"));
+
+        assert!(!is_safe_shell_ident("-bad"));
+        let dashed = grant_group_commands(Some("-u"), "-g");
+        assert!(dashed.script.contains("case '-u' in -*)"));
+        assert!(dashed.script.contains("case '-g' in -*)"));
+        assert!(dashed.display.ends_with(" sh '-u' '-g'"));
     }
 }

@@ -48,11 +48,12 @@ pub struct Refusal {
     pub message: String,
 }
 
-/// An app's job: the job (lines, state, cancel), the function it runs and how
-/// it ended.
+/// An app's job: the job (lines, state, cancel), the function it runs,
+/// whether the plugin itself emitted output, and how it ended.
 pub struct AppJob {
     pub job: Arc<Job>,
     pub function: String,
+    pub has_output: AtomicBool,
     pub outcome: Mutex<Option<Outcome>>,
 }
 
@@ -68,6 +69,8 @@ pub struct AppJobView {
     pub lines: Vec<crate::stacks::job::Line>,
     pub next: u64,
     pub function: String,
+    #[serde(default, rename = "hasOutput")]
+    pub has_output: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub value: Option<Value>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -75,14 +78,53 @@ pub struct AppJobView {
 }
 
 impl AppJob {
+    /// Appends a line emitted by the plugin itself or its commands (distinct
+    /// from synthetic host status/error lines pushed directly onto `self.job`).
+    pub fn record_output(&self, text: impl Into<String>) {
+        self.has_output.store(true, Ordering::Relaxed);
+        self.job.push(text);
+    }
+
     pub fn view(&self, since: u64) -> AppJobView {
         let JobView { id, kind, state, error, lines, next } = self.job.view(since);
         let Outcome { value, error: refusal } = self.outcome.locked().clone().unwrap_or(Outcome { value: None, error: None });
         // Ended with no outcome of the app's (the host's own failure): the
         // job's words.
         let error = refusal.or_else(|| error.map(|e| Refusal { error: e, message: String::new() }));
-        AppJobView { id, kind, state, lines, next, function: self.function.clone(), value, error }
+        AppJobView {
+            id,
+            kind,
+            state,
+            lines,
+            next,
+            function: self.function.clone(),
+            has_output: self.has_output.load(Ordering::Relaxed),
+            value,
+            error,
+        }
     }
+}
+
+/// Why starting a new app job was refused.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BeginError {
+    /// The app was removed or replaced since its lifecycle epoch was captured.
+    StaleEpoch,
+    /// Another job for this app is still running.
+    Busy,
+}
+
+fn begin_locked(jobs: &mut HashMap<String, Slot>, app: &str, function: &str) -> Option<Arc<AppJob>> {
+    let entry = jobs.entry(app.to_string()).or_default();
+    let job = entry.slot.begin(crate::stacks::job::JobKind::App)?;
+    let app_job = Arc::new(AppJob {
+        job,
+        function: function.to_string(),
+        has_output: AtomicBool::new(false),
+        outcome: Mutex::new(None),
+    });
+    entry.last = Some(app_job.clone());
+    Some(app_job)
 }
 
 /// One app's job slot and the job it holds, with its function and outcome.
@@ -129,8 +171,88 @@ pub struct Apps {
     /// Guards the background probe worker so monitoring ticks never overlap
     /// or block core telemetry collection.
     pub probe_running: Arc<AtomicBool>,
+    /// Serializes per-app `data/` directory creation (checked against
+    /// `probe_app_epochs`) with `forget_data` removal.
+    data_io_lock: Mutex<()>,
     /// One pass over the shipped apps at a time (`api::apps::keep_first_party`).
     pub first_party: tokio::sync::Mutex<()>,
+}
+
+// TODO: remove legacy lk.* directory migration
+const LEGACY_LK_PLUGIN_NAMES: &[&str] = &[
+    "cron",
+    "users",
+    "services",
+    "firewall",
+    "storage",
+    "sensors",
+    "gpu",
+    "battery",
+    "shares",
+    "iperf",
+    "process",
+    "benchmark",
+];
+
+// TODO: remove legacy lk.* directory migration
+/// Idempotently renames `<apps_dir>/{stores,data}/lk.<name>` directories to
+/// `serverbox.<name>` without overwriting an existing destination.
+pub fn migrate_legacy_lk_dirs(apps_dir: &Path) {
+    for sub in ["stores", "data"] {
+        let parent = apps_dir.join(sub);
+        for name in LEGACY_LK_PLUGIN_NAMES {
+            let old = parent.join(format!("lk.{name}"));
+            if std::fs::symlink_metadata(&old).is_err() {
+                continue;
+            }
+            let new = parent.join(format!("serverbox.{name}"));
+            if std::fs::symlink_metadata(&new).is_ok() {
+                tracing::warn!(
+                    "legacy plugin dir migration: destination {} already exists; leaving {} untouched",
+                    new.display(),
+                    old.display()
+                );
+                continue;
+            }
+            match std::fs::rename(&old, &new) {
+                Ok(()) => tracing::info!(
+                    "legacy plugin dir migration: renamed {} -> {}",
+                    old.display(),
+                    new.display()
+                ),
+                Err(e) => tracing::warn!(
+                    "legacy plugin dir migration: failed to rename {} -> {}: {e}",
+                    old.display(),
+                    new.display()
+                ),
+            }
+        }
+    }
+}
+
+// TODO: remove legacy lk.* notification migration
+/// Idempotently renames historical `desk_notification.source` entries from
+/// `app:lk.<name>` to `app:serverbox.<name>`.
+pub async fn migrate_legacy_lk_notifications(db: &sqlx::SqlitePool) {
+    let result = sqlx::query(
+        "UPDATE desk_notification
+         SET source = 'app:serverbox.' || substr(source, 8)
+         WHERE source IN (
+             'app:lk.cron', 'app:lk.users', 'app:lk.services', 'app:lk.firewall',
+             'app:lk.storage', 'app:lk.sensors', 'app:lk.gpu', 'app:lk.battery',
+             'app:lk.shares', 'app:lk.iperf', 'app:lk.process', 'app:lk.benchmark'
+         )",
+    )
+    .execute(db)
+    .await;
+    match result {
+        Ok(res) if res.rows_affected() > 0 => tracing::info!(
+            "legacy plugin notification migration: updated {} rows",
+            res.rows_affected()
+        ),
+        Ok(_) => {}
+        Err(e) => tracing::warn!("legacy plugin notification migration failed: {e}"),
+    }
 }
 
 impl Apps {
@@ -140,7 +262,12 @@ impl Apps {
 
     pub fn new(db_file: Option<&Path>) -> Self {
         let dir = match db_file {
-            Some(f) => std::path::absolute(Self::dir_beside(f)).unwrap_or_else(|_| Self::dir_beside(f)),
+            Some(f) => {
+                let resolved = std::path::absolute(Self::dir_beside(f)).unwrap_or_else(|_| Self::dir_beside(f));
+                // TODO: remove legacy lk.* directory migration
+                migrate_legacy_lk_dirs(&resolved);
+                resolved
+            }
             None => {
                 static NEXT_EPHEMERAL_DIR: AtomicU64 = AtomicU64::new(0);
                 let seq = NEXT_EPHEMERAL_DIR.fetch_add(1, Ordering::Relaxed);
@@ -166,6 +293,7 @@ impl Apps {
             probe_app_epochs: Mutex::default(),
             background_cancels: Mutex::default(),
             probe_running: Arc::new(AtomicBool::new(false)),
+            data_io_lock: Mutex::default(),
             first_party: tokio::sync::Mutex::const_new(()),
         }
     }
@@ -275,6 +403,17 @@ impl Apps {
         Ok(dir)
     }
 
+    /// [app]'s own folder, made (0700) when it is not there, only if its
+    /// lifecycle epoch still matches [expected_epoch] (serialized with
+    /// [`Self::forget_data`] so an uninstall cannot leave an orphan folder).
+    pub fn data_dir_if_epoch(&self, app: &str, expected_epoch: u64) -> std::io::Result<Option<PathBuf>> {
+        let _io = self.data_io_lock.locked();
+        if self.probe_app_epoch(app) != expected_epoch {
+            return Ok(None);
+        }
+        self.data_dir(app).map(Some)
+    }
+
     /// [app] went: its job cancelled and forgotten, so neither outlives it
     /// nor shows to an app installed under its id later; the job, to wait
     /// for.
@@ -288,6 +427,7 @@ impl Apps {
 
     /// [app] went: its folder too.
     pub fn forget_data(&self, app: &str) {
+        let _io = self.data_io_lock.locked();
         let dir = self.data.join(app);
         if dir.exists()
             && let Err(e) = std::fs::remove_dir_all(&dir)
@@ -299,15 +439,89 @@ impl Apps {
     /// A new job for [app], unless one is running.
     pub fn begin(&self, app: &str, function: &str) -> Option<Arc<AppJob>> {
         let mut jobs = self.jobs.locked();
-        let entry = jobs.entry(app.to_string()).or_default();
-        let job = entry.slot.begin(crate::stacks::job::JobKind::App)?;
-        let app_job = Arc::new(AppJob { job, function: function.to_string(), outcome: Mutex::new(None) });
-        entry.last = Some(app_job.clone());
-        Some(app_job)
+        begin_locked(&mut jobs, app, function)
+    }
+
+    /// A new job for [app], serialized with [`Self::remove_plugin_probes`]'s
+    /// epoch increment so a removal racing between request preparation and job
+    /// creation cannot leave a newly inserted job behind.
+    pub fn begin_if_epoch(
+        &self,
+        app: &str,
+        function: &str,
+        expected_epoch: u64,
+    ) -> Result<Arc<AppJob>, BeginError> {
+        let epochs = self.probe_app_epochs.locked();
+        if epochs.get(app).copied().unwrap_or(0) != expected_epoch {
+            return Err(BeginError::StaleEpoch);
+        }
+        let mut jobs = self.jobs.locked();
+        begin_locked(&mut jobs, app, function).ok_or(BeginError::Busy)
     }
 
     /// [app]'s job running now, or its last.
     pub fn job(&self, app: &str) -> Option<Arc<AppJob>> {
         self.jobs.locked().get(app).and_then(|s| s.last.clone())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn app_job_has_output_ignores_synthetic_host_lines() {
+        let apps = Apps::new(None);
+        let app_job = apps.begin("serverbox.test", "run").unwrap();
+        app_job.job.push("✕ permissionDenied: sudo");
+        assert!(!app_job.view(0).has_output);
+        app_job.record_output("working");
+        assert!(app_job.view(0).has_output);
+    }
+
+    #[test]
+    fn begin_if_epoch_rejects_stale_epoch_and_busy_slot() {
+        let apps = Apps::new(None);
+        let epoch = apps.probe_app_epoch("serverbox.test");
+        let first = apps.begin_if_epoch("serverbox.test", "run", epoch).unwrap();
+        assert_eq!(
+            apps.begin_if_epoch("serverbox.test", "run", epoch).err(),
+            Some(BeginError::Busy)
+        );
+        first.job.finish(crate::stacks::job::JobState::Succeeded, None);
+
+        apps.remove_plugin_probes("serverbox.test");
+        assert_eq!(
+            apps.begin_if_epoch("serverbox.test", "run", epoch).err(),
+            Some(BeginError::StaleEpoch)
+        );
+        assert!(apps.begin_if_epoch("serverbox.test", "run", apps.probe_app_epoch("serverbox.test")).is_ok());
+    }
+
+    #[test]
+    fn legacy_lk_dir_migration_renames_idempotently_without_overwriting() {
+        let tmp = tempfile::tempdir().unwrap();
+        let old_store = tmp.path().join("stores/lk.cron");
+        let new_store = tmp.path().join("stores/serverbox.cron");
+        std::fs::create_dir_all(&old_store).unwrap();
+        std::fs::write(old_store.join("store.db"), b"legacy").unwrap();
+
+        let old_data = tmp.path().join("data/lk.gpu");
+        let new_data = tmp.path().join("data/serverbox.gpu");
+        std::fs::create_dir_all(&old_data).unwrap();
+        std::fs::create_dir_all(&new_data).unwrap();
+        std::fs::write(old_data.join("old"), b"1").unwrap();
+        std::fs::write(new_data.join("new"), b"2").unwrap();
+
+        migrate_legacy_lk_dirs(tmp.path());
+        assert!(!old_store.exists());
+        assert_eq!(std::fs::read(new_store.join("store.db")).unwrap(), b"legacy");
+        assert!(old_data.exists());
+        assert_eq!(std::fs::read(new_data.join("new")).unwrap(), b"2");
+
+        // Second run is a no-op.
+        migrate_legacy_lk_dirs(tmp.path());
+        assert_eq!(std::fs::read(new_store.join("store.db")).unwrap(), b"legacy");
+        assert!(old_data.exists());
     }
 }

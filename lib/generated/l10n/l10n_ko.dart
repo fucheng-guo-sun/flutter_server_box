@@ -7040,4 +7040,37 @@ class AppLocalizationsKo extends AppLocalizations {
 
   @override
   String get snippetExited => '종료됨';
+
+  @override
+  String mountsFmt(int count) {
+    return '마운트 $count개';
+  }
+
+  @override
+  String get networkInterfacesAndTcp => '네트워크 인터페이스 및 TCP';
+
+  @override
+  String interfacesFmt(int count) {
+    return '인터페이스 $count개';
+  }
+
+  @override
+  String probesFmt(int count) {
+    return '프로브 $count개';
+  }
+
+  @override
+  String guestsFmt(int count) {
+    return '게스트 $count개';
+  }
+
+  @override
+  String runningCountFmt(int count) {
+    return '$count개 실행 중';
+  }
+
+  @override
+  String shownGuestsOfFmt(int shown, int total) {
+    return '게스트 $total개 중 $shown개';
+  }
 }

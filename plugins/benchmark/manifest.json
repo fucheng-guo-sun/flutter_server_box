@@ -48,8 +48,7 @@
     "process"
   ],
   "os": [
-    "linux",
-    "macos"
+    "linux"
   ],
   "keywords": [
     "benchmark",

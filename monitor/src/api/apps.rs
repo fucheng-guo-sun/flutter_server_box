@@ -477,15 +477,29 @@ type Row = (String, String, String, String, Option<String>, String, Option<Strin
 
 fn installed(row: Row) -> Option<Installed> {
     let (id, version, sha256, manifest, approved, installed_at, approved_at, signed_by, native_ui) = row;
+    let manifest = match serde_json::from_str(&manifest) {
+        Ok(m) => m,
+        Err(e) => {
+            tracing::warn!(app = %id, "desk app manifest JSON unreadable: {e}");
+            return None;
+        }
+    };
+    let approved_permissions = match approved {
+        Some(a) => match serde_json::from_str(&a) {
+            Ok(perms) => Some(perms),
+            Err(e) => {
+                tracing::warn!(app = %id, "desk app approved_permissions JSON unreadable: {e}");
+                return None;
+            }
+        },
+        None => None,
+    };
     Some(Installed {
         id,
         version,
         sha256,
-        manifest: serde_json::from_str(&manifest).ok()?,
-        approved_permissions: match approved {
-            Some(a) => Some(serde_json::from_str(&a).ok()?),
-            None => None,
-        },
+        manifest,
+        approved_permissions,
         installed_at,
         approved_at,
         signed_by,
@@ -580,8 +594,9 @@ async fn store(db: &sqlx::SqlitePool, blobs: &Arc<Blobs>, package: &Package, how
     }
     let kept = match how {
         Install::Upload => previous.and_then(|(sha, approved)| approved.filter(|_| sha == package.sha256)),
-        Install::Approved | Install::Agent => Some(serde_json::to_string(&m.permissions).unwrap_or_default()),
+        Install::Approved | Install::Agent => Some(serde_json::to_string(&m.permissions)?),
     };
+    let manifest_json = serde_json::to_string(m)?;
     let now = chrono::Utc::now().to_rfc3339();
     sqlx::query("DELETE FROM desk_app_file WHERE app_id = ?").bind(&id).execute(&mut *tx).await?;
     sqlx::query(
@@ -593,7 +608,7 @@ async fn store(db: &sqlx::SqlitePool, blobs: &Arc<Blobs>, package: &Package, how
     )
     .bind(&id)
     .bind(&m.version)
-    .bind(serde_json::to_string(m).unwrap_or_default())
+    .bind(manifest_json)
     .bind(&package.sha256)
     .bind(&kept)
     .bind(&now)
@@ -616,7 +631,11 @@ async fn store(db: &sqlx::SqlitePool, blobs: &Arc<Blobs>, package: &Package, how
     drop(writing);
     // The files of the version it replaced.
     blobs.collect_soon(db);
-    Ok(Some(load(db, &id).await?.expect("just stored")))
+    Ok(Some(
+        load(db, &id)
+            .await?
+            .ok_or_else(|| anyhow::anyhow!("stored app {id} could not be reloaded"))?,
+    ))
 }
 
 // -----------------------------------------------------------------------------
@@ -747,9 +766,9 @@ async fn put(state: &AppState, package: &Package, how: Install) -> Result<Option
             Ok(None)
         }
         Err(e) => {
-            // Not stored: its compiled backend is no app's.
+            // Not stored: drop its compiled backend only if no other app references it.
             if let Some(sha) = backend_sha_of(package).filter(|sha| before.as_deref() != Some(sha)) {
-                state.apps.forget(&sha);
+                forget_if_unused(state, &sha).await;
             }
             Err(PutError::Internal(format!("{e:#}")))
         }
@@ -813,9 +832,21 @@ fn should_auto_upgrade(installed: &Installed, package: &Package) -> bool {
     if installed.approved_permissions.is_none() {
         return false;
     }
-    crate::apps::catalog::replaces(installed.signed_by.as_deref(), package.signed_by)
-        && installed.sha256 != package.sha256
-        && later(&package.manifest.version, &installed.version)
+    if !crate::apps::catalog::replaces(installed.signed_by.as_deref(), package.signed_by) {
+        return false;
+    }
+    if installed.sha256 == package.sha256 {
+        return false;
+    }
+    let trust_upgrade = installed.signed_by.is_none() && package.signed_by.is_some();
+    let same_version = match (
+        semver::Version::parse(&package.manifest.version),
+        semver::Version::parse(&installed.version),
+    ) {
+        (Ok(a), Ok(b)) => a == b,
+        _ => package.manifest.version == installed.version,
+    };
+    later(&package.manifest.version, &installed.version) || (trust_upgrade && same_version)
 }
 
 /// The desk apps the agent ships signed with a first-party key (and the
@@ -1018,9 +1049,31 @@ pub async fn remove(
     require!(authz::acting_caller(&req, &state).await);
     let password = body.and_then(|b| b.into_inner().current_password);
     require!(reauth(&req, &state, password.as_deref()).await);
-    let backend = backend_sha(&state.db, &id).await;
-    let mut tx = match state.db.begin().await {
+    let mut tx = match state.db.begin_with("BEGIN IMMEDIATE").await {
         Ok(tx) => tx,
+        Err(e) => return Ok(super::respond::internal(&e)),
+    };
+    // Verify parent package exists before deleting any child rows so a missing
+    // app never deletes unrelated state.
+    let exists: Option<i64> = match sqlx::query_scalar("SELECT 1 FROM desk_app_package WHERE app_id = ?")
+        .bind(id.as_str())
+        .fetch_optional(&mut *tx)
+        .await
+    {
+        Ok(v) => v,
+        Err(e) => return Ok(super::respond::internal(&e)),
+    };
+    if exists.is_none() {
+        return Ok(not_found());
+    }
+    let backend: Option<String> = match sqlx::query_scalar(
+        "SELECT sha256 FROM desk_app_file WHERE app_id = ? AND path = 'backend.wasm'",
+    )
+    .bind(id.as_str())
+    .fetch_optional(&mut *tx)
+    .await
+    {
+        Ok(v) => v,
         Err(e) => return Ok(super::respond::internal(&e)),
     };
     let files = sqlx::query("DELETE FROM desk_app_file WHERE app_id = ?").bind(id.as_str()).execute(&mut *tx).await;
@@ -1058,6 +1111,9 @@ pub async fn remove(
             if let Err(e) = tx.commit().await {
                 return Ok(super::respond::internal(&e));
             }
+            // Bump lifecycle epoch and cancel background runs immediately so
+            // in-flight `/call`, `/ui`, and job invocations stop recreating dirs.
+            state.apps.remove_plugin_probes(&id);
             state.blobs.collect_soon(&state.db);
             if let Some(sha) = backend {
                 forget_if_unused(&state, &sha).await;
@@ -1072,7 +1128,6 @@ pub async fn remove(
                     tokio::time::sleep(std::time::Duration::from_millis(100)).await;
                 }
             }
-            state.apps.remove_plugin_probes(&id);
             state.apps.remove_plugin_metrics(&id);
             state.apps.remove_plugin_store(&id).await;
             let (apps, app) = (state.apps.clone(), id.to_string());
@@ -1336,8 +1391,14 @@ mod tests {
         // Signed never downgrades to unsigned or switches keys.
         assert!(!should_auto_upgrade(&make_installed("0.1.0", Some("serverbox-2026"), true), &make_pkg("0.2.0", None)));
         assert!(!should_auto_upgrade(&make_installed("0.1.0", Some("serverbox-2026"), true), &make_pkg("0.2.0", Some("other-key"))));
-        // Signed upgrades to newer same-key signed only.
+        // Signed upgrades to newer same-key signed only; unsigned upgrades to
+        // same-version signed when bytes differ (one-way trust upgrade).
         assert!(should_auto_upgrade(&make_installed("0.1.0", Some("serverbox-2026"), true), &make_pkg("0.2.0", Some("serverbox-2026"))));
         assert!(!should_auto_upgrade(&make_installed("0.2.0", Some("serverbox-2026"), true), &make_pkg("0.2.0", Some("serverbox-2026"))));
+        assert!(should_auto_upgrade(&make_installed("0.2.0", None, true), &make_pkg("0.2.0", Some("serverbox-2026"))));
+        assert!(!should_auto_upgrade(&make_installed("0.2.0", None, true), &make_pkg("0.2.0", None)));
+        let mut same_sha = make_pkg("0.2.0", Some("serverbox-2026"));
+        same_sha.sha256 = "a".repeat(64);
+        assert!(!should_auto_upgrade(&make_installed("0.2.0", None, true), &same_sha));
     }
 }

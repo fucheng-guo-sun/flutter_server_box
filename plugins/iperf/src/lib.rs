@@ -23,6 +23,29 @@ pub fn build_spec(lang: Lang) -> UiSpec {
         title: Some(pick_zh_tw(lang, "Client test", "客户端测试", "用戶端測試").into()),
         subtitle: None,
         children: vec![
+            UiNode::Cond {
+                key: "isV2".into(),
+                equals: Some(json!(true)),
+                truthy: None,
+                then: vec![UiNode::Banner {
+                    icon: Some("warning".into()),
+                    label: "iperf v2".into(),
+                    title: pick_zh_tw(
+                        lang,
+                        "Reverse mode (-R) requires iperf3.",
+                        "反向模式 (-R) 需要 iperf3。",
+                        "反向模式 (-R) 需要 iperf3。",
+                    )
+                    .into(),
+                    title_key: None,
+                    trailing: None,
+                    trailing_key: None,
+                    monospace: false,
+                    tone: Some(UiTone::Warning),
+                    action: None,
+                }],
+                otherwise: Vec::new(),
+            },
             UiNode::Input {
                 id: "iperf_host".into(),
                 label: Some(pick_zh_tw(lang, "Target host", "目标主机", "目標主機").into()),
@@ -160,6 +183,29 @@ pub fn build_spec(lang: Lang) -> UiSpec {
         title: Some(pick_zh_tw(lang, "Server listener", "服务端监听", "伺服端監聽").into()),
         subtitle: None,
         children: vec![
+            UiNode::Cond {
+                key: "isV2".into(),
+                equals: Some(json!(true)),
+                truthy: None,
+                then: vec![UiNode::Banner {
+                    icon: Some("warning".into()),
+                    label: "iperf v2".into(),
+                    title: pick_zh_tw(
+                        lang,
+                        "One-off mode (-1) requires iperf3; disable it to run iperf v2.",
+                        "单次模式 (-1) 需要 iperf3；运行 iperf v2 请先关闭该选项。",
+                        "單次模式 (-1) 需要 iperf3；執行 iperf v2 請先關閉此選項。",
+                    )
+                    .into(),
+                    title_key: None,
+                    trailing: None,
+                    trailing_key: None,
+                    monospace: false,
+                    tone: Some(UiTone::Warning),
+                    action: None,
+                }],
+                otherwise: Vec::new(),
+            },
             UiNode::Grid {
                 columns: 2,
                 spacing: Some(8.0),
@@ -299,6 +345,7 @@ pub fn build_spec(lang: Lang) -> UiSpec {
     UiSpec::new(root)
         .state("mode", json!("client"))
         .state("unavailable", json!(false))
+        .state("isV2", json!(false))
         .state("versionText", json!(""))
         .state("host", json!(""))
         .state("port", json!("5201"))
@@ -322,6 +369,7 @@ pub fn build_spec(lang: Lang) -> UiSpec {
 
 pub fn build_probe_patch(probe: &IperfProbe) -> UiActionResult {
     let available = probe.binary.is_some();
+    let is_v2 = probe.binary.as_deref() == Some("iperf");
     let version = probe
         .version
         .clone()
@@ -329,8 +377,64 @@ pub fn build_probe_patch(probe: &IperfProbe) -> UiActionResult {
         .unwrap_or_default();
     patch_from(json!({
         "unavailable": !available,
+        "isV2": is_v2,
         "versionText": version,
     }))
+}
+
+fn error_message(err: model::IperfError, lang: Lang) -> &'static str {
+    match err {
+        model::IperfError::EmptyHost => {
+            pick_zh_tw(lang, "Target host is required", "请填写目标主机", "請填寫目標主機")
+        }
+        model::IperfError::InvalidHost => pick_zh_tw(
+            lang,
+            "Invalid hostname or IP address",
+            "无效的主机名或 IP 地址",
+            "無效的主機名稱或 IP 位址",
+        ),
+        model::IperfError::InvalidPort => pick_zh_tw(
+            lang,
+            "Port must be between 1 and 65535",
+            "端口必须在 1 到 65535 之间",
+            "連接埠必須介於 1 到 65535 之間",
+        ),
+        model::IperfError::InvalidProtocol => pick_zh_tw(
+            lang,
+            "Protocol must be tcp or udp",
+            "协议必须为 tcp 或 udp",
+            "通訊協定必須為 tcp 或 udp",
+        ),
+        model::IperfError::InvalidDuration => pick_zh_tw(
+            lang,
+            "Duration must be between 1 and 300 seconds",
+            "时长必须在 1 到 300 秒之间",
+            "持續時間必須介於 1 到 300 秒之間",
+        ),
+        model::IperfError::InvalidStreams => pick_zh_tw(
+            lang,
+            "Parallel streams must be between 1 and 64",
+            "并发流数必须在 1 到 64 之间",
+            "並行串流數必須介於 1 到 64 之間",
+        ),
+        model::IperfError::InvalidBitrate => pick_zh_tw(
+            lang,
+            "Invalid bitrate (e.g. 100M, 1G, 500K, or 0 for unlimited)",
+            "无效的速率（如 100M、1G、500K，0 表示不限）",
+            "無效的速率（如 100M、1G、500K，0 表示不限）",
+        ),
+    }
+}
+
+pub fn u32_field(payload: &Value, key: &str, default: u32) -> u32 {
+    match payload.get(key) {
+        Some(Value::Number(n)) => n
+            .as_u64()
+            .and_then(|v| u32::try_from(v).ok())
+            .unwrap_or(default),
+        Some(Value::String(s)) => s.trim().parse::<u32>().unwrap_or(default),
+        _ => default,
+    }
 }
 
 #[cfg(target_arch = "wasm32")]
@@ -380,6 +484,7 @@ mod wasm_entry {
             reverse: bool,
             bitrate: String,
         ) -> Result<i32, Error> {
+            let lang = Lang::from_tag(&sbm::app::host::locale());
             let args = model::validate_client(
                 &host_raw,
                 port,
@@ -389,27 +494,56 @@ mod wasm_entry {
                 reverse,
                 &bitrate,
             )
-            .map_err(|e| Error::InvalidArgument(e.message().into()))?;
+            .map_err(|e| Error::InvalidArgument(error_message(e, lang).into()))?;
             let cmd = model::client_command(&args);
-            job::line(&format!(
-                "Starting iPerf client -> {}:{} ({}, {}s, {} streams{})",
-                args.host,
-                args.port,
-                args.protocol.to_ascii_uppercase(),
-                args.duration,
-                args.streams,
-                if args.reverse { ", reverse" } else { "" }
-            ));
+            let rev_note = if args.reverse {
+                pick_zh_tw(lang, ", reverse", "，反向", "，反向")
+            } else {
+                ""
+            };
+            job::line(&match lang {
+                Lang::Zh => format!(
+                    "正在启动 iPerf 客户端 -> {}:{} ({}，{}秒，{} 流{rev_note})",
+                    args.host,
+                    args.port,
+                    args.protocol.to_ascii_uppercase(),
+                    args.duration,
+                    args.streams,
+                ),
+                Lang::ZhTw => format!(
+                    "正在啟動 iPerf 用戶端 -> {}:{} ({}，{}秒，{} 串流{rev_note})",
+                    args.host,
+                    args.port,
+                    args.protocol.to_ascii_uppercase(),
+                    args.duration,
+                    args.streams,
+                ),
+                _ => format!(
+                    "Starting iPerf client -> {}:{} ({}, {}s, {} streams{rev_note})",
+                    args.host,
+                    args.port,
+                    args.protocol.to_ascii_uppercase(),
+                    args.duration,
+                    args.streams,
+                ),
+            });
             job::run(&cmd)
         }
 
         fn run_server(port: u32, bind_addr: String, one_off: bool) -> Result<i32, Error> {
+            let lang = Lang::from_tag(&sbm::app::host::locale());
             let cmd = model::server_command(port, &bind_addr, one_off)
-                .map_err(|e| Error::InvalidArgument(e.message().into()))?;
-            job::line(&format!(
-                "Starting iPerf3 server on port {port}{}",
-                if one_off { " (one-off)" } else { "" }
-            ));
+                .map_err(|e| Error::InvalidArgument(error_message(e, lang).into()))?;
+            let one_note = if one_off {
+                pick_zh_tw(lang, " (one-off)", "（单次）", "（單次）")
+            } else {
+                ""
+            };
+            job::line(&match lang {
+                Lang::Zh => format!("正在端口 {port} 启动 iPerf3 服务端{one_note}"),
+                Lang::ZhTw => format!("正在連接埠 {port} 啟動 iPerf3 伺服端{one_note}"),
+                _ => format!("Starting iPerf3 server on port {port}{one_note}"),
+            });
             job::run(&cmd)
         }
     }
@@ -422,6 +556,7 @@ mod wasm_entry {
         }
 
         fn action(action_id: String, payload_json: String) -> Result<String, Error> {
+            let lang = Lang::from_tag(&sbm::app::host::locale());
             let payload: Value =
                 serde_json::from_str(&payload_json).unwrap_or(Value::Object(Default::default()));
             let result = match action_id.as_str() {
@@ -434,13 +569,13 @@ mod wasm_entry {
                         Ok(p) => p,
                         Err(e) => {
                             return UiActionResult::new()
-                                .toast(UiTone::Danger, e.message())
+                                .toast(UiTone::Danger, error_message(e, lang))
                                 .to_json()
                                 .map_err(|e| Error::Internal(e.to_string()));
                         }
                     };
-                    let duration: u32 = str_field(&payload, "duration").parse().unwrap_or(10);
-                    let streams: u32 = str_field(&payload, "streams").parse().unwrap_or(1);
+                    let duration = u32_field(&payload, "duration", 10);
+                    let streams = u32_field(&payload, "streams", 1);
                     let protocol = str_field(&payload, "protocol");
                     let reverse = bool_field(&payload, "reverse");
                     let bitrate = str_field(&payload, "bitrate");
@@ -466,7 +601,7 @@ mod wasm_entry {
                             })),
                             Some(format!("iPerf → {}:{}", args.host, args.port)),
                         ),
-                        Err(e) => UiActionResult::new().toast(UiTone::Danger, e.message()),
+                        Err(e) => UiActionResult::new().toast(UiTone::Danger, error_message(e, lang)),
                     }
                 }
                 "start_server" => {
@@ -474,13 +609,18 @@ mod wasm_entry {
                         Ok(p) => p,
                         Err(e) => {
                             return UiActionResult::new()
-                                .toast(UiTone::Danger, e.message())
+                                .toast(UiTone::Danger, error_message(e, lang))
                                 .to_json()
                                 .map_err(|e| Error::Internal(e.to_string()));
                         }
                     };
                     let bind_addr = str_field(&payload, "bindAddr");
                     let one_off = bool_field(&payload, "oneOff");
+                    let title = match lang {
+                        Lang::Zh => format!("iPerf3 服务端 :{port}"),
+                        Lang::ZhTw => format!("iPerf3 伺服端 :{port}"),
+                        _ => format!("iPerf3 Server :{port}"),
+                    };
                     match model::server_command(port, bind_addr, one_off) {
                         Ok(_) => UiActionResult::new().run_job(
                             "runServer",
@@ -489,13 +629,18 @@ mod wasm_entry {
                                 "bindAddr": bind_addr.trim(),
                                 "oneOff": one_off,
                             })),
-                            Some(format!("iPerf3 Server :{port}")),
+                            Some(title),
                         ),
-                        Err(e) => UiActionResult::new().toast(UiTone::Danger, e.message()),
+                        Err(e) => UiActionResult::new().toast(UiTone::Danger, error_message(e, lang)),
                     }
                 }
-                _ => UiActionResult::new()
-                    .toast(UiTone::Warning, format!("Unknown action: {action_id}")),
+                _ => UiActionResult::new().toast(
+                    UiTone::Warning,
+                    format!(
+                        "{}: {action_id}",
+                        pick_zh_tw(lang, "Unknown action", "未知操作", "未知操作")
+                    ),
+                ),
             };
             result
                 .to_json()
@@ -547,5 +692,19 @@ mod tests {
         let rt: UiSpec = serde_json::from_str(&json).expect("deserialize");
         assert_eq!(rt, spec);
         assert!(build_spec(Lang::Zh).to_json().unwrap().contains("客户端测试"));
+    }
+
+    #[test]
+    fn u32_field_accepts_numbers_and_strings() {
+        let p = json!({"duration": 30, "streams": "4"});
+        assert_eq!(u32_field(&p, "duration", 10), 30);
+        assert_eq!(u32_field(&p, "streams", 1), 4);
+        assert_eq!(u32_field(&p, "missing", 7), 7);
+
+        let v2_patch = build_probe_patch(&IperfProbe {
+            binary: Some("iperf".into()),
+            version: Some("iperf version 2.1.9".into()),
+        });
+        assert_eq!(v2_patch.patch.get("isV2"), Some(&json!(true)));
     }
 }

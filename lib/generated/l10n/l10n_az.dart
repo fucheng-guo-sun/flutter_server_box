@@ -7301,4 +7301,37 @@ class AppLocalizationsAz extends AppLocalizations {
 
   @override
   String get snippetExited => 'Çıxıldı';
+
+  @override
+  String mountsFmt(int count) {
+    return '$count bağlama nöqtəsi';
+  }
+
+  @override
+  String get networkInterfacesAndTcp => 'Şəbəkə interfeysləri və TCP';
+
+  @override
+  String interfacesFmt(int count) {
+    return '$count interfeys';
+  }
+
+  @override
+  String probesFmt(int count) {
+    return '$count zond';
+  }
+
+  @override
+  String guestsFmt(int count) {
+    return '$count qonaq';
+  }
+
+  @override
+  String runningCountFmt(int count) {
+    return '$count işləyir';
+  }
+
+  @override
+  String shownGuestsOfFmt(int shown, int total) {
+    return '$total qonaqdan $shown';
+  }
 }

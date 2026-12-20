@@ -202,10 +202,21 @@ pub fn network_contains(network: &str, addr: IpAddr) -> Option<bool> {
         None => (network, None),
     };
     let base: IpAddr = base.parse().ok()?;
-    let (a, b): (Vec<u8>, Vec<u8>) = match (base, addr) {
-        (IpAddr::V4(a), IpAddr::V4(b)) => (a.octets().to_vec(), b.octets().to_vec()),
-        (IpAddr::V6(a), IpAddr::V6(b)) => (a.octets().to_vec(), b.octets().to_vec()),
-        _ => return Some(false),
+    let (a, b, prefix): (Vec<u8>, Vec<u8>, Option<&str>) = match (base, addr) {
+        (IpAddr::V4(a), IpAddr::V4(b)) => (a.octets().to_vec(), b.octets().to_vec(), prefix),
+        (IpAddr::V6(a), IpAddr::V6(b)) => (a.octets().to_vec(), b.octets().to_vec(), prefix),
+        (IpAddr::V4(a), IpAddr::V6(b)) => {
+            let Some(b4) = b.to_ipv4_mapped() else {
+                return Some(false);
+            };
+            (a.octets().to_vec(), b4.octets().to_vec(), prefix)
+        }
+        (IpAddr::V6(a), IpAddr::V4(b)) => {
+            if a.to_ipv4_mapped().is_none() {
+                return Some(false);
+            }
+            (a.octets().to_vec(), b.to_ipv6_mapped().octets().to_vec(), prefix)
+        }
     };
     let bits = a.len() * 8;
     let prefix = match prefix {
@@ -252,6 +263,9 @@ pub struct FirewallProbeResult {
     /// OS name from `uname -s`, e.g. `Linux`.
     pub os: Option<String>,
     pub ufw: Option<bool>,
+    /// True when `ufw` binary was found even if `/etc/ufw/ufw.conf` was unreadable.
+    #[serde(default)]
+    pub ufw_installed: bool,
     pub firewalld: Option<bool>,
     pub root: bool,
     pub ssh: Option<FirewallAccess>,
@@ -266,18 +280,22 @@ impl FirewallProbeResult {
         self.os.as_deref().is_none_or(|o| o.eq_ignore_ascii_case("linux"))
     }
 
+    pub fn has_ufw(&self) -> bool {
+        self.ufw.is_some() || self.ufw_installed
+    }
+
     pub fn preferred(&self) -> Option<FirewallKind> {
-        match (self.ufw, self.firewalld) {
-            (None, None) => None,
-            (Some(_), None) => Some(FirewallKind::Ufw),
-            (None, Some(_)) => Some(FirewallKind::Firewalld),
-            (Some(_), Some(true)) => Some(FirewallKind::Firewalld),
-            (Some(_), Some(false)) => Some(FirewallKind::Ufw),
+        match (self.has_ufw(), self.firewalld) {
+            (false, None) => None,
+            (true, None) => Some(FirewallKind::Ufw),
+            (false, Some(_)) => Some(FirewallKind::Firewalld),
+            (true, Some(true)) => Some(FirewallKind::Firewalld),
+            (true, Some(false)) => Some(FirewallKind::Ufw),
         }
     }
 
     pub fn has_both(&self) -> bool {
-        self.ufw.is_some() && self.firewalld.is_some()
+        self.has_ufw() && self.firewalld.is_some()
     }
 
     pub fn both_active(&self) -> bool {
@@ -327,7 +345,11 @@ pub const PROBE_SCRIPT: &str = concat!(
     "\n",
     r#"printf 'SrvBoxFw.Os\t%s\n' "$(uname -s 2>/dev/null)"
 if command -v ufw >/dev/null 2>&1; then
-  printf 'SrvBoxFw.Ufw\t%s\n' "$(grep -E '^ENABLED=' /etc/ufw/ufw.conf 2>/dev/null | cut -d= -f2)"
+  if [ -r /etc/ufw/ufw.conf ]; then
+    printf 'SrvBoxFw.Ufw\t%s\n' "$(grep -E '^ENABLED=' /etc/ufw/ufw.conf 2>/dev/null | cut -d= -f2)"
+  else
+    printf 'SrvBoxFw.Ufw\t\n'
+  fi
 fi
 if command -v firewall-cmd >/dev/null 2>&1; then
   s=$(systemctl is-active firewalld 2>/dev/null)
@@ -361,7 +383,13 @@ pub fn parse_probe(output: &str) -> FirewallProbeResult {
         if let Some(v) = value(PROBE_OS).filter(|v| !v.is_empty()) {
             result.os = Some(v.to_owned());
         } else if let Some(v) = value(PROBE_UFW) {
-            result.ufw = Some(v.replace('"', "").eq_ignore_ascii_case("yes"));
+            result.ufw_installed = true;
+            let cleaned = v.replace('"', "").to_ascii_lowercase();
+            result.ufw = match cleaned.as_str() {
+                "yes" => Some(true),
+                "no" => Some(false),
+                _ => None,
+            };
         } else if let Some(v) = value(PROBE_FIREWALLD) {
             result.firewalld = Some(v == "active" || v == "running");
         } else if let Some(v) = value(PROBE_UID) {
@@ -1029,8 +1057,11 @@ pub mod ufw {
                 continue;
             };
             let value = line[eq + 1..].trim();
-            let value = value.strip_prefix(['"', '\'']).unwrap_or(value);
-            let value = value.strip_suffix(['"', '\'']).unwrap_or(value);
+            let value = value
+                .strip_prefix('"')
+                .and_then(|v| v.strip_suffix('"'))
+                .or_else(|| value.strip_prefix('\'').and_then(|v| v.strip_suffix('\'')))
+                .unwrap_or(value);
             map.insert(line[..eq].trim().to_owned(), value.to_owned());
         }
         map
@@ -2475,7 +2506,7 @@ pub mod firewalld {
     pub const RUNTIME_TO_PERMANENT_COMMAND: &str = "firewall-cmd --runtime-to-permanent";
     pub const PANIC_OFF_COMMAND: &str = "firewall-cmd --panic-off";
     pub const START_COMMAND: &str = "if [ -d /run/systemd/system ]; then systemctl enable --now firewalld; else rc-update add firewalld default && rc-service firewalld start; fi";
-    pub const STOP_COMMAND: &str = "if [ -d /run/systemd/system ]; then systemctl disable --now firewalld; else rc-update del firewalld default >/dev/null 2>&1 || true; rc-service firewalld stop; fi";
+    pub const STOP_COMMAND: &str = "if [ -d /run/systemd/system ]; then systemctl disable --now firewalld; else rc-update delete firewalld default >/dev/null 2>&1 || true; rc-service firewalld stop; fi";
 
     fn parse_port_range(s: &str) -> Option<(u32, Option<u32>)> {
         let parse_num = |p: &str| -> Option<u32> {
@@ -3343,6 +3374,21 @@ mod tests {
 
         let fallback = parse_probe("SrvBoxFw.Os\tLinux\nSrvBoxFw.SshPort\t2200\n");
         assert_eq!(fallback.accesses()[0].port, 2200);
+
+        let unreadable_ufw = parse_probe("SrvBoxFw.Os\tLinux\nSrvBoxFw.Ufw\t\n");
+        assert!(unreadable_ufw.has_ufw());
+        assert_eq!(unreadable_ufw.ufw, None);
+        assert_eq!(unreadable_ufw.preferred(), Some(FirewallKind::Ufw));
+
+        let disabled_ufw = parse_probe("SrvBoxFw.Os\tLinux\nSrvBoxFw.Ufw\tno\n");
+        assert!(disabled_ufw.has_ufw());
+        assert_eq!(disabled_ufw.ufw, Some(false));
+
+        assert_eq!(network_contains("10.0.0.0/24", "::ffff:10.0.0.5".parse().unwrap()), Some(true));
+        assert_eq!(network_contains("10.0.0.0/24", "::ffff:192.168.1.5".parse().unwrap()), Some(false));
+        assert_eq!(network_contains("::ffff:10.0.0.0/104", "10.0.0.5".parse().unwrap()), Some(true));
+        assert_eq!(network_contains("::/0", "10.0.0.5".parse().unwrap()), Some(false));
+        assert!(firewalld::STOP_COMMAND.contains("rc-update delete firewalld default"));
     }
 
     #[test]

@@ -48,17 +48,26 @@ pub fn exec_session_gone() -> String {
 
 #[frb(sync)]
 pub fn exec_session_wrap(command: String, nonce: String) -> String {
-    es::wrap(&command, &nonce)
+    es::try_wrap(&command, &nonce).unwrap_or_else(|| {
+        log::warn!("exec_session_wrap rejected invalid nonce");
+        "false".to_owned()
+    })
 }
 
 #[frb(sync)]
 pub fn exec_session_kill_command(id: u32, entry: SudoEntry) -> String {
-    es::kill_command(id, entry)
+    es::try_kill_command(id, entry).unwrap_or_else(|| {
+        log::warn!("exec_session_kill_command rejected session id 0");
+        "false".to_owned()
+    })
 }
 
 #[frb(sync)]
 pub fn exec_session_owns_command(id: u32, nonce: String) -> String {
-    es::owns_command(id, &nonce)
+    es::try_owns_command(id, &nonce).unwrap_or_else(|| {
+        log::warn!("exec_session_owns_command rejected invalid session id or nonce");
+        "false".to_owned()
+    })
 }
 
 /// Where the marker is in what stderr has said so far, or `None` until it is
@@ -73,4 +82,17 @@ pub fn exec_session_find_marker(head: Vec<u8>) -> Option<SessionMarker> {
 #[frb(sync)]
 pub fn exec_session_marker_max() -> u32 {
     es::MARKER_MAX
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn ffi_wrappers_never_panic_on_zero_id_or_invalid_nonce() {
+        assert_eq!(exec_session_wrap("echo ok".into(), "not-hex".into()), "false");
+        assert_eq!(exec_session_kill_command(0, SudoEntry::Direct), "false");
+        assert_eq!(exec_session_owns_command(0, "0abc".into()), "false");
+        assert_eq!(exec_session_owns_command(1, "not-hex".into()), "false");
+    }
 }

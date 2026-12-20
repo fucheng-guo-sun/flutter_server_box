@@ -703,15 +703,21 @@ final class PluginService {
       if (cur == null && await _ffi.hasLiveOrUnresolvedDev(def.id)) {
         continue;
       }
-      // Allow signed installs through the pre-check only so we can inspect the
-      // bundled archive's signer once loaded; unsigned or differently-signed
-      // bundled archives will be skipped cleanly below without hitting PublisherChanged.
-      if (!BundledPluginTracker.shouldSeed(
-        def: def,
-        dismissed: dismissed,
-        installedVersion: cur?.version,
-        installedIsDev: cur?.isDev ?? false,
-      )) {
+      // Allow signed installs and same-version unsigned installs through the
+      // pre-check so we can inspect the bundled archive's signer once loaded.
+      final couldUpgradeUnsigned =
+          cur != null &&
+          !cur.isDev &&
+          cur.signer == null &&
+          cur.version == def.version &&
+          !dismissed.contains(def.id);
+      if (!couldUpgradeUnsigned &&
+          !BundledPluginTracker.shouldSeed(
+            def: def,
+            dismissed: dismissed,
+            installedVersion: cur?.version,
+            installedIsDev: cur?.isDev ?? false,
+          )) {
         continue;
       }
       candidates.add(def);
@@ -744,7 +750,14 @@ final class PluginService {
         final legacy = legacyByNewId[def.id];
         ffi.PluginPreview? bundledPreview;
         String? bundledSigner;
-        if (installedSigner != null || legacy != null) {
+        final needsInspect =
+            installedSigner != null ||
+            legacy != null ||
+            (latestCur != null &&
+                !latestCur.isDev &&
+                latestCur.signer == null &&
+                latestCur.version == def.version);
+        if (needsInspect) {
           try {
             bundledPreview = await _ffi.inspectFsba(bytes, locale);
             bundledSigner = bundledPreview.signer;

@@ -2056,5 +2056,12 @@
   "snippetSearchHint": "Ad və ya əmr üzrə axtar",
   "snippetUntrustedWarn": "serverbox:// keçidi ilə açılıb — işlətməzdən əvvəl yoxlayın",
   "snippetRunAgain": "Yenidən işlət",
-  "snippetExited": "Çıxıldı"
+  "snippetExited": "Çıxıldı",
+  "mountsFmt": "{count} bağlama nöqtəsi",
+  "networkInterfacesAndTcp": "Şəbəkə interfeysləri və TCP",
+  "interfacesFmt": "{count} interfeys",
+  "probesFmt": "{count} zond",
+  "guestsFmt": "{count} qonaq",
+  "runningCountFmt": "{count} işləyir",
+  "shownGuestsOfFmt": "{total} qonaqdan {shown}"
 }

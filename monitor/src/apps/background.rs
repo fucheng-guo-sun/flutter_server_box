@@ -465,6 +465,9 @@ async fn dispatch_tick(
                     if let Some(ref msg) = err_msg {
                         tracing::warn!(app = %app_id_c, task = %task_id_c, "scheduled task failed: {msg}");
                     }
+                    // Record `last_run` on failure too so a broken maintenance
+                    // task waits until its next scheduled slot instead of
+                    // retrying on every 60s tick; the error stays in `last_error`.
                     let _ = sqlx::query(
                         "UPDATE plugin_task_schedule SET last_run = ?, last_error = ? \
                          WHERE app_id = ? AND task_id = ?",

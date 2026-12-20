@@ -31,6 +31,7 @@ class ProgressLine extends StatefulWidget {
 class _ProgressLineState extends State<ProgressLine>
     with SingleTickerProviderStateMixin {
   AnimationController? _controller;
+  CurvedAnimation? _curve;
   Animation<double>? _length;
 
   double? get _finiteValue => switch (widget.value) {
@@ -45,10 +46,10 @@ class _ProgressLineState extends State<ProgressLine>
       vsync: this,
       duration: const Duration(milliseconds: 900),
     );
+    final curve = CurvedAnimation(parent: ctrl, curve: Curves.easeInOut);
     _controller = ctrl;
-    _length = Tween<double>(begin: 0.12, end: 1).animate(
-      CurvedAnimation(parent: ctrl, curve: Curves.easeInOut),
-    );
+    _curve = curve;
+    _length = Tween<double>(begin: 0.12, end: 1).animate(curve);
     return ctrl;
   }
 
@@ -80,6 +81,7 @@ class _ProgressLineState extends State<ProgressLine>
 
   @override
   void dispose() {
+    _curve?.dispose();
     _controller?.dispose();
     super.dispose();
   }
@@ -99,7 +101,7 @@ class _ProgressLineState extends State<ProgressLine>
           child: ColoredBox(
             color: scheme.surfaceContainerHighest,
             child: Align(
-              alignment: Alignment.centerLeft,
+              alignment: AlignmentDirectional.centerStart,
               child: switch (value) {
                 // Measured: animated to the new length rather than jumped, so a
                 // download reporting in chunks reads as one movement.

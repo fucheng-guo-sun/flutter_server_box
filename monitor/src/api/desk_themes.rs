@@ -443,9 +443,32 @@ pub async fn background(
 // The store
 // -----------------------------------------------------------------------------
 
+/// Typed failure from [`Fetch::get_checked`], keeping size-limit exhaustion
+/// distinct from transport and HTTP errors.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum FetchError {
+    TooLarge,
+    Other(String),
+}
+
+impl std::fmt::Display for FetchError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::TooLarge => f.write_str("Download exceeds size limit"),
+            Self::Other(msg) => f.write_str(msg),
+        }
+    }
+}
+
 /// How the agent reads an HTTPS address: at most [max] bytes, or why not.
 pub trait Fetch: Send + Sync {
     fn get<'a>(&'a self, url: &'a str, max: usize) -> Pin<Box<dyn Future<Output = Result<Vec<u8>, String>> + Send + 'a>>;
+
+    /// Reads [url] up to [max] bytes, keeping size-limit exhaustion separate
+    /// from transport errors.
+    fn get_checked<'a>(&'a self, url: &'a str, max: usize) -> Pin<Box<dyn Future<Output = Result<Vec<u8>, FetchError>> + Send + 'a>> {
+        Box::pin(async move { self.get(url, max).await.map_err(FetchError::Other) })
+    }
 }
 
 /// HTTPS only, credentials refused, at most three redirects, each to HTTPS
@@ -471,42 +494,50 @@ impl Default for HttpFetch {
     }
 }
 
+impl HttpFetch {
+    async fn fetch_checked(&self, url: &str, max: usize) -> Result<Vec<u8>, FetchError> {
+        let mut url = repo::https_url(url).map_err(|e| FetchError::Other(e.0))?;
+        for _ in 0..4 {
+            let res = self.client.get(url.clone()).send().await.map_err(|e| FetchError::Other(e.to_string()))?;
+            let status = res.status();
+            if status.is_redirection() {
+                let location = res
+                    .headers()
+                    .get(reqwest::header::LOCATION)
+                    .and_then(|v| v.to_str().ok())
+                    .ok_or_else(|| FetchError::Other("Missing redirect URL".into()))?;
+                let next = url.join(location).map_err(|e| FetchError::Other(e.to_string()))?;
+                url = repo::https_url(next.as_str()).map_err(|e| FetchError::Other(e.0))?;
+                continue;
+            }
+            if !status.is_success() {
+                return Err(FetchError::Other(format!("HTTP {}", status.as_u16())));
+            }
+            if res.content_length().is_some_and(|n| n as usize > max) {
+                return Err(FetchError::TooLarge);
+            }
+            let mut bytes = Vec::new();
+            let mut stream = res.bytes_stream();
+            while let Some(chunk) = stream.next().await {
+                let chunk = chunk.map_err(|e| FetchError::Other(e.to_string()))?;
+                if bytes.len() + chunk.len() > max {
+                    return Err(FetchError::TooLarge);
+                }
+                bytes.extend_from_slice(&chunk);
+            }
+            return Ok(bytes);
+        }
+        Err(FetchError::Other("Too many redirects".into()))
+    }
+}
+
 impl Fetch for HttpFetch {
     fn get<'a>(&'a self, url: &'a str, max: usize) -> Pin<Box<dyn Future<Output = Result<Vec<u8>, String>> + Send + 'a>> {
-        Box::pin(async move {
-            let mut url = repo::https_url(url).map_err(|e| e.0)?;
-            for _ in 0..4 {
-                let res = self.client.get(url.clone()).send().await.map_err(|e| e.to_string())?;
-                let status = res.status();
-                if status.is_redirection() {
-                    let location = res
-                        .headers()
-                        .get(reqwest::header::LOCATION)
-                        .and_then(|v| v.to_str().ok())
-                        .ok_or("Missing redirect URL")?;
-                    let next = url.join(location).map_err(|e| e.to_string())?;
-                    url = repo::https_url(next.as_str()).map_err(|e| e.0)?;
-                    continue;
-                }
-                if !status.is_success() {
-                    return Err(format!("HTTP {}", status.as_u16()));
-                }
-                if res.content_length().is_some_and(|n| n as usize > max) {
-                    return Err("Download exceeds size limit".into());
-                }
-                let mut bytes = Vec::new();
-                let mut stream = res.bytes_stream();
-                while let Some(chunk) = stream.next().await {
-                    let chunk = chunk.map_err(|e| e.to_string())?;
-                    if bytes.len() + chunk.len() > max {
-                        return Err("Download exceeds size limit".into());
-                    }
-                    bytes.extend_from_slice(&chunk);
-                }
-                return Ok(bytes);
-            }
-            Err("Too many redirects".into())
-        })
+        Box::pin(async move { self.fetch_checked(url, max).await.map_err(|e| e.to_string()) })
+    }
+
+    fn get_checked<'a>(&'a self, url: &'a str, max: usize) -> Pin<Box<dyn Future<Output = Result<Vec<u8>, FetchError>> + Send + 'a>> {
+        Box::pin(async move { self.fetch_checked(url, max).await })
     }
 }
 

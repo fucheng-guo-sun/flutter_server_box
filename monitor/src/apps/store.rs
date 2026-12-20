@@ -10,6 +10,7 @@
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
@@ -77,6 +78,9 @@ struct PluginSlot {
     /// Writers take it before touching the database and restore it only after
     /// commit, so a write cancelled mid-flight leaves it `None`, never stale-low.
     logical_bytes: std::sync::Mutex<Option<u64>>,
+    /// Set under `open_lock` + `slots.write()` once removed so waiters retry or
+    /// bail instead of opening a detached slot.
+    removed: AtomicBool,
     store: RwLock<Option<Arc<PluginStore>>>,
 }
 
@@ -86,6 +90,7 @@ impl PluginSlot {
             open_lock: Mutex::new(()),
             write_lock: Mutex::new(()),
             logical_bytes: std::sync::Mutex::new(None),
+            removed: AtomicBool::new(false),
             store: RwLock::new(None),
         }
     }
@@ -171,16 +176,17 @@ impl PluginStoreManager {
     }
 
     async fn open_or_create(&self, plugin_id: &str) -> Result<(Arc<PluginSlot>, Arc<PluginStore>), AppError> {
-        let slot = self.get_or_insert_slot(plugin_id).await?;
-        let cached = slot.store.read().await.clone();
-        if let Some(store) = cached {
-            return Ok((slot, store));
+        loop {
+            let slot = self.get_or_insert_slot(plugin_id).await?;
+            let cached = slot.store.read().await.clone();
+            if let Some(store) = cached {
+                return Ok((slot, store));
+            }
+            if let Some(store) = self.open_or_create_slot(plugin_id, &slot, true).await? {
+                return Ok((slot, store));
+            }
+            // Slot was removed while waiting for `open_lock`; acquire a fresh slot.
         }
-        let store = self
-            .open_or_create_slot(plugin_id, &slot, true)
-            .await?
-            .ok_or_else(|| AppError::Internal("storeOpenFailed".into()))?;
-        Ok((slot, store))
     }
 
     async fn open_or_create_slot(
@@ -190,6 +196,9 @@ impl PluginStoreManager {
         create: bool,
     ) -> Result<Option<Arc<PluginStore>>, AppError> {
         let _guard = slot.open_lock.lock().await;
+        if slot.removed.load(Ordering::Acquire) {
+            return Ok(None);
+        }
         if let Some(store) = slot.store.read().await.clone() {
             return Ok(Some(store));
         }
@@ -199,14 +208,12 @@ impl PluginStoreManager {
             return Ok(None);
         }
         if create {
-            tokio::fs::create_dir_all(&dir)
+            let dir_c = dir.clone();
+            let db_c = db_path.clone();
+            tokio::task::spawn_blocking(move || create_store_dir_and_db(&dir_c, &db_c))
                 .await
+                .map_err(|e| AppError::Internal(format!("store dir: {e}")))?
                 .map_err(|e| AppError::Internal(format!("store dir: {e}")))?;
-            #[cfg(unix)]
-            {
-                use std::os::unix::fs::PermissionsExt;
-                let _ = tokio::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o700)).await;
-            }
         }
 
         let effective_busy = [self.config.read_timeout, self.config.write_timeout]
@@ -248,10 +255,7 @@ impl PluginStoreManager {
         init_schema(&pool).await?;
 
         #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            let _ = tokio::fs::set_permissions(&db_path, std::fs::Permissions::from_mode(0o600)).await;
-        }
+        tighten_store_files(&dir, &db_path).await;
 
         let store = Arc::new(PluginStore { pool });
         *slot.store.write().await = Some(store.clone());
@@ -614,6 +618,9 @@ impl PluginStoreManager {
             if validate_ident("series", &s.key, MAX_SERIES_BYTES).is_err() {
                 continue;
             }
+            if validate_labels(&s.labels).is_err() {
+                continue;
+            }
             let labels_json = canonical_labels_json(&s.labels);
             let ts_ms = s.ts_ms.min(i64::MAX as u64) as i64;
             rows.push((s.key.clone(), labels_json, ts_ms, num));
@@ -643,6 +650,13 @@ impl PluginStoreManager {
             .iter()
             .map(|(s, l, _, _)| (namespace.len() + s.len() + l.len() + 24) as u64)
             .sum();
+        // Lower-bound secondary B-tree overhead (PK autoindex + `idx_series_ts`)
+        // used when deciding whether trimming `namespace` can physically fit the write.
+        let est_incoming_overhead: u64 = rows
+            .iter()
+            .map(|(s, l, _, _)| (namespace.len() * 2 + s.len() + l.len() + 32) as u64)
+            .sum();
+        let est_incoming_physical = est_incoming.saturating_add(est_incoming_overhead);
         let (live, mut projected) = {
             let mut conn = store
                 .pool
@@ -654,6 +668,10 @@ impl PluginStoreManager {
             (live, projected)
         };
         if projected > max_bytes || live.saturating_add(est_incoming) > max_bytes {
+            let (non_trimmable, trimmable) = namespace_logical_breakdown(&store.pool, namespace).await?;
+            if trimmable == 0 || non_trimmable.saturating_add(est_incoming_physical) > max_bytes {
+                return Err(AppError::ResourceExhausted("storageFull".into()));
+            }
             trim_oldest_series(&store.pool, namespace).await?;
             projected = logical_used_bytes(&store.pool)
                 .await?
@@ -669,6 +687,10 @@ impl PluginStoreManager {
                 Ok(())
             }
             Err(AppError::ResourceExhausted(ref msg)) if msg == "storageFull" => {
+                let (non_trimmable, trimmable) = namespace_logical_breakdown(&store.pool, namespace).await?;
+                if trimmable == 0 || non_trimmable.saturating_add(est_incoming_physical) > max_bytes {
+                    return Err(AppError::ResourceExhausted("storageFull".into()));
+                }
                 // Retry once after evicting the oldest series points + reclaiming pages.
                 let removed = trim_oldest_series(&store.pool, namespace).await?;
                 if removed == 0 {
@@ -854,9 +876,14 @@ impl PluginStoreManager {
         if validate_plugin_id(plugin_id).is_err() {
             return;
         }
-        let slot = self.existing_slot(plugin_id).await;
-        if let Some(slot) = slot {
+        loop {
+            let Ok(slot) = self.get_or_insert_slot(plugin_id).await else {
+                return;
+            };
             let _oguard = slot.open_lock.lock().await;
+            if slot.removed.load(Ordering::Acquire) {
+                continue;
+            }
             let _wguard = slot.write_lock.lock().await;
             slot.set_cached_logical(None);
             let existing = slot.store.write().await.take();
@@ -870,18 +897,13 @@ impl PluginStoreManager {
                 warn!("plugin store {plugin_id}: removing {}: {e}", dir.display());
             }
             let mut map = self.slots.write().await;
+            slot.removed.store(true, Ordering::Release);
             if let Some(current) = map.get(plugin_id)
                 && Arc::ptr_eq(current, &slot)
             {
                 map.remove(plugin_id);
             }
-        } else {
-            let dir = self.root.join(plugin_id);
-            if tokio::fs::try_exists(&dir).await.unwrap_or(false)
-                && let Err(e) = tokio::fs::remove_dir_all(&dir).await
-            {
-                warn!("plugin store {plugin_id}: removing {}: {e}", dir.display());
-            }
+            return;
         }
     }
 
@@ -979,6 +1001,119 @@ impl PluginStoreManager {
             }
         }
     }
+}
+
+fn create_store_dir_and_db(dir: &Path, db_path: &Path) -> std::io::Result<()> {
+    let mut builder = std::fs::DirBuilder::new();
+    builder.recursive(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::DirBuilderExt;
+        builder.mode(0o700);
+    }
+    builder.create(dir)?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
+        let _ = std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o700));
+        match std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .mode(0o600)
+            .open(db_path)
+        {
+            Ok(_) => {}
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {}
+            Err(e) => return Err(e),
+        }
+    }
+    #[cfg(not(unix))]
+    let _ = db_path;
+    Ok(())
+}
+
+#[cfg(unix)]
+async fn tighten_store_files(dir: &Path, db_path: &Path) {
+    use std::os::unix::fs::PermissionsExt;
+    let mode_600 = std::fs::Permissions::from_mode(0o600);
+    let _ = tokio::fs::set_permissions(db_path, mode_600.clone()).await;
+    for suffix in ["-wal", "-shm"] {
+        let mut os = db_path.as_os_str().to_os_string();
+        os.push(suffix);
+        let sidecar = PathBuf::from(os);
+        if tokio::fs::try_exists(&sidecar).await.unwrap_or(false) {
+            let _ = tokio::fs::set_permissions(&sidecar, mode_600.clone()).await;
+        }
+    }
+    let _ = tokio::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o700)).await;
+}
+
+fn align_to_page(bytes: u64, page_size: u64) -> u64 {
+    if bytes == 0 {
+        page_size
+    } else {
+        bytes.div_ceil(page_size).saturating_mul(page_size)
+    }
+}
+
+/// Returns `(non_trimmable_min_bytes, trimmable_series_bytes)` where
+/// `non_trimmable_min_bytes` is a conservative physical lower bound covering
+/// `sqlite_master` (and `auto_vacuum` ptrmap when enabled), page-aligned
+/// `kv_entries` table/index B-trees, and series rows in other namespaces
+/// with their PK/timestamp index entries.
+async fn namespace_logical_breakdown(
+    pool: &SqlitePool,
+    namespace: &str,
+) -> Result<(u64, u64), AppError> {
+    let mut conn = pool.acquire().await.map_err(|e| map_sqlx_error("store acquire", e))?;
+    let page_size: i64 = sqlx::query_scalar("PRAGMA page_size")
+        .fetch_one(&mut *conn)
+        .await
+        .map_err(|e| map_sqlx_error("store page_size", e))?;
+    let page_size = (page_size.max(0) as u64).max(PAGE_SIZE);
+    let auto_vacuum: i64 = sqlx::query_scalar("PRAGMA auto_vacuum")
+        .fetch_one(&mut *conn)
+        .await
+        .map_err(|e| map_sqlx_error("store auto_vacuum", e))?;
+    let kv_bytes: i64 = sqlx::query_scalar(
+        "SELECT COALESCE(SUM(LENGTH(CAST(bucket AS BLOB)) + LENGTH(CAST(key AS BLOB)) + LENGTH(value) + 16), 0)
+         FROM kv_entries",
+    )
+    .fetch_one(&mut *conn)
+    .await
+    .map_err(|e| map_sqlx_error("store kv_bytes", e))?;
+    let kv_index_bytes: i64 = sqlx::query_scalar(
+        "SELECT COALESCE(SUM(LENGTH(CAST(bucket AS BLOB)) + LENGTH(CAST(key AS BLOB)) + 16), 0)
+         FROM kv_entries",
+    )
+    .fetch_one(&mut *conn)
+    .await
+    .map_err(|e| map_sqlx_error("store kv_index_bytes", e))?;
+    let other_series_bytes: i64 = sqlx::query_scalar(
+        "SELECT COALESCE(SUM(LENGTH(CAST(namespace AS BLOB)) * 3 + LENGTH(CAST(series AS BLOB)) * 2 + LENGTH(CAST(labels_json AS BLOB)) * 2 + 56), 0)
+         FROM series_points WHERE namespace != ?",
+    )
+    .bind(namespace)
+    .fetch_one(&mut *conn)
+    .await
+    .map_err(|e| map_sqlx_error("store other_series_bytes", e))?;
+    let this_series_bytes: i64 = sqlx::query_scalar(
+        "SELECT COALESCE(SUM(LENGTH(CAST(namespace AS BLOB)) + LENGTH(CAST(series AS BLOB)) + LENGTH(CAST(labels_json AS BLOB)) + 24), 0)
+         FROM series_points WHERE namespace = ?",
+    )
+    .bind(namespace)
+    .fetch_one(&mut *conn)
+    .await
+    .map_err(|e| map_sqlx_error("store this_series_bytes", e))?;
+    // `sqlite_master` + optional `auto_vacuum` ptrmap + `idx_kv_expires` root page,
+    // plus page-aligned `kv_entries` table and PK autoindex B-trees.
+    let fixed_pages: u64 = if auto_vacuum > 0 { 3 } else { 2 };
+    let non_trimmable = fixed_pages
+        .saturating_mul(page_size)
+        .saturating_add(align_to_page(kv_bytes.max(0) as u64, page_size))
+        .saturating_add(align_to_page(kv_index_bytes.max(0) as u64, page_size))
+        .saturating_add(other_series_bytes.max(0) as u64);
+    Ok((non_trimmable, this_series_bytes.max(0) as u64))
 }
 
 async fn init_schema(pool: &SqlitePool) -> Result<(), AppError> {
@@ -1623,6 +1758,101 @@ mod tests {
 
         sqlx::query("ROLLBACK").execute(&mut blocker).await.unwrap();
         blocker.close().await.unwrap();
+        mgr.close_all().await;
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[tokio::test]
+    async fn append_metric_samples_skips_invalid_labels_and_preserves_series_when_kv_full() {
+        let root = temp_root("labels-kv");
+        let cfg = PluginStoreConfig {
+            max_bytes: 64 * 1024,
+            ..Default::default()
+        };
+        let mgr = PluginStoreManager::with_config(root.clone(), cfg);
+
+        let bad_sample = MetricSample {
+            key: "plugin.acme.beta.temp".into(),
+            value: MetricValue::Gauge(42.0),
+            unit: None,
+            labels: vec![("k".into(), "x".repeat(MAX_LABEL_VAL_BYTES + 1))],
+            ts_ms: 1_000,
+        };
+        let good_sample = MetricSample {
+            key: "plugin.acme.beta.temp".into(),
+            value: MetricValue::Gauge(41.0),
+            unit: None,
+            labels: vec![("gpu".into(), "0".into())],
+            ts_ms: 2_000,
+        };
+        assert_eq!(mgr.append_metric_samples("acme.beta", &[bad_sample, good_sample]).await.unwrap(), 1);
+        let pts = mgr
+            .query_metric_series_window("acme.beta", "plugin.acme.beta.temp", &[("gpu".into(), "0".into())], 0, 10)
+            .await
+            .unwrap();
+        assert_eq!(pts.len(), 1);
+
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let dir_mode = std::fs::metadata(root.join("acme.beta")).unwrap().permissions().mode() & 0o777;
+            let db_mode = std::fs::metadata(root.join("acme.beta/store.db")).unwrap().permissions().mode() & 0o777;
+            assert_eq!(dir_mode, 0o700);
+            assert_eq!(db_mode, 0o600);
+            for suffix in ["-wal", "-shm"] {
+                let sidecar = root.join(format!("acme.beta/store.db{suffix}"));
+                if sidecar.exists() {
+                    let mode = std::fs::metadata(&sidecar).unwrap().permissions().mode() & 0o777;
+                    assert_eq!(mode, 0o600, "{suffix} mode");
+                }
+            }
+        }
+
+        // Fill KV so no headroom remains for a new batch of series points;
+        // existing series rows must stay untouched rather than trimmed.
+        mgr.set("acme.beta", "b", "fill", &vec![7u8; 32 * 1024], None).await.unwrap();
+        let long_series = "s".repeat(64);
+        let big_pts: Vec<SeriesPoint> = (10..510u64)
+            .map(|ts| SeriesPoint { ts_ms: ts * 1000, value: 1.0 })
+            .collect();
+        let err = mgr.append_series("acme.beta", &long_series, &[], &big_pts).await.unwrap_err();
+        assert!(matches!(err, AppError::ResourceExhausted(ref s) if s == "storageFull"));
+        let kept = mgr
+            .query_metric_series_window("acme.beta", "plugin.acme.beta.temp", &[("gpu".into(), "0".into())], 0, 10)
+            .await
+            .unwrap();
+        assert_eq!(kept.len(), 1);
+
+        mgr.close_all().await;
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[tokio::test]
+    async fn kv_and_sqlite_overhead_prevents_trimming_same_namespace_history() {
+        let root = temp_root("overhead-no-trim");
+        let cfg = PluginStoreConfig {
+            max_bytes: 64 * 1024,
+            ..Default::default()
+        };
+        let mgr = PluginStoreManager::with_config(root.clone(), cfg);
+
+        let initial: Vec<SeriesPoint> = (1..=10u64)
+            .map(|ts| SeriesPoint { ts_ms: ts * 1000, value: ts as f64 })
+            .collect();
+        mgr.append_series("acme.gamma", "hist", &[], &initial).await.unwrap();
+        // Logical KV (32 KiB) + incoming (~10 KiB) stays below 64 KiB, but SQLite
+        // fixed/index pages leave only ~12 KiB for all series B-trees, so trimming
+        // `hist` cannot make the write succeed.
+        mgr.set("acme.gamma", "b", "fill", &vec![5u8; 32 * 1024], None).await.unwrap();
+        let incoming: Vec<SeriesPoint> = (100..260u64)
+            .map(|ts| SeriesPoint { ts_ms: ts * 1000, value: 1.0 })
+            .collect();
+        let err = mgr.append_series("acme.gamma", &"s".repeat(32), &[], &incoming).await.unwrap_err();
+        assert!(matches!(err, AppError::ResourceExhausted(ref s) if s == "storageFull"));
+
+        let kept = mgr.query_series("acme.gamma", "hist", &[], 0, 20_000, 100).await.unwrap();
+        assert_eq!(kept.len(), initial.len());
+
         mgr.close_all().await;
         let _ = std::fs::remove_dir_all(&root);
     }

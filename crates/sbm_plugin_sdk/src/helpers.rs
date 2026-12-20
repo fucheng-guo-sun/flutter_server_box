@@ -6,10 +6,15 @@ use serde_json::Value;
 
 pub mod shell {
     /// Safely wraps `s` in POSIX single quotes for `sh -c` scripts.
+    /// Strips NUL bytes because POSIX command strings are C strings and would
+    /// truncate the argument at the first `\0`.
     pub fn quote_unix(s: &str) -> String {
         let mut out = String::with_capacity(s.len() + 2);
         out.push('\'');
         for ch in s.chars() {
+            if ch == '\0' {
+                continue;
+            }
             if ch == '\'' {
                 out.push_str("'\\''");
             } else {
@@ -20,8 +25,11 @@ pub mod shell {
         out
     }
 
-    /// [`quote_unix`] for a path, keeping a leading `$HOME/` expandable.
+    /// [`quote_unix`] for a path, keeping a bare `$HOME` or leading `$HOME/` expandable.
     pub fn quote_path_unix(path: &str) -> String {
+        if path == "$HOME" {
+            return "\"$HOME\"".to_string();
+        }
         match path.strip_prefix("$HOME/") {
             Some(tail) => format!("\"$HOME\"/{}", quote_unix(tail)),
             None => quote_unix(path),
@@ -175,6 +183,8 @@ mod tests {
     fn shell_quote_escapes_single_quotes() {
         assert_eq!(shell::quote_unix("abc"), "'abc'");
         assert_eq!(shell::quote_unix("a'b"), "'a'\\''b'");
+        assert_eq!(shell::quote_unix("a\0b"), "'ab'");
+        assert_eq!(shell::quote_path_unix("$HOME"), "\"$HOME\"");
         assert_eq!(shell::quote_path_unix("$HOME/a b"), "\"$HOME\"/'a b'");
         assert_eq!(shell::quote_path_unix("/opt/x"), "'/opt/x'");
     }

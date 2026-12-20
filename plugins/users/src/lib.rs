@@ -16,6 +16,7 @@ use serde_json::json;
 
 fn open_user_editor_from_row() -> UiActionSpec {
     UiActionSpec::open_sheet("user_editor")
+        .with_set("fromDetail", false)
         .with_set("draftUserIsEdit", true)
         .with_set("draftUserPassword", "")
         .with_set("draftUserMoveHome", false)
@@ -36,6 +37,7 @@ fn open_user_editor_from_row() -> UiActionSpec {
 
 fn open_user_delete_from_row() -> UiActionSpec {
     UiActionSpec::open_sheet("delete_user")
+        .with_set("fromDetail", false)
         .with_set("deleteUserRemoveHome", false)
         .with_from_row("deleteUserName", "name")
 }
@@ -86,6 +88,7 @@ fn build_user_list(id: &str, items_key: &str, lang: Lang) -> UiNode {
 
 fn open_group_editor_from_row() -> UiActionSpec {
     UiActionSpec::open_sheet("group_editor")
+        .with_set("fromDetail", false)
         .with_set("draftGroupIsEdit", true)
         .with_set("draftGroupSystem", false)
         .with_from_row("draftGroupName", "name")
@@ -112,6 +115,7 @@ fn group_menu_actions(lang: Lang) -> Vec<UiItemMenuAction> {
             icon: Some("delete".into()),
             destructive: true,
             action: UiActionSpec::remote("delete_group")
+                .with_arg("fromDetail", false)
                 .with_from_row("name", "name")
                 .with_confirm(UiConfirmSpec {
                     title: pick_zh_tw(lang, "Delete group", "删除用户组", "刪除群組").into(),
@@ -338,7 +342,7 @@ pub fn build_spec(lang: Lang) -> UiSpec {
     );
 
     let user_detail_page = UiPageSpec {
-        title: "Account".into(),
+        title: pick_zh_tw(lang, "Account", "账号", "帳號").into(),
         body: UiNode::column(
             12.0,
             vec![
@@ -365,7 +369,7 @@ pub fn build_spec(lang: Lang) -> UiSpec {
                     vec![
                         UiNode::Button {
                             id: "detail_user_edit".into(),
-                            label: "Edit".into(),
+                            label: pick_zh_tw(lang, "Edit", "编辑", "編輯").into(),
                             icon: Some("edit".into()),
                             primary: true,
                             destructive: false,
@@ -381,7 +385,7 @@ pub fn build_spec(lang: Lang) -> UiSpec {
                             truthy: Some(true),
                             then: vec![UiNode::Button {
                                 id: "detail_user_delete".into(),
-                                label: "Delete".into(),
+                                label: pick_zh_tw(lang, "Delete", "删除", "刪除").into(),
                                 icon: Some("delete".into()),
                                 primary: false,
                                 destructive: true,
@@ -389,6 +393,8 @@ pub fn build_spec(lang: Lang) -> UiSpec {
                                 disabled_key: None,
                                 action: Some(
                                     UiActionSpec::open_sheet("delete_user")
+                                        .with_set("fromDetail", true)
+                                        .with_set("deleteUserName", "")
                                         .with_set("deleteUserRemoveHome", false),
                                 ),
                             }],
@@ -397,7 +403,7 @@ pub fn build_spec(lang: Lang) -> UiSpec {
                     ],
                 ),
                 UiNode::SettingsGroup {
-                    title: Some("Account".into()),
+                    title: Some(pick_zh_tw(lang, "Account", "账号", "帳號").into()),
                     children: vec![
                         UiNode::KvRow {
                             label: "UID".into(),
@@ -406,7 +412,7 @@ pub fn build_spec(lang: Lang) -> UiSpec {
                             monospace: true,
                         },
                         UiNode::KvRow {
-                            label: "Primary group".into(),
+                            label: pick_zh_tw(lang, "Primary group", "主用户组", "主要群組").into(),
                             value: String::new(),
                             value_key: Some("detailUserPrimaryGroup".into()),
                             monospace: true,
@@ -416,7 +422,7 @@ pub fn build_spec(lang: Lang) -> UiSpec {
                             equals: None,
                             truthy: Some(true),
                             then: vec![UiNode::KvRow {
-                                label: "Supplementary groups".into(),
+                                label: pick_zh_tw(lang, "Supplementary groups", "附加用户组", "附加群組").into(),
                                 value: String::new(),
                                 value_key: Some("detailUserExtraGroups".into()),
                                 monospace: true,
@@ -424,13 +430,13 @@ pub fn build_spec(lang: Lang) -> UiSpec {
                             otherwise: Vec::new(),
                         },
                         UiNode::KvRow {
-                            label: "Home directory".into(),
+                            label: pick_zh_tw(lang, "Home directory", "主目录", "家目錄").into(),
                             value: String::new(),
                             value_key: Some("detailUserHome".into()),
                             monospace: true,
                         },
                         UiNode::KvRow {
-                            label: "Login shell".into(),
+                            label: pick_zh_tw(lang, "Login shell", "登录 Shell", "登入 Shell").into(),
                             value: String::new(),
                             value_key: Some("detailUserShell".into()),
                             monospace: true,
@@ -440,7 +446,7 @@ pub fn build_spec(lang: Lang) -> UiSpec {
                             equals: None,
                             truthy: Some(true),
                             then: vec![UiNode::KvRow {
-                                label: "Comment".into(),
+                                label: pick_zh_tw(lang, "Comment", "备注", "備註").into(),
                                 value: String::new(),
                                 value_key: Some("detailUserComment".into()),
                                 monospace: false,
@@ -454,14 +460,14 @@ pub fn build_spec(lang: Lang) -> UiSpec {
                     equals: None,
                     truthy: Some(true),
                     then: vec![UiNode::SettingsGroup {
-                        title: Some("Security".into()),
+                        title: Some(pick_zh_tw(lang, "Security", "安全", "安全性").into()),
                         children: vec![
                             UiNode::Cond {
                                 key: "detailPasswordText".into(),
                                 equals: None,
                                 truthy: Some(true),
                                 then: vec![UiNode::KvRow {
-                                    label: "Password".into(),
+                                    label: pick_zh_tw(lang, "Password", "密码", "密碼").into(),
                                     value: String::new(),
                                     value_key: Some("detailPasswordText".into()),
                                     monospace: false,
@@ -473,7 +479,7 @@ pub fn build_spec(lang: Lang) -> UiSpec {
                                 equals: None,
                                 truthy: Some(true),
                                 then: vec![UiNode::KvRow {
-                                    label: "SSH keys".into(),
+                                    label: pick_zh_tw(lang, "SSH keys", "SSH 密钥", "SSH 金鑰").into(),
                                     value: String::new(),
                                     value_key: Some("detailSshKeysText".into()),
                                     monospace: true,
@@ -497,7 +503,7 @@ pub fn build_spec(lang: Lang) -> UiSpec {
                                 equals: None,
                                 truthy: Some(true),
                                 then: vec![UiNode::KvRow {
-                                    label: "Expires".into(),
+                                    label: pick_zh_tw(lang, "Expires", "过期时间", "到期時間").into(),
                                     value: String::new(),
                                     value_key: Some("detailExpiresText".into()),
                                     monospace: false,
@@ -514,8 +520,13 @@ pub fn build_spec(lang: Lang) -> UiSpec {
                     truthy: Some(true),
                     then: vec![UiNode::Banner {
                         icon: Some("warning".into()),
-                        label: "Superuser".into(),
-                        title: "Changes to root affect administrative access across the host.".into(),
+                        label: pick_zh_tw(lang, "Superuser", "超级用户", "超級使用者").into(),
+                        title: pick_zh_tw(
+                            lang,
+                            "Changes to root affect administrative access across the host.",
+                            "修改 root 会影响整台主机的管理权限。",
+                            "修改 root 會影響整台主機的管理權限。",
+                        ).into(),
                         title_key: None,
                         trailing: None,
                         trailing_key: None,
@@ -530,7 +541,7 @@ pub fn build_spec(lang: Lang) -> UiSpec {
     };
 
     let group_detail_page = UiPageSpec {
-        title: "Group".into(),
+        title: pick_zh_tw(lang, "Group", "用户组", "群組").into(),
         body: UiNode::column(
             12.0,
             vec![
@@ -561,7 +572,7 @@ pub fn build_spec(lang: Lang) -> UiSpec {
                             truthy: Some(true),
                             then: vec![UiNode::Button {
                                 id: "detail_group_edit".into(),
-                                label: "Edit".into(),
+                                label: pick_zh_tw(lang, "Edit", "编辑", "編輯").into(),
                                 icon: Some("edit".into()),
                                 primary: true,
                                 destructive: false,
@@ -580,7 +591,7 @@ pub fn build_spec(lang: Lang) -> UiSpec {
                             truthy: Some(true),
                             then: vec![UiNode::Button {
                                 id: "detail_group_delete".into(),
-                                label: "Delete".into(),
+                                label: pick_zh_tw(lang, "Delete", "删除", "刪除").into(),
                                 icon: Some("delete".into()),
                                 primary: false,
                                 destructive: true,
@@ -588,12 +599,17 @@ pub fn build_spec(lang: Lang) -> UiSpec {
                                 disabled_key: None,
                                 action: Some(
                                     UiActionSpec::remote("delete_group")
+                                        .with_arg("fromDetail", true)
                                         .with_send_keys(["detailGroupName"])
                                         .with_confirm(UiConfirmSpec {
-                                            title: "Delete group".into(),
-                                            message: "Remove local group `{{detailGroupName}}`?"
-                                                .into(),
-                                            confirm_label: Some("Delete".into()),
+                                            title: pick_zh_tw(lang, "Delete group", "删除用户组", "刪除群組").into(),
+                                            message: pick_zh_tw(
+                                                lang,
+                                                "Remove local group `{{detailGroupName}}`?",
+                                                "移除本地用户组 `{{detailGroupName}}`？",
+                                                "移除本機群組 `{{detailGroupName}}`？",
+                                            ).into(),
+                                            confirm_label: Some(pick_zh_tw(lang, "Delete", "删除", "刪除").into()),
                                             destructive: true,
                                         }),
                                 ),
@@ -603,7 +619,7 @@ pub fn build_spec(lang: Lang) -> UiSpec {
                     ],
                 ),
                 UiNode::SettingsGroup {
-                    title: Some("Group".into()),
+                    title: Some(pick_zh_tw(lang, "Group", "用户组", "群組").into()),
                     children: vec![
                         UiNode::KvRow {
                             label: "GID".into(),
@@ -612,7 +628,7 @@ pub fn build_spec(lang: Lang) -> UiSpec {
                             monospace: true,
                         },
                         UiNode::KvRow {
-                            label: "Source".into(),
+                            label: pick_zh_tw(lang, "Source", "来源", "來源").into(),
                             value: String::new(),
                             value_key: Some("detailGroupSource".into()),
                             monospace: false,
@@ -622,7 +638,7 @@ pub fn build_spec(lang: Lang) -> UiSpec {
                             equals: None,
                             truthy: Some(true),
                             then: vec![UiNode::KvRow {
-                                label: "Primary members".into(),
+                                label: pick_zh_tw(lang, "Primary members", "主组成员", "主要成員").into(),
                                 value: String::new(),
                                 value_key: Some("detailGroupPrimaryMembers".into()),
                                 monospace: true,
@@ -630,7 +646,7 @@ pub fn build_spec(lang: Lang) -> UiSpec {
                             otherwise: Vec::new(),
                         },
                         UiNode::KvRow {
-                            label: "Members".into(),
+                            label: pick_zh_tw(lang, "Members", "成员", "成員").into(),
                             value: String::new(),
                             value_key: Some("detailGroupMembers".into()),
                             monospace: true,
@@ -643,8 +659,13 @@ pub fn build_spec(lang: Lang) -> UiSpec {
                     truthy: Some(true),
                     then: vec![UiNode::Banner {
                         icon: Some("warning".into()),
-                        label: "Root group".into(),
-                        title: "Changes to group root affect privileged permissions.".into(),
+                        label: pick_zh_tw(lang, "Root group", "root 用户组", "root 群組").into(),
+                        title: pick_zh_tw(
+                            lang,
+                            "Changes to group root affect privileged permissions.",
+                            "修改 root 用户组会影响特权权限。",
+                            "修改 root 群組會影響特權權限。",
+                        ).into(),
                         title_key: None,
                         trailing: None,
                         trailing_key: None,
@@ -659,7 +680,7 @@ pub fn build_spec(lang: Lang) -> UiSpec {
     };
 
     let user_editor_sheet = UiSheetSpec {
-        title: "Account".into(),
+        title: pick_zh_tw(lang, "Account", "账号", "帳號").into(),
         body: UiNode::column(
             10.0,
             vec![
@@ -668,14 +689,14 @@ pub fn build_spec(lang: Lang) -> UiSpec {
                     equals: None,
                     truthy: Some(true),
                     then: vec![UiNode::KvRow {
-                        label: "Username".into(),
+                        label: pick_zh_tw(lang, "Username", "用户名", "使用者名稱").into(),
                         value: String::new(),
                         value_key: Some("draftUserName".into()),
                         monospace: true,
                     }],
                     otherwise: vec![UiNode::Input {
                         id: "draft_user_name".into(),
-                        label: Some("Username".into()),
+                        label: Some(pick_zh_tw(lang, "Username", "用户名", "使用者名稱").into()),
                         placeholder: Some("deploy".into()),
                         value: String::new(),
                         bind: Some("draftUserName".into()),
@@ -684,15 +705,15 @@ pub fn build_spec(lang: Lang) -> UiSpec {
                 },
                 UiNode::Input {
                     id: "draft_user_comment".into(),
-                    label: Some("Comment / Full name".into()),
-                    placeholder: Some("Optional description".into()),
+                    label: Some(pick_zh_tw(lang, "Comment / Full name", "备注 / 全名", "備註 / 全名").into()),
+                    placeholder: Some(pick_zh_tw(lang, "Optional description", "可选备注", "選填說明").into()),
                     value: String::new(),
                     bind: Some("draftUserComment".into()),
                     obscure: false,
                 },
                 UiNode::Input {
                     id: "draft_user_home".into(),
-                    label: Some("Home directory".into()),
+                    label: Some(pick_zh_tw(lang, "Home directory", "主目录", "家目錄").into()),
                     placeholder: Some("/home/deploy".into()),
                     value: String::new(),
                     bind: Some("draftUserHome".into()),
@@ -700,7 +721,7 @@ pub fn build_spec(lang: Lang) -> UiSpec {
                 },
                 UiNode::Input {
                     id: "draft_user_shell".into(),
-                    label: Some("Login shell".into()),
+                    label: Some(pick_zh_tw(lang, "Login shell", "登录 Shell", "登入 Shell").into()),
                     placeholder: Some("/bin/bash".into()),
                     value: String::new(),
                     bind: Some("draftUserShell".into()),
@@ -708,15 +729,15 @@ pub fn build_spec(lang: Lang) -> UiSpec {
                 },
                 UiNode::Input {
                     id: "draft_user_primary_group".into(),
-                    label: Some("Primary group".into()),
-                    placeholder: Some("Leave blank for default".into()),
+                    label: Some(pick_zh_tw(lang, "Primary group", "主用户组", "主要群組").into()),
+                    placeholder: Some(pick_zh_tw(lang, "Leave blank for default", "留空使用默认", "留空使用預設").into()),
                     value: String::new(),
                     bind: Some("draftUserPrimaryGroup".into()),
                     obscure: false,
                 },
                 UiNode::Input {
                     id: "draft_user_extra_groups".into(),
-                    label: Some("Supplementary groups (comma-separated)".into()),
+                    label: Some(pick_zh_tw(lang, "Supplementary groups (comma-separated)", "附加用户组（逗号分隔）", "附加群組（逗號分隔）").into()),
                     placeholder: Some("sudo, docker".into()),
                     value: String::new(),
                     bind: Some("draftUserExtraGroups".into()),
@@ -724,8 +745,8 @@ pub fn build_spec(lang: Lang) -> UiSpec {
                 },
                 UiNode::Input {
                     id: "draft_user_password".into(),
-                    label: Some("Password".into()),
-                    placeholder: Some("Leave blank to keep unchanged".into()),
+                    label: Some(pick_zh_tw(lang, "Password", "密码", "密碼").into()),
+                    placeholder: Some(pick_zh_tw(lang, "Leave blank to keep unchanged", "留空保持不变", "留空保持不變").into()),
                     value: String::new(),
                     bind: Some("draftUserPassword".into()),
                     obscure: true,
@@ -736,7 +757,7 @@ pub fn build_spec(lang: Lang) -> UiSpec {
                     truthy: Some(true),
                     then: vec![UiNode::Switch {
                         id: "draft_user_move_home".into(),
-                        label: "Move existing home directory".into(),
+                        label: pick_zh_tw(lang, "Move existing home directory", "移动现有主目录", "移動現有家目錄").into(),
                         subtitle: None,
                         value: false,
                         bind: Some("draftUserMoveHome".into()),
@@ -745,7 +766,7 @@ pub fn build_spec(lang: Lang) -> UiSpec {
                     otherwise: vec![
                         UiNode::Switch {
                             id: "draft_user_create_home".into(),
-                            label: "Create home directory".into(),
+                            label: pick_zh_tw(lang, "Create home directory", "创建主目录", "建立家目錄").into(),
                             subtitle: None,
                             value: true,
                             bind: Some("draftUserCreateHome".into()),
@@ -753,8 +774,8 @@ pub fn build_spec(lang: Lang) -> UiSpec {
                         },
                         UiNode::Switch {
                             id: "draft_user_system".into(),
-                            label: "System account".into(),
-                            subtitle: Some("UID below UID_MIN".into()),
+                            label: pick_zh_tw(lang, "System account", "系统账号", "系統帳號").into(),
+                            subtitle: Some(pick_zh_tw(lang, "UID below UID_MIN", "UID 小于 UID_MIN", "UID 小於 UID_MIN").into()),
                             value: false,
                             bind: Some("draftUserSystem".into()),
                             action: None,
@@ -763,8 +784,9 @@ pub fn build_spec(lang: Lang) -> UiSpec {
                 },
             ],
         ),
-        submit_label: Some("Save".into()),
+        submit_label: Some(pick_zh_tw(lang, "Save", "保存", "儲存").into()),
         submit_action: Some(UiActionSpec::remote("save_user").with_send_keys([
+            "fromDetail",
             "draftUserIsEdit",
             "draftUserName",
             "draftUserComment",
@@ -786,28 +808,40 @@ pub fn build_spec(lang: Lang) -> UiSpec {
     };
 
     let delete_user_sheet = UiSheetSpec {
-        title: "Delete account".into(),
+        title: pick_zh_tw(lang, "Delete account", "删除账号", "刪除帳號").into(),
         body: UiNode::column(
             10.0,
             vec![
-                UiNode::KvRow {
-                    label: "Account".into(),
-                    value: String::new(),
-                    value_key: Some("deleteUserName".into()),
-                    monospace: true,
+                UiNode::Cond {
+                    key: "fromDetail".into(),
+                    equals: None,
+                    truthy: Some(true),
+                    then: vec![UiNode::KvRow {
+                        label: pick_zh_tw(lang, "Account", "账号", "帳號").into(),
+                        value: String::new(),
+                        value_key: Some("detailUserName".into()),
+                        monospace: true,
+                    }],
+                    otherwise: vec![UiNode::KvRow {
+                        label: pick_zh_tw(lang, "Account", "账号", "帳號").into(),
+                        value: String::new(),
+                        value_key: Some("deleteUserName".into()),
+                        monospace: true,
+                    }],
                 },
                 UiNode::Switch {
                     id: "delete_user_remove_home".into(),
-                    label: "Remove home directory and mail spool".into(),
-                    subtitle: Some("Runs userdel -r".into()),
+                    label: pick_zh_tw(lang, "Remove home directory and mail spool", "删除主目录和邮件队列", "刪除家目錄與郵件佇列").into(),
+                    subtitle: Some(pick_zh_tw(lang, "Runs userdel -r", "执行 userdel -r", "執行 userdel -r").into()),
                     value: false,
                     bind: Some("deleteUserRemoveHome".into()),
                     action: None,
                 },
             ],
         ),
-        submit_label: Some("Delete".into()),
+        submit_label: Some(pick_zh_tw(lang, "Delete", "删除", "刪除").into()),
         submit_action: Some(UiActionSpec::remote("delete_user").with_send_keys([
+            "fromDetail",
             "deleteUserName",
             "detailUserName",
             "deleteUserRemoveHome",
@@ -816,7 +850,7 @@ pub fn build_spec(lang: Lang) -> UiSpec {
     };
 
     let group_editor_sheet = UiSheetSpec {
-        title: "Group".into(),
+        title: pick_zh_tw(lang, "Group", "用户组", "群組").into(),
         body: UiNode::column(
             10.0,
             vec![
@@ -825,7 +859,7 @@ pub fn build_spec(lang: Lang) -> UiSpec {
                     equals: None,
                     truthy: Some(true),
                     then: vec![UiNode::KvRow {
-                        label: "Group name".into(),
+                        label: pick_zh_tw(lang, "Group name", "用户组名", "群組名稱").into(),
                         value: String::new(),
                         value_key: Some("draftGroupName".into()),
                         monospace: true,
@@ -833,7 +867,7 @@ pub fn build_spec(lang: Lang) -> UiSpec {
                     otherwise: vec![
                         UiNode::Input {
                             id: "draft_group_name".into(),
-                            label: Some("Group name".into()),
+                            label: Some(pick_zh_tw(lang, "Group name", "用户组名", "群組名稱").into()),
                             placeholder: Some("devs".into()),
                             value: String::new(),
                             bind: Some("draftGroupName".into()),
@@ -841,8 +875,8 @@ pub fn build_spec(lang: Lang) -> UiSpec {
                         },
                         UiNode::Switch {
                             id: "draft_group_system".into(),
-                            label: "System group".into(),
-                            subtitle: Some("GID below GID_MIN".into()),
+                            label: pick_zh_tw(lang, "System group", "系统用户组", "系統群組").into(),
+                            subtitle: Some(pick_zh_tw(lang, "GID below GID_MIN", "GID 小于 GID_MIN", "GID 小於 GID_MIN").into()),
                             value: false,
                             bind: Some("draftGroupSystem".into()),
                             action: None,
@@ -851,7 +885,7 @@ pub fn build_spec(lang: Lang) -> UiSpec {
                 },
                 UiNode::Input {
                     id: "draft_group_members".into(),
-                    label: Some("Members (comma-separated)".into()),
+                    label: Some(pick_zh_tw(lang, "Members (comma-separated)", "成员（逗号分隔）", "成員（逗號分隔）").into()),
                     placeholder: Some("alice, bob".into()),
                     value: String::new(),
                     bind: Some("draftGroupMembers".into()),
@@ -859,8 +893,9 @@ pub fn build_spec(lang: Lang) -> UiSpec {
                 },
             ],
         ),
-        submit_label: Some("Save".into()),
+        submit_label: Some(pick_zh_tw(lang, "Save", "保存", "儲存").into()),
         submit_action: Some(UiActionSpec::remote("save_group").with_send_keys([
+            "fromDetail",
             "draftGroupIsEdit",
             "draftGroupName",
             "draftGroupMembers",
@@ -909,6 +944,7 @@ pub fn build_spec(lang: Lang) -> UiSpec {
         .state("detailGroupEditable", false)
         .state("detailGroupDeletable", false)
         // Draft states
+        .state("fromDetail", false)
         .state("draftUserIsEdit", false)
         .state("draftUserName", "")
         .state("draftUserComment", "")
@@ -1066,6 +1102,7 @@ pub fn build_spec(lang: Lang) -> UiSpec {
             label: pick_zh_tw(lang, "Add group", "添加用户组", "新增群組").into(),
             icon: "group_add".into(),
             action: UiActionSpec::open_sheet("group_editor")
+                .with_set("fromDetail", false)
                 .with_set("draftGroupIsEdit", false)
                 .with_set("draftGroupName", "")
                 .with_set("draftGroupMembers", "")
@@ -1075,6 +1112,7 @@ pub fn build_spec(lang: Lang) -> UiSpec {
             label: pick_zh_tw(lang, "Add user", "添加用户", "新增使用者").into(),
             icon: "person_add".into(),
             action: UiActionSpec::open_sheet("user_editor")
+                .with_set("fromDetail", false)
                 .with_set("draftUserIsEdit", false)
                 .with_set("draftUserName", "")
                 .with_set("draftUserComment", "")
@@ -1104,6 +1142,7 @@ mod spec_tests {
         assert!(json.contains("\"user_editor\""));
         assert!(json.contains("\"group_editor\""));
         assert!(json.contains("\"delete_user\""));
+        assert!(json.contains("\"deleteUserName\":\"\""));
         assert!(build_spec(Lang::Zh).to_json().unwrap().contains("系统账号"));
     }
 }
@@ -1128,10 +1167,26 @@ mod guest {
     use exports::sbm::app::ui::Guest as UiGuest;
     use sbm::app::{root, shell};
     use sbm::app::types::Error;
+    use sbm_plugin_sdk::i18n::{Lang, pick_zh_tw};
     use sbm_plugin_sdk::{UiActionResult, UiEffect, UiNode, UiTone};
     use serde_json::{Value, json};
 
     struct UsersPlugin;
+
+    fn is_monitor_sudo_error(err: &Error) -> bool {
+        matches!(err, Error::PermissionDenied(m) if sbm_plugin_sdk::is_monitor_sudo_denied(m))
+    }
+
+    fn wipe_string(s: &mut String) {
+        // SAFETY: zeroing initialized UTF-8 bytes with valid UTF-8 NUL bytes before clear.
+        unsafe {
+            for b in s.as_bytes_mut() {
+                std::ptr::write_volatile(b, 0);
+            }
+        }
+        std::sync::atomic::compiler_fence(std::sync::atomic::Ordering::SeqCst);
+        s.clear();
+    }
 
     fn map_user_err(err: UserError) -> Error {
         match err {
@@ -1169,13 +1224,18 @@ mod guest {
         close_sheet: bool,
         pop_page: bool,
         clear_password: bool,
+        lang: Lang,
     ) -> UiActionResult {
-        let (mut out, toast_tone, toast_msg) = match load_snapshot() {
+        let (mut out, toast_tone, toast_msg) = match load_snapshot(lang) {
             Ok(snap) => (snap, UiTone::Success, success_msg),
             Err(err) => (
                 UiActionResult::new(),
                 UiTone::Warning,
-                format!("{success_msg}, but refresh failed ({err:?}). Tap Refresh to reload."),
+                match lang {
+                    Lang::Zh => format!("{success_msg}，但刷新失败 ({err:?})。请点击刷新重试。"),
+                    Lang::ZhTw => format!("{success_msg}，但重新整理失敗 ({err:?})。請點擊重新整理重試。"),
+                    _ => format!("{success_msg}, but refresh failed ({err:?}). Tap Refresh to reload."),
+                },
             ),
         };
         if clear_password {
@@ -1197,6 +1257,17 @@ mod guest {
         }
     }
 
+    fn error_detail(err: Error) -> String {
+        match err {
+            Error::FailedPrecondition(detail)
+            | Error::Internal(detail)
+            | Error::InvalidArgument(detail)
+            | Error::NotFound(detail)
+            | Error::Unavailable(detail) => detail,
+            other => format!("{other:?}"),
+        }
+    }
+
     fn run_root_script(script: &str) -> Result<(), Error> {
         let out = root::exec(script)?;
         if out.status != 0 {
@@ -1214,15 +1285,15 @@ mod guest {
         Ok(())
     }
 
-    fn user_row(user: &SystemUser, uid_min: u32) -> Value {
+    fn user_row(user: &SystemUser, uid_min: u32, lang: Lang) -> Value {
         let is_system = user.is_system(uid_min);
         let disabled = user.login_disabled();
         let tag = if user.is_root() {
-            "Root"
+            pick_zh_tw(lang, "Root", "Root", "Root")
         } else if user.is_admin() {
-            "Admin"
+            pick_zh_tw(lang, "Admin", "管理员", "管理員")
         } else if disabled {
-            "No login"
+            pick_zh_tw(lang, "No login", "禁止登录", "禁止登入")
         } else {
             ""
         };
@@ -1254,24 +1325,29 @@ mod guest {
         })
     }
 
-    fn group_row(group: &SystemGroup, gid_min: u32) -> Value {
+    fn group_row(group: &SystemGroup, gid_min: u32, lang: Lang) -> Value {
         let is_system = group.is_system(gid_min);
         let members_csv = group.members.join(", ");
         let primary_csv = group.primary_members.join(", ");
         let subtitle = if group.members.is_empty() {
-            "No supplementary members".to_string()
+            pick_zh_tw(lang, "No supplementary members", "无附加成员", "無附加成員").to_string()
         } else {
             group.members.join(", ")
         };
         let meta = if group.primary_members.is_empty() {
             String::new()
         } else {
-            format!("Primary: {}", group.primary_members.join(", "))
+            let joined = group.primary_members.join(", ");
+            match lang {
+                Lang::Zh => format!("主组: {joined}"),
+                Lang::ZhTw => format!("主群組: {joined}"),
+                _ => format!("Primary: {joined}"),
+            }
         };
         let tag = if group.is_root() {
-            "Root"
+            pick_zh_tw(lang, "Root", "Root", "Root")
         } else if !group.local {
-            "External"
+            pick_zh_tw(lang, "External", "外部", "外部")
         } else {
             ""
         };
@@ -1289,41 +1365,61 @@ mod guest {
         })
     }
 
-    fn build_snapshot(cat: &UserCatalog) -> UiActionResult {
-        let user_rows: Vec<Value> = cat.users.iter().map(|u| user_row(u, cat.uid_min)).collect();
-        let group_rows: Vec<Value> = cat.groups.iter().map(|g| group_row(g, cat.gid_min)).collect();
+    fn build_snapshot(cat: &UserCatalog, lang: Lang) -> UiActionResult {
+        let user_rows: Vec<Value> = cat.users.iter().map(|u| user_row(u, cat.uid_min, lang)).collect();
+        let group_rows: Vec<Value> = cat.groups.iter().map(|g| group_row(g, cat.gid_min, lang)).collect();
         let sys_users = cat.users.iter().filter(|u| u.is_system(cat.uid_min)).count();
         let sys_groups = cat.groups.iter().filter(|g| g.is_system(cat.gid_min)).count();
         let reg_users = cat.users.len().saturating_sub(sys_users);
 
+        let summary_text = match lang {
+            Lang::Zh => format!("{reg_users} 普通 · {} 用户 · {} 用户组", cat.users.len(), cat.groups.len()),
+            Lang::ZhTw => format!("{reg_users} 一般 · {} 使用者 · {} 群組", cat.users.len(), cat.groups.len()),
+            _ => format!("{reg_users} regular · {} users · {} groups", cat.users.len(), cat.groups.len()),
+        };
+        let sys_users_sub = match lang {
+            Lang::Zh => format!("{sys_users} 个账号低于 UID {}", cat.uid_min),
+            Lang::ZhTw => format!("{sys_users} 個帳號低於 UID {}", cat.uid_min),
+            _ => format!("{sys_users} accounts below UID {}", cat.uid_min),
+        };
+        let sys_groups_sub = match lang {
+            Lang::Zh => format!("{sys_groups} 个用户组低于 GID {}", cat.gid_min),
+            Lang::ZhTw => format!("{sys_groups} 個群組低於 GID {}", cat.gid_min),
+            _ => format!("{sys_groups} groups below GID {}", cat.gid_min),
+        };
+
         UiActionResult::new()
             .set("unsupported", false)
             .set("currentUser", cat.current_user.clone())
-            .set(
-                "summaryText",
-                format!("{reg_users} regular · {} users · {} groups", cat.users.len(), cat.groups.len()),
-            )
+            .set("summaryText", summary_text)
             .set("users", json!(user_rows))
             .set("groups", json!(group_rows))
-            .set("systemUsersSubtitle", format!("{sys_users} accounts below UID {}", cat.uid_min))
-            .set("systemGroupsSubtitle", format!("{sys_groups} groups below GID {}", cat.gid_min))
+            .set("systemUsersSubtitle", sys_users_sub)
+            .set("systemGroupsSubtitle", sys_groups_sub)
     }
 
-    fn load_snapshot() -> Result<UiActionResult, Error> {
+    fn load_snapshot(lang: Lang) -> Result<UiActionResult, Error> {
         match read_catalog()? {
-            CatalogRead::Ok(cat) => Ok(build_snapshot(&cat)),
+            CatalogRead::Ok(cat) => Ok(build_snapshot(&cat, lang)),
             CatalogRead::UnsupportedOs => Ok(UiActionResult::new().set("unsupported", true)),
         }
     }
 
-    fn password_text(state: PasswordState, changed_days: Option<i64>) -> String {
+    fn password_text(state: PasswordState, changed_days: Option<i64>, lang: Lang) -> String {
         let label = match state {
-            PasswordState::Set => "Set",
-            PasswordState::Locked => "Locked",
-            PasswordState::None => "No password",
+            PasswordState::Set => pick_zh_tw(lang, "Set", "已设置", "已設定"),
+            PasswordState::Locked => pick_zh_tw(lang, "Locked", "已锁定", "已鎖定"),
+            PasswordState::None => pick_zh_tw(lang, "No password", "无密码", "無密碼"),
         };
         match changed_days {
-            Some(days) => format!("{label} · changed {}", format_days_ymd(days)),
+            Some(days) => {
+                let ymd = format_days_ymd(days);
+                match lang {
+                    Lang::Zh => format!("{label} · 修改于 {ymd}"),
+                    Lang::ZhTw => format!("{label} · 修改於 {ymd}"),
+                    _ => format!("{label} · changed {ymd}"),
+                }
+            }
             None => label.to_string(),
         }
     }
@@ -1343,9 +1439,10 @@ mod guest {
         }
 
         fn action(action_id: String, payload: String) -> Result<String, Error> {
+            let lang = Lang::from_tag(&sbm::app::host::locale());
             let args: Value = serde_json::from_str(&payload).unwrap_or_else(|_| json!({}));
             let res = match action_id.as_str() {
-                "load" => load_snapshot()?,
+                "load" => load_snapshot(lang)?,
                 "inspect_user" => {
                     let name = args["name"].as_str().unwrap_or_default();
                     let cat = require_catalog()?;
@@ -1359,11 +1456,15 @@ mod guest {
 
                     let mut sub = Vec::new();
                     if user.is_root() {
-                        sub.push("Superuser");
+                        sub.push(pick_zh_tw(lang, "Superuser", "超级用户", "超級使用者"));
                     } else if user.is_system(cat.uid_min) {
-                        sub.push("System");
+                        sub.push(pick_zh_tw(lang, "System", "系统", "系統"));
                     }
-                    sub.push(if user.login_disabled() { "No login" } else { "Login enabled" });
+                    sub.push(if user.login_disabled() {
+                        pick_zh_tw(lang, "No login", "禁止登录", "禁止登入")
+                    } else {
+                        pick_zh_tw(lang, "Login enabled", "允许登录", "允許登入")
+                    });
 
                     let primary_group = match &user.primary_group {
                         Some(pg) => format!("{pg} (GID {})", user.gid),
@@ -1389,7 +1490,7 @@ mod guest {
                     if let Some(d) = detail.filter(|d| !d.is_empty()) {
                         let pw = d
                             .password_state
-                            .map(|s| password_text(s, d.password_changed_days))
+                            .map(|s| password_text(s, d.password_changed_days, lang))
                             .unwrap_or_default();
                         let keys = d
                             .ssh_key_types
@@ -1403,7 +1504,15 @@ mod guest {
                             })
                             .unwrap_or_default();
                         let expires = if d.never_expires {
-                            "Never".to_string()
+                            pick_zh_tw(lang, "Never", "永不过期", "永不過期").to_string()
+                        } else if d.expires_days == Some(0) {
+                            pick_zh_tw(
+                                lang,
+                                "Expired (1970-01-01)",
+                                "已过期 (1970-01-01)",
+                                "已過期 (1970-01-01)",
+                            )
+                            .to_string()
                         } else if let Some(days) = d.expires_days {
                             format_days_ymd(days)
                         } else {
@@ -1433,7 +1542,7 @@ mod guest {
                         .ok_or_else(|| Error::NotFound(format!("group '{name}' not found")))?;
                     let mut sub = Vec::new();
                     if group.is_system(cat.gid_min) && !group.is_root() {
-                        sub.push("System".to_string());
+                        sub.push(pick_zh_tw(lang, "System", "系统", "系統").to_string());
                     }
                     sub.push(format!("GID {}", group.gid));
 
@@ -1441,7 +1550,14 @@ mod guest {
                         .set("detailGroupName", group.name.clone())
                         .set("detailGroupSubtitle", sub.join(" · "))
                         .set("detailGroupGid", group.gid.to_string())
-                        .set("detailGroupSource", if group.local { "Local (/etc/group)" } else { "External (NSS)" })
+                        .set(
+                            "detailGroupSource",
+                            if group.local {
+                                pick_zh_tw(lang, "Local (/etc/group)", "本地 (/etc/group)", "本機 (/etc/group)")
+                            } else {
+                                pick_zh_tw(lang, "External (NSS)", "外部 (NSS)", "外部 (NSS)")
+                            },
+                        )
                         .set("detailGroupPrimaryMembers", group.primary_members.join(" · "))
                         .set(
                             "detailGroupMembers",
@@ -1465,6 +1581,7 @@ mod guest {
                     let pg = user.primary_group.clone().unwrap_or_default();
                     let extra = user.supplementary_groups.join(", ");
                     UiActionResult::new()
+                        .set("fromDetail", true)
                         .set("draftUserIsEdit", true)
                         .set("draftUserName", user.name.clone())
                         .set("draftUserComment", user.comment.clone())
@@ -1494,6 +1611,7 @@ mod guest {
                     }
                     let members = group.members.join(", ");
                     UiActionResult::new()
+                        .set("fromDetail", true)
                         .set("draftGroupIsEdit", true)
                         .set("draftGroupName", group.name.clone())
                         .set("draftGroupMembers", members.clone())
@@ -1502,9 +1620,10 @@ mod guest {
                         .effect(UiEffect::OpenSheet { sheet: "group_editor".into() })
                 }
                 "save_user" => {
+                    let from_detail = args["fromDetail"].as_bool().unwrap_or(false);
                     let is_edit = args["draftUserIsEdit"].as_bool().unwrap_or(false);
                     let pw_raw = args["draftUserPassword"].as_str().unwrap_or_default();
-                    let draft = UserDraft {
+                    let mut draft = UserDraft {
                         name: args["draftUserName"].as_str().unwrap_or_default().trim().into(),
                         comment: args["draftUserComment"].as_str().unwrap_or_default().into(),
                         home: args["draftUserHome"].as_str().unwrap_or_default().trim().into(),
@@ -1522,47 +1641,81 @@ mod guest {
                         system: args["draftUserSystem"].as_bool().unwrap_or(false),
                         password: if pw_raw.is_empty() { None } else { Some(pw_raw.to_string()) },
                     };
-                    let cmd = if is_edit {
-                        let cat = require_catalog()?;
-                        let orig = cat.find(&draft.name).ok_or_else(|| {
-                            Error::NotFound(format!("user '{}' not found", draft.name))
-                        })?;
-                        let baseline = UserEditBaseline {
-                            comment: args["origUserComment"].as_str().unwrap_or_default().into(),
-                            home: args["origUserHome"].as_str().unwrap_or_default().trim().into(),
-                            shell: args["origUserShell"].as_str().unwrap_or_default().trim().into(),
-                            primary_group: args["origUserPrimaryGroup"]
-                                .as_str()
-                                .unwrap_or_default()
-                                .trim()
-                                .into(),
-                            supplementary_groups: parse_csv_names(
-                                args["origUserExtraGroups"].as_str().unwrap_or_default(),
-                            ),
-                        };
-                        let merged = merge_user_edit(orig, &baseline, &draft);
-                        edit_command(orig, &merged).map_err(map_user_err)?
+                    let cmd_res = if is_edit {
+                        require_catalog().and_then(|cat| {
+                            let orig = cat.find(&draft.name).ok_or_else(|| {
+                                Error::NotFound(format!("user '{}' not found", draft.name))
+                            })?;
+                            let baseline = UserEditBaseline {
+                                comment: args["origUserComment"].as_str().unwrap_or_default().into(),
+                                home: args["origUserHome"].as_str().unwrap_or_default().trim().into(),
+                                shell: args["origUserShell"].as_str().unwrap_or_default().trim().into(),
+                                primary_group: args["origUserPrimaryGroup"]
+                                    .as_str()
+                                    .unwrap_or_default()
+                                    .trim()
+                                    .into(),
+                                supplementary_groups: parse_csv_names(
+                                    args["origUserExtraGroups"].as_str().unwrap_or_default(),
+                                ),
+                            };
+                            let merged = merge_user_edit(orig, &baseline, &draft);
+                            edit_command(orig, &merged).map_err(map_user_err)
+                        })
                     } else {
-                        create_command(&draft).map_err(map_user_err)?
+                        create_command(&draft).map_err(map_user_err)
                     };
-                    run_root_script(&cmd)?;
-                    finish_after_mutation(
-                        if is_edit {
-                            format!("Updated account '{}'", draft.name)
-                        } else {
-                            format!("Created account '{}'", draft.name)
-                        },
-                        true,
-                        is_edit,
-                        true,
-                    )
+                    if let Some(mut pw) = draft.password.take() {
+                        wipe_string(&mut pw);
+                    }
+                    let mut cmd = match cmd_res {
+                        Ok(c) => c,
+                        Err(err) if is_monitor_sudo_error(&err) => return Err(err),
+                        Err(err) => {
+                            return UiActionResult::new()
+                                .set("draftUserPassword", "")
+                                .toast(UiTone::Danger, error_detail(err))
+                                .to_json()
+                                .map_err(|e| Error::Internal(e.to_string()));
+                        }
+                    };
+                    let run_res = run_root_script(&cmd);
+                    wipe_string(&mut cmd);
+                    if let Err(err) = run_res {
+                        // WIT `ui::action` returns `Result<String, Error>` with no patch channel
+                        // on `Err`; preserve the sudo sentinel so Monitor can prompt and retry.
+                        if is_monitor_sudo_error(&err) {
+                            return Err(err);
+                        }
+                        return UiActionResult::new()
+                            .set("draftUserPassword", "")
+                            .toast(UiTone::Danger, error_detail(err))
+                            .to_json()
+                            .map_err(|e| Error::Internal(e.to_string()));
+                    }
+                    let msg = if is_edit {
+                        match lang {
+                            Lang::Zh => format!("已更新账号 '{}'", draft.name),
+                            Lang::ZhTw => format!("已更新帳號 '{}'", draft.name),
+                            _ => format!("Updated account '{}'", draft.name),
+                        }
+                    } else {
+                        match lang {
+                            Lang::Zh => format!("已创建账号 '{}'", draft.name),
+                            Lang::ZhTw => format!("已建立帳號 '{}'", draft.name),
+                            _ => format!("Created account '{}'", draft.name),
+                        }
+                    };
+                    finish_after_mutation(msg, true, from_detail && is_edit, true, lang)
                 }
                 "delete_user" => {
-                    let name = args["deleteUserName"]
-                        .as_str()
-                        .filter(|s| !s.is_empty())
-                        .or_else(|| args["detailUserName"].as_str())
-                        .unwrap_or_default();
+                    let from_detail = args["fromDetail"].as_bool().unwrap_or(false);
+                    let name = if from_detail {
+                        args["detailUserName"].as_str()
+                    } else {
+                        args["deleteUserName"].as_str()
+                    }
+                    .unwrap_or_default();
                     let remove_home = args["deleteUserRemoveHome"].as_bool().unwrap_or(false);
                     let cat = require_catalog()?;
                     let user = cat
@@ -1573,9 +1726,15 @@ mod guest {
                     }
                     let cmd = delete_command(user, remove_home).map_err(map_user_err)?;
                     run_root_script(&cmd)?;
-                    finish_after_mutation(format!("Deleted account '{name}'"), true, true, false)
+                    let msg = match lang {
+                        Lang::Zh => format!("已删除账号 '{name}'"),
+                        Lang::ZhTw => format!("已刪除帳號 '{name}'"),
+                        _ => format!("Deleted account '{name}'"),
+                    };
+                    finish_after_mutation(msg, true, from_detail, false, lang)
                 }
                 "save_group" => {
+                    let from_detail = args["fromDetail"].as_bool().unwrap_or(false);
                     let is_edit = args["draftGroupIsEdit"].as_bool().unwrap_or(false);
                     let draft = GroupDraft {
                         name: args["draftGroupName"].as_str().unwrap_or_default().trim().into(),
@@ -1597,12 +1756,12 @@ mod guest {
                         let cmd =
                             group_edit_command(orig, &merged, &accounts).map_err(map_user_err)?;
                         run_root_script(&cmd)?;
-                        finish_after_mutation(
-                            format!("Updated group '{}'", draft.name),
-                            true,
-                            true,
-                            false,
-                        )
+                        let msg = match lang {
+                            Lang::Zh => format!("已更新用户组 '{}'", draft.name),
+                            Lang::ZhTw => format!("已更新群組 '{}'", draft.name),
+                            _ => format!("Updated group '{}'", draft.name),
+                        };
+                        finish_after_mutation(msg, true, from_detail, false, lang)
                     } else {
                         let add_cmd =
                             group_add_command(&draft, &accounts).map_err(map_user_err)?;
@@ -1614,30 +1773,39 @@ mod guest {
                             if let Err(err) = run_root_script(&members_cmd) {
                                 // Group was already created; switch sheet into edit mode so
                                 // retrying Save applies members without failing on groupadd.
-                                let base = load_snapshot().unwrap_or_default();
+                                let base = load_snapshot(lang).unwrap_or_default();
+                                let warn_msg = match lang {
+                                    Lang::Zh => format!(
+                                        "已创建用户组 '{}'，但设置成员失败 ({err:?})。请重试保存以应用成员。",
+                                        draft.name
+                                    ),
+                                    Lang::ZhTw => format!(
+                                        "已建立群組 '{}'，但設定成員失敗 ({err:?})。請重試儲存以套用成員。",
+                                        draft.name
+                                    ),
+                                    _ => format!(
+                                        "Created group '{}', but setting members failed ({err:?}). Retry Save to apply members.",
+                                        draft.name
+                                    ),
+                                };
                                 return base
                                     .set("draftGroupIsEdit", true)
                                     .set("origGroupMembers", "")
-                                    .toast(
-                                        UiTone::Warning,
-                                        format!(
-                                            "Created group '{}', but setting members failed ({err:?}). Retry Save to apply members.",
-                                            draft.name
-                                        ),
-                                    )
+                                    .toast(UiTone::Warning, warn_msg)
                                     .to_json()
                                     .map_err(|e| Error::Internal(e.to_string()));
                             }
                         }
-                        finish_after_mutation(
-                            format!("Created group '{}'", draft.name),
-                            true,
-                            false,
-                            false,
-                        )
+                        let msg = match lang {
+                            Lang::Zh => format!("已创建用户组 '{}'", draft.name),
+                            Lang::ZhTw => format!("已建立群組 '{}'", draft.name),
+                            _ => format!("Created group '{}'", draft.name),
+                        };
+                        finish_after_mutation(msg, true, false, false, lang)
                     }
                 }
                 "delete_group" => {
+                    let from_detail = args["fromDetail"].as_bool().unwrap_or(false);
                     let name = args["name"]
                         .as_str()
                         .filter(|s| !s.is_empty())
@@ -1649,7 +1817,12 @@ mod guest {
                         .ok_or_else(|| Error::NotFound(format!("group '{name}' not found")))?;
                     let cmd = group_delete_command(group).map_err(map_user_err)?;
                     run_root_script(&cmd)?;
-                    finish_after_mutation(format!("Deleted group '{name}'"), false, true, false)
+                    let msg = match lang {
+                        Lang::Zh => format!("已删除用户组 '{name}'"),
+                        Lang::ZhTw => format!("已刪除群組 '{name}'"),
+                        _ => format!("Deleted group '{name}'"),
+                    };
+                    finish_after_mutation(msg, false, from_detail, false, lang)
                 }
                 other => return Err(Error::InvalidArgument(format!("unknown action: {other}"))),
             };

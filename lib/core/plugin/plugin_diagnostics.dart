@@ -6,6 +6,8 @@ String redactAuditCommand(String raw, {int maxChars = 240}) {
   const quotedOrToken = r'(?:"(?:\\.|[^"\\])*"|\x27[^\x27]*\x27|[^\s]+)';
   const authVal =
       r'(?:\\"(?:\\.|[^"\\])*\\"|"(?:\\.|[^"\\])*"|\x27[^\x27]*\x27|[^\s"\x27]+)';
+  const valuePattern =
+      r'(?:\\"(?:\\.|[^"\\])*\\"|"(?:\\.|[^"\\])*"|\x27[^\x27]*\x27|[^\s,;}]+)';
   final curlSegmentRe = RegExp(
     r'\bcurl\b(?:[^;|&"\x27\n]|"(?:\\.|[^"\\])*"|\x27[^\x27]*\x27)*',
     caseSensitive: false,
@@ -32,6 +34,10 @@ String redactAuditCommand(String raw, {int maxChars = 240}) {
         (m) => '${m[1]}<redacted>',
       )
       .replaceAllMapped(
+        RegExp(r'(sshpass\s+)-e\S*', caseSensitive: false),
+        (m) => '${m[1]}<redacted>',
+      )
+      .replaceAllMapped(
         curlSegmentRe,
         (m) => m[0]!.replaceAllMapped(
           curlCredRe,
@@ -40,8 +46,11 @@ String redactAuditCommand(String raw, {int maxChars = 240}) {
       )
       .replaceAllMapped(
         RegExp(
-          r'((?:password|passwd|passphrase|secret|token|api[_-]?key|signing[_-]?key)\s*[=:]\s*)' +
-              quotedOrToken,
+          r'((?:password|passwd|passphrase|secret|token|api[_-]?key|'
+          r'signing[_-]?key|access[_-]?key|aws[_-]?secret[_-]?access[_-]?key|'
+          r'aws[_-]?session[_-]?token|sshpass)'
+          r'(?:\\"|["\x27])?\s*[=:]\s*)'
+          '$valuePattern',
           caseSensitive: false,
         ),
         (m) => '${m[1]}<redacted>',
@@ -57,7 +66,15 @@ String redactAuditCommand(String raw, {int maxChars = 240}) {
       .replaceAll(RegExp(r'\s+'), ' ')
       .trim();
   if (s.length > maxChars) {
-    s = '${s.substring(0, maxChars)}…';
+    var end = maxChars;
+    if (end > 0 && end < s.length) {
+      final prev = s.codeUnitAt(end - 1);
+      final next = s.codeUnitAt(end);
+      if (prev >= 0xD800 && prev <= 0xDBFF && next >= 0xDC00 && next <= 0xDFFF) {
+        end--;
+      }
+    }
+    s = '${s.substring(0, end)}…';
   }
   return s;
 }

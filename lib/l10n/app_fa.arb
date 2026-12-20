@@ -2067,5 +2067,12 @@
   "snippetSearchHint": "جستجوی نام یا دستور",
   "snippetUntrustedWarn": "از طریق پیوند serverbox:// باز شده — پیش از اجرا بررسی کنید",
   "snippetRunAgain": "اجرای دوباره",
-  "snippetExited": "خارج شد"
+  "snippetExited": "خارج شد",
+  "mountsFmt": "{count, plural, =1{1 نقطه اتصال} other{{count} نقطه اتصال}}",
+  "networkInterfacesAndTcp": "رابط‌های شبکه و TCP",
+  "interfacesFmt": "{count, plural, =1{1 رابط} other{{count} رابط}}",
+  "probesFmt": "{count, plural, =1{1 حسگر} other{{count} حسگر}}",
+  "guestsFmt": "{count, plural, =1{1 مهمان} other{{count} مهمان}}",
+  "runningCountFmt": "{count} در حال اجرا",
+  "shownGuestsOfFmt": "{shown} از {total} مهمان"
 }

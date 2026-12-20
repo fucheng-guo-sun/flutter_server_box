@@ -18,7 +18,7 @@
   import AppSudoDialog from './AppSudoDialog.svelte'
   import type { SudoGiven } from './bridge.svelte'
   import ReactivePluginView from './ReactivePluginView.svelte'
-  import type { UiActionResult, UiSpec } from './uiNode'
+  import { createNullRecord, getOwn, isSafeKey, type UiActionResult, type UiSpec } from './uiNode'
 
   const win = useWindow()
   const desk = useDesk()
@@ -38,7 +38,7 @@
     running: boolean
     error?: string
   } | null>(null)
-  let jobTimer: ReturnType<typeof setInterval> | null = null
+  let jobTimer: ReturnType<typeof setTimeout> | null = null
 
   let sudoPrompt = $state<{
     ask: SudoAsk
@@ -64,6 +64,22 @@
   function isJobSudoError(err?: { error: string; message?: string }): boolean {
     if (!err) return false
     return err.error === 'permissionDenied' && (err.message ?? '').trim().toLowerCase() === 'sudo'
+  }
+
+  function hadNoPluginOutput(
+    view: { hasOutput?: boolean; error?: { error: string; message?: string } },
+    lines: string[],
+  ): boolean {
+    if (typeof view.hasOutput === 'boolean') return !view.hasOutput
+    if (lines.length === 0) return true
+    // Older Monitor versions omit `hasOutput` and push a synthetic `✕ ...` line on failure.
+    if (lines.length === 1 && view.error) {
+      const synthetic = view.error.message
+        ? `✕ ${view.error.error}: ${view.error.message}`
+        : `✕ ${view.error.error}`
+      return lines[0] === synthetic
+    }
+    return false
   }
 
   function clearSudoPrompt() {
@@ -209,9 +225,10 @@
       const started = await deskApi.startAppJob(desk.entry, win.appId, method, args, sudo)
       if (destroyed || myRun !== jobRunSeq) return
       let since = started.next
-      // Retry with sudo only when the job failed before emitting any step output,
+      const startedLines = started.lines.map((l) => l.text)
+      // Retry with sudo only when the job failed before emitting any plugin output,
       // so partially completed multi-step jobs are never re-run automatically.
-      const hadNoSideEffectOutput = started.lines.length === 0
+      const hadNoSideEffectOutput = hadNoPluginOutput(started, startedLines)
       if (
         started.state === 'failed' &&
         canPromptSudo &&
@@ -227,7 +244,7 @@
       }
       activeJob = {
         title: title ?? method,
-        lines: started.lines.map((l) => l.text).slice(-2000),
+        lines: startedLines.slice(-2000),
         running: started.state === 'running',
         error: started.error?.message || started.error?.error,
       }
@@ -253,7 +270,7 @@
             if (
               view.state === 'failed' &&
               canPromptSudo &&
-              merged.length === 0 &&
+              hadNoPluginOutput(view, merged) &&
               isJobSudoError(view.error)
             ) {
               const given = await askSudoOnce(title ?? method)
@@ -307,14 +324,16 @@
     const currentSpec = spec
     const st = win.appState as Record<string, unknown> | null
     if (!view || !currentSpec || !st) return
-    const patch: Record<string, unknown> = {}
+    const patch = createNullRecord()
     for (const [k, v] of Object.entries(st)) {
-      if (k in currentSpec.initialState) {
+      if (isSafeKey(k) && Object.hasOwn(currentSpec.initialState, k)) {
         patch[k] = v
       }
     }
-    const q = typeof st.search === 'string' ? st.search : typeof st.query === 'string' ? st.query : null
-    if (q !== null && 'search' in currentSpec.initialState && typeof patch.search !== 'string') {
+    const rawSearch = getOwn(st, 'search')
+    const rawQuery = getOwn(st, 'query')
+    const q = typeof rawSearch === 'string' ? rawSearch : typeof rawQuery === 'string' ? rawQuery : null
+    if (q !== null && Object.hasOwn(currentSpec.initialState, 'search') && typeof patch.search !== 'string') {
       patch.search = q
     }
     if (Object.keys(patch).length > 0) {

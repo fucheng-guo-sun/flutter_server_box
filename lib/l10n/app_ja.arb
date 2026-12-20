@@ -2056,5 +2056,12 @@
   "snippetSearchHint": "名前またはコマンドを検索",
   "snippetUntrustedWarn": "serverbox:// リンクから開かれました — 実行前に内容を確認してください",
   "snippetRunAgain": "再実行",
-  "snippetExited": "終了"
+  "snippetExited": "終了",
+  "mountsFmt": "{count} 個のマウント",
+  "networkInterfacesAndTcp": "ネットワークインターフェースと TCP",
+  "interfacesFmt": "{count} 個のインターフェース",
+  "probesFmt": "{count} 個のプローブ",
+  "guestsFmt": "{count} 台のゲスト",
+  "runningCountFmt": "{count} 台稼働中",
+  "shownGuestsOfFmt": "{total} 台中 {shown} 台のゲスト"
 }

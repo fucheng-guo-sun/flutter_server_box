@@ -16,7 +16,7 @@ use shell_quote_unix as q;
 // Probe commands
 // -----------------------------------------------------------------------------
 
-pub const LSBLK_COMMAND: &str = "lsblk -J -b -o NAME,PATH,TYPE,SIZE,MODEL,SERIAL,ROTA,TRAN,RM,RO,PARTTYPE,FSTYPE,LABEL,UUID,MOUNTPOINTS,FSSIZE,FSAVAIL,FSUSED";
+pub const LSBLK_COMMAND: &str = "lsblk -J -b -o NAME,PATH,TYPE,SIZE,MODEL,SERIAL,ROTA,TRAN,RM,RO,PARTTYPE,FSTYPE,LABEL,UUID,MOUNTPOINTS,FSSIZE,FSAVAIL,FSUSED 2>/dev/null || lsblk -J -b -o NAME,PATH,TYPE,SIZE,MODEL,SERIAL,ROTA,TRAN,RM,RO,PARTTYPE,FSTYPE,LABEL,UUID,MOUNTPOINT,FSSIZE,FSAVAIL,FSUSED";
 pub const ZPOOL_LIST_COMMAND: &str = "zpool list -Hp -o name,size,alloc,free,health";
 pub const ZPOOL_STATUS_COMMAND: &str = "zpool status -P";
 pub const TOOLS_COMMAND: &str = "for t in mdadm zpool smartctl mkfs.ext4 mkfs.xfs mkfs.btrfs sfdisk wipefs cryptsetup; do command -v $t >/dev/null 2>&1 && echo $t; done; true";
@@ -1080,7 +1080,7 @@ impl StorageError {
                 "Invalid mountpoint (must be an absolute non-system path without spaces)"
             }
             Self::InvalidLabel => {
-                "Invalid label (1–16 ASCII letters, digits, '_' or '-')"
+                "Invalid label (1–16 ASCII letters, digits, '_' or '-'; max 12 for xfs)"
             }
             Self::InvalidFilesystem => "Unsupported filesystem (choose ext4, xfs, or btrfs)",
             Self::InvalidName => "Invalid array or pool name",
@@ -1221,8 +1221,9 @@ impl StorageAction {
                 if !FILESYSTEMS.contains(&fstype.as_str()) {
                     return Err(StorageError::InvalidFilesystem);
                 }
+                let max_label = if fstype == "xfs" { 12 } else { 16 };
                 if label.as_ref().is_some_and(|l| {
-                    !(1..=16).contains(&l.len())
+                    !(1..=max_label).contains(&l.len())
                         || !l
                             .bytes()
                             .all(|b| b.is_ascii_alphanumeric() || b"_-".contains(&b))
@@ -1295,6 +1296,8 @@ impl StorageAction {
     /// Generates the script using a private 0600 temporary key file created and
     /// removed by the shell script itself so the passphrase never appears in
     /// command arguments (`ps`) or logs.
+    // TODO: once `sbm:app/root::exec` supports stdin piping, pass the passphrase via stdin
+    // instead of embedding it inside the script string.
     pub fn script_with_passphrase(&self, passphrase: &str) -> Result<String, StorageError> {
         if !passphrase_ok(passphrase) {
             return Err(StorageError::InvalidPassphrase);
@@ -1949,10 +1952,11 @@ impl Maintenance {
                 "PATH=\"$PATH:/usr/sbin:/sbin\"; r=0; \
                  if command -v zpool >/dev/null 2>&1; then \
                    if pools=$(zpool list -H -o name); then \
-                     for p in $pools; do \
-                       zpool status \"$p\" 2>/dev/null | grep -q 'scrub in progress' && continue; \
-                       zpool scrub \"$p\" || r=1; \
-                     done; \
+                     if ! printf '%s\\n' \"$pools\" | { rc=0; while IFS= read -r p; do \
+                       [ -n \"$p\" ] || continue; \
+                       zpool status \"$p\" </dev/null 2>/dev/null | grep -q 'scrub in progress' && continue; \
+                       zpool scrub \"$p\" </dev/null || rc=1; \
+                     done; exit $rc; }; then r=1; fi; \
                    else \
                      r=1; \
                    fi; \
@@ -2418,5 +2422,33 @@ md127 : inactive sdg[0](S)\n      976630488 blocks super 1.2\n\nunused devices: 
             .unwrap();
         assert!(smart.contains("smartctl -t short"));
         assert!(Maintenance::SmartLong.script(&["/dev/sda; rm -rf /".into()]).is_err());
+        assert!(scrub.contains("while IFS= read -r p"));
+        assert!(scrub.contains("zpool status \"$p\" </dev/null"));
+        assert!(scrub.contains("zpool scrub \"$p\" </dev/null"));
+        assert!(LSBLK_COMMAND.contains("|| lsblk -J -b -o"));
+        assert!(StorageAction::Format {
+            device: "/dev/sdb".into(),
+            fstype: "xfs".into(),
+            label: Some("1234567890123".into()),
+            encrypt: false,
+        }
+        .validate()
+        .is_err());
+        assert!(StorageAction::Format {
+            device: "/dev/sdb".into(),
+            fstype: "xfs".into(),
+            label: Some("123456789012".into()),
+            encrypt: false,
+        }
+        .validate()
+        .is_ok());
+        assert!(StorageAction::Format {
+            device: "/dev/sdb".into(),
+            fstype: "ext4".into(),
+            label: Some("1234567890123456".into()),
+            encrypt: false,
+        }
+        .validate()
+        .is_ok());
     }
 }

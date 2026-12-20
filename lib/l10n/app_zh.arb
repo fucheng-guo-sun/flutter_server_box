@@ -2056,5 +2056,12 @@
   "snippetSearchHint": "搜索名称或命令",
   "snippetUntrustedWarn": "来自外部链接 serverbox://，请核对命令内容后运行",
   "snippetRunAgain": "重跑",
-  "snippetExited": "已退出"
+  "snippetExited": "已退出",
+  "mountsFmt": "{count} 个挂载点",
+  "networkInterfacesAndTcp": "网络接口与 TCP",
+  "interfacesFmt": "{count} 个接口",
+  "probesFmt": "{count} 个探头",
+  "guestsFmt": "{count} 台虚拟机",
+  "runningCountFmt": "{count} 运行中",
+  "shownGuestsOfFmt": "已显示 {shown}/{total} 台虚拟机"
 }

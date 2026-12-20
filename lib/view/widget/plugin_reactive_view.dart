@@ -1553,10 +1553,22 @@ final class _BoundHeatGrid extends ConsumerWidget {
         for (final item in raw) {
           if (parsed.length >= 256) break;
           if (item is Map) {
-            final normalized = <String, Object?>{
-              for (final e in item.entries) e.key.toString(): e.value,
-            };
-            parsed.add(PluginUiHeatCell.fromMap(normalized));
+            final rawVal = item['value'];
+            final numVal = rawVal is num
+                ? rawVal.toDouble()
+                : double.tryParse(rawVal?.toString() ?? '');
+            final value = (numVal != null && numVal.isFinite)
+                ? numVal.clamp(0.0, 1.0)
+                : 0.0;
+            final rawDisplay = item['display'];
+            parsed.add(
+              PluginUiHeatCell(
+                label: item['label']?.toString() ?? '',
+                value: value,
+                display: rawDisplay?.toString(),
+                tone: PluginUiTone.tryParse(item['tone']),
+              ),
+            );
           }
         }
         storeCells = parsed;

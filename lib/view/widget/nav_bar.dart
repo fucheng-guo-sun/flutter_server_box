@@ -69,12 +69,23 @@ class AppNavBar extends StatelessWidget {
   ///
   /// The name is laid out at the text scale the system asks for, which the
   /// fixed height did not allow for: at twice the size it overflowed the bar.
-  static final _heightCache = <(double?, double?, String?, TextScaler), double>{};
+  static final _heightCache = <
+    (double?, double?, String?, FontWeight?, FontStyle?, String?, TextScaler),
+    double
+  >{};
 
   double _height(BuildContext context) {
     final style = _labelStyle(context);
     final scaler = MediaQuery.textScalerOf(context);
-    final key = (style?.fontSize, style?.height, style?.fontFamily, scaler);
+    final key = (
+      style?.fontSize,
+      style?.height,
+      style?.fontFamily,
+      style?.fontWeight,
+      style?.fontStyle,
+      style?.fontFamilyFallback?.join('\x00'),
+      scaler,
+    );
     if (_heightCache[key] case final cached?) return cached;
     final painter = TextPainter(
       text: TextSpan(text: 'M', style: style),

@@ -200,6 +200,11 @@ pub fn validate_client(
     })
 }
 
+fn is_unlimited_bitrate(bitrate: &str) -> bool {
+    let num = bitrate.trim_end_matches(|c: char| matches!(c, 'k' | 'K' | 'm' | 'M' | 'g' | 'G'));
+    !num.is_empty() && num.bytes().all(|b| b == b'0')
+}
+
 pub fn client_command(args: &ClientArgs) -> String {
     let h = shell_quote_unix(&args.host);
     let mut flags = format!("-c {h} -p {} -t {} -P {}", args.port, args.duration, args.streams);
@@ -216,7 +221,10 @@ pub fn client_command(args: &ClientArgs) -> String {
     if args.protocol == "udp" {
         v2_flags.push_str(" -u");
     }
-    if let Some(ref b) = args.bitrate {
+    // iperf v2 rejects `-b 0`; omit `-b` to leave bandwidth unlimited.
+    if let Some(ref b) = args.bitrate
+        && !is_unlimited_bitrate(b)
+    {
         v2_flags.push_str(&format!(" -b {}", shell_quote_unix(b)));
     }
     let v2_branch = if args.reverse {
@@ -242,9 +250,14 @@ pub fn server_command(port: u32, bind_addr: &str, one_off: bool) -> Result<Strin
         format!(" -B {}", shell_quote_unix(&norm))
     };
     let one = if one_off { " -1" } else { "" };
+    let v2_branch = if one_off {
+        "echo 'one-off mode (-1) requires iperf3, only iperf v2 is installed' >&2; exit 2".to_string()
+    } else {
+        format!("exec iperf -s -p {port}{bind}")
+    };
     Ok(format!(
         "if command -v iperf3 >/dev/null 2>&1; then exec iperf3 -s --forceflush -p {port}{bind}{one}; \
-         elif command -v iperf >/dev/null 2>&1; then exec iperf -s -p {port}{bind}; \
+         elif command -v iperf >/dev/null 2>&1; then {v2_branch}; \
          else echo 'iperf3 is not installed on this host' >&2; exit 127; fi"
     ))
 }
@@ -282,12 +295,21 @@ mod tests {
 
         let srv = server_command(5202, "[::1]", true).unwrap();
         assert!(srv.contains("iperf3 -s --forceflush -p 5202 -B '::1' -1"), "{srv}");
+        assert!(srv.contains("one-off mode (-1) requires iperf3"), "{srv}");
+
+        let srv_keep = server_command(5202, "", false).unwrap();
+        assert!(srv_keep.contains("exec iperf -s -p 5202"), "{srv_keep}");
+
+        let unlimited = validate_client("10.0.0.5", 5201, "tcp", 10, 1, false, "0").unwrap();
+        let ucmd = client_command(&unlimited);
+        assert!(ucmd.contains("iperf3 --forceflush -c '10.0.0.5' -p 5201 -t 10 -P 1 -b '0'"), "{ucmd}");
+        assert!(ucmd.contains("exec iperf -c '10.0.0.5' -p 5201 -t 10 -P 1;"), "{ucmd}");
     }
 
     #[test]
     fn probe_parses_iperf3_and_missing() {
-        let p = parse_probe("### bin\niper f3\n### version\niperf 3.16\n");
-        assert!(p.binary.is_some());
+        let p = parse_probe("### bin\niperf3\n### version\niperf 3.16\n");
+        assert_eq!(p.binary.as_deref(), Some("iperf3"));
         assert_eq!(p.version.as_deref(), Some("iperf 3.16"));
         let none = parse_probe("### bin\nnone\n");
         assert!(none.binary.is_none());

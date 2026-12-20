@@ -392,7 +392,7 @@ class _PluginServerCardState extends ConsumerState<PluginServerCard> {
       _metricsRefreshTimer = null;
       _metricsRefreshPending = false;
       _error = null;
-      _loading = _node == null;
+      _loading = true;
       unawaited(_loadCard(notifyStart: false));
     }
   }
@@ -637,24 +637,30 @@ class _PluginServerCardState extends ConsumerState<PluginServerCard> {
     final rich = node != null && _nodeIsRich;
     final summary = node != null && !rich ? _nodeSummary : null;
 
+    final err = _error;
+    final errBanner = (err != null && node != null)
+        ? Padding(
+            padding: const EdgeInsets.only(bottom: 4),
+            child: Text(
+              err,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(fontSize: 11.5, color: scheme.error),
+            ),
+          )
+        : null;
+
     Widget content;
-    if (_error case final err?) {
-      content = _buildInlineHeaderRow(
-        context,
-        trailing: Text(
-          err,
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-          textAlign: TextAlign.end,
-          style: TextStyle(fontSize: 11.5, color: scheme.error),
-        ),
-      );
-    } else if (rich) {
+    if (rich) {
       content = Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         mainAxisSize: MainAxisSize.min,
         children: [
           _buildInlineHeaderRow(context),
+          if (errBanner != null) ...[
+            const SizedBox(height: 4),
+            errBanner,
+          ],
           const SizedBox(height: 6),
           PluginUiView(
             root: node,
@@ -710,6 +716,10 @@ class _PluginServerCardState extends ConsumerState<PluginServerCard> {
               ],
             ),
           ),
+          if (errBanner != null) ...[
+            const SizedBox(height: 4),
+            errBanner,
+          ],
           for (final banner in summary.banners) ...[
             const SizedBox(height: 6),
             PluginUiView(
@@ -721,6 +731,17 @@ class _PluginServerCardState extends ConsumerState<PluginServerCard> {
             ),
           ],
         ],
+      );
+    } else if (err != null) {
+      content = _buildInlineHeaderRow(
+        context,
+        trailing: Text(
+          err,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          textAlign: TextAlign.end,
+          style: TextStyle(fontSize: 11.5, color: scheme.error),
+        ),
       );
     } else {
       return const SizedBox.shrink();

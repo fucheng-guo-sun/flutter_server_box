@@ -18,19 +18,23 @@
     series: ChartSeries[]
     /// Fixed y-axis maximum (e.g. 100 for percentages); auto-scaled when absent.
     yMax?: number
+    /// Whether to shade the area beneath each line (defaults to true).
+    areaFill?: boolean
+    /// SVG height in CSS pixels (defaults to 220).
+    height?: number
     format: (v: number) => string
   }
 
-  const { title, labels, series, yMax, format }: Props = $props()
+  const { title, labels, series, yMax, areaFill = true, height = 220, format }: Props = $props()
 
   // Render at the measured width rather than scaling the SVG, which distorts
   // axis labels on wide viewports.
   let chartWidth = $state(0)
   const W = $derived(Math.max(chartWidth, 320))
-  const H = 220
+  const H = $derived(Number.isFinite(height) ? Math.max(80, Math.round(height)) : 220)
   const PAD = { left: 46, right: 8, top: 10, bottom: 24 }
   const plotW = $derived(W - PAD.left - PAD.right)
-  const plotH = H - PAD.top - PAD.bottom
+  const plotH = $derived(H - PAD.top - PAD.bottom)
 
   const effectiveMax = $derived(
     yMax ??
@@ -192,7 +196,8 @@
            read out by pointText. -->
       <svg
         viewBox="0 0 {W} {H}"
-        class="chart h-[220px] w-full touch-none overflow-visible"
+        class="chart w-full touch-none overflow-visible"
+        style:height="{H}px"
         role="slider"
         tabindex="0"
         aria-label={title ?? series.map((s) => s.label).join(', ')}
@@ -225,7 +230,9 @@
             {#if segment.solo}
               <circle cx={segment.solo.x} cy={segment.solo.y} r="2.5" fill={s.color} />
             {:else}
-              <polygon points={segment.area} fill={s.color} opacity="0.08" />
+              {#if areaFill}
+                <polygon points={segment.area} fill={s.color} opacity="0.08" />
+              {/if}
               <polyline
                 points={segment.line}
                 fill="none"

@@ -7360,4 +7360,45 @@ class AppLocalizationsUk extends AppLocalizations {
 
   @override
   String get snippetExited => 'Завершено';
+
+  @override
+  String mountsFmt(int count) {
+    return 'точок монтування: $count';
+  }
+
+  @override
+  String get networkInterfacesAndTcp => 'Мережеві інтерфейси та TCP';
+
+  @override
+  String interfacesFmt(int count) {
+    return 'інтерфейсів: $count';
+  }
+
+  @override
+  String probesFmt(int count) {
+    return 'датчиків: $count';
+  }
+
+  @override
+  String guestsFmt(int count) {
+    return 'гостей: $count';
+  }
+
+  @override
+  String runningCountFmt(int count) {
+    return 'запущено: $count';
+  }
+
+  @override
+  String shownGuestsOfFmt(int shown, int total) {
+    String _temp0 = intl.Intl.pluralLogic(
+      total,
+      locale: localeName,
+      other: 'гостей',
+      many: 'гостей',
+      few: 'гостей',
+      one: 'гостя',
+    );
+    return '$shown із $total $_temp0';
+  }
 }

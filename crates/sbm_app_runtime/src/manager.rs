@@ -6,7 +6,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
-use std::time::{Duration, SystemTime};
+use std::time::{Duration, Instant, SystemTime};
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -125,6 +125,8 @@ pub enum PluginSource {
 
 const CACHED_META_SCHEMA_VERSION: u32 = 1;
 const CACHED_META_RUNTIME_ABI: &str = concat!(env!("CARGO_PKG_VERSION"), ":wit-app-0.1.0");
+const HOOK_RETRY_BASE_BACKOFF: Duration = Duration::from_secs(30);
+const HOOK_RETRY_MAX_BACKOFF: Duration = Duration::from_secs(300);
 
 /// Cached manifest and export metadata persisted inside `registry.json` so
 /// cold startup can list installed plugins immediately without deserializing
@@ -465,6 +467,10 @@ struct LivePlugin {
     probe_defs: Option<Vec<ProbeDef>>,
     /// Subscribed `sbm:app/hooks` kinds cached once per plugin generation.
     subscribed_hooks: Option<Vec<HookKind>>,
+    /// Next time transient `hooks.subscribed()` discovery may be retried.
+    hook_retry_after: Option<Instant>,
+    /// Consecutive transient `hooks.subscribed()` discovery failures.
+    hook_failures: u32,
     /// Setting this watch channel to `true` cancels in-flight calls belonging
     /// to this generation when hot-reloaded, disabled, or unloaded.
     scope_cancel: watch::Sender<bool>,
@@ -748,6 +754,8 @@ impl PluginManager {
                         backend: lazy,
                         probe_defs: None,
                         subscribed_hooks: None,
+                        hook_retry_after: None,
+                        hook_failures: 0,
                         scope_cancel: tx,
                     },
                 );
@@ -925,6 +933,8 @@ impl PluginManager {
                                 backend: lazy,
                                 probe_defs: None,
                                 subscribed_hooks: None,
+                                hook_retry_after: None,
+                                hook_failures: 0,
                                 scope_cancel: tx,
                             },
                         );
@@ -1571,6 +1581,8 @@ impl PluginManager {
                 backend: lazy,
                 probe_defs: None,
                 subscribed_hooks: None,
+                hook_retry_after: None,
+                hook_failures: 0,
                 scope_cancel: tx,
             };
             snapshot = entry.snapshot(locale);
@@ -1727,6 +1739,8 @@ impl PluginManager {
                 backend: lazy,
                 probe_defs: None,
                 subscribed_hooks: None,
+                hook_retry_after: None,
+                hook_failures: 0,
                 scope_cancel: tx,
             };
             snapshot = entry.snapshot(locale);
@@ -2024,6 +2038,24 @@ impl PluginManager {
             && entry.generation == generation
         {
             entry.subscribed_hooks = Some(validated);
+            entry.hook_retry_after = None;
+            entry.hook_failures = 0;
+        }
+    }
+
+    fn record_hook_discovery_failure(&self, id: &str, reg_id: u64, generation: u64, now: Instant) {
+        let mut st = self.state.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(entry) = st.plugins.get_mut(id)
+            && entry.reg_id == reg_id
+            && entry.generation == generation
+            && entry.subscribed_hooks.is_none()
+        {
+            entry.hook_failures = entry.hook_failures.saturating_add(1);
+            let shift = entry.hook_failures.saturating_sub(1).min(4);
+            let delay = HOOK_RETRY_BASE_BACKOFF
+                .saturating_mul(1u32 << shift)
+                .min(HOOK_RETRY_MAX_BACKOFF);
+            entry.hook_retry_after = Some(now + delay);
         }
     }
 
@@ -2041,11 +2073,17 @@ impl PluginManager {
     /// Populates cached `sbm:app/hooks.subscribed()` declarations concurrently
     /// for every enabled hook-exporting plugin whose generation is uncached.
     pub async fn hydrate_hooks(&self) {
+        let now = Instant::now();
         let uncached: Vec<_> = {
             let st = self.state.lock().unwrap_or_else(|e| e.into_inner());
             st.plugins
                 .values()
-                .filter(|p| p.enabled && p.has_hooks && p.subscribed_hooks.is_none())
+                .filter(|p| {
+                    p.enabled
+                        && p.has_hooks
+                        && p.subscribed_hooks.is_none()
+                        && p.hook_retry_after.is_none_or(|t| now >= t)
+                })
                 .map(|p| {
                     (
                         p.manifest.id(),
@@ -2061,18 +2099,35 @@ impl PluginManager {
             return;
         }
         let mut join_set = tokio::task::JoinSet::new();
+        let mut task_meta = std::collections::HashMap::with_capacity(uncached.len());
         for (id, reg_id, generation, lazy_backend, cancel_rx) in uncached {
-            join_set.spawn(async move {
-                let Ok(backend) = Self::resolve_backend(lazy_backend, cancel_rx.clone()).await else {
-                    return (id, reg_id, generation, None);
-                };
-                let hooks = Self::query_plugin_hooks(&backend, cancel_rx).await;
-                (id, reg_id, generation, hooks)
-            });
+            let meta = (id.clone(), reg_id, generation);
+            let task_id = join_set
+                .spawn(async move {
+                    let Ok(backend) = Self::resolve_backend(lazy_backend, cancel_rx.clone()).await
+                    else {
+                        return (id, reg_id, generation, None);
+                    };
+                    let hooks = Self::query_plugin_hooks(&backend, cancel_rx).await;
+                    (id, reg_id, generation, hooks)
+                })
+                .id();
+            task_meta.insert(task_id, meta);
         }
         while let Some(joined) = join_set.join_next().await {
-            if let Ok((id, reg_id, generation, Some(validated))) = joined {
-                self.cache_discovered_hooks(&id, reg_id, generation, validated);
+            match joined {
+                Ok((id, reg_id, generation, Some(validated))) => {
+                    self.cache_discovered_hooks(&id, reg_id, generation, validated);
+                }
+                Ok((id, reg_id, generation, None)) => {
+                    self.record_hook_discovery_failure(&id, reg_id, generation, Instant::now());
+                }
+                Err(join_err) => {
+                    if let Some((id, reg_id, generation)) = task_meta.remove(&join_err.id()) {
+                        eprintln!("[sbm_app_runtime] hook discovery task failed for {id}: {join_err}");
+                        self.record_hook_discovery_failure(&id, reg_id, generation, Instant::now());
+                    }
+                }
             }
         }
     }
@@ -2537,5 +2592,88 @@ mod archive_safety_tests {
         std::os::unix::fs::symlink(&real, dir.path().join("manifest.json")).unwrap();
         let err = load_dev_dir(dir.path()).unwrap_err();
         assert!(matches!(err, PackageError::UnsafePath(_)));
+    }
+
+    #[test]
+    fn hook_discovery_failure_applies_exponential_backoff_and_resets() {
+        let dir = tempfile::tempdir().unwrap();
+        let mgr = PluginManager::new(dir.path().to_path_buf()).unwrap();
+        let manifest: Manifest = serde_json::from_value(serde_json::json!({
+            "api": 2,
+            "kind": "wasm",
+            "publisher": "example",
+            "name": "hooked",
+            "version": "1.0.0",
+            "title": { "en": "Hooked" },
+            "glyph": "extension",
+            "tone": "blue",
+            "permissions": []
+        }))
+        .unwrap();
+        let (tx, _) = watch::channel(false);
+        let lazy = Arc::new(LazyBackend::deferred(
+            mgr.engine.clone(),
+            mgr.cache_dir(),
+            PluginSource::DevDir { dir: dir.path().to_path_buf() },
+            "example.hooked".into(),
+            None,
+            String::new(),
+            String::new(),
+            Vec::new(),
+        ));
+        {
+            let mut st = mgr.state.lock().unwrap();
+            st.plugins.insert(
+                "example.hooked".into(),
+                LivePlugin {
+                    reg_id: 1,
+                    manifest,
+                    source: PluginSource::DevDir { dir: dir.path().to_path_buf() },
+                    file_fingerprint: None,
+                    signer: None,
+                    wasm_digest: String::new(),
+                    content_digest: String::new(),
+                    has_web_ui: false,
+                    has_native_ui: false,
+                    has_server_card: false,
+                    has_probes: false,
+                    has_hooks: true,
+                    methods: Vec::new(),
+                    enabled: true,
+                    approved_permissions: Vec::new(),
+                    generation: 1,
+                    backend: lazy,
+                    probe_defs: None,
+                    subscribed_hooks: None,
+                    hook_retry_after: None,
+                    hook_failures: 0,
+                    scope_cancel: tx,
+                },
+            );
+        }
+
+        let t0 = Instant::now();
+        mgr.record_hook_discovery_failure("example.hooked", 1, 1, t0);
+        {
+            let st = mgr.state.lock().unwrap();
+            let p = st.plugins.get("example.hooked").unwrap();
+            assert_eq!(p.hook_failures, 1);
+            assert_eq!(p.hook_retry_after, Some(t0 + HOOK_RETRY_BASE_BACKOFF));
+        }
+
+        mgr.record_hook_discovery_failure("example.hooked", 1, 1, t0);
+        {
+            let st = mgr.state.lock().unwrap();
+            let p = st.plugins.get("example.hooked").unwrap();
+            assert_eq!(p.hook_failures, 2);
+            assert_eq!(p.hook_retry_after, Some(t0 + HOOK_RETRY_BASE_BACKOFF * 2));
+        }
+
+        mgr.cache_discovered_hooks("example.hooked", 1, 1, Vec::new());
+        let st = mgr.state.lock().unwrap();
+        let p = st.plugins.get("example.hooked").unwrap();
+        assert_eq!(p.hook_failures, 0);
+        assert_eq!(p.hook_retry_after, None);
+        assert_eq!(p.subscribed_hooks, Some(Vec::new()));
     }
 }

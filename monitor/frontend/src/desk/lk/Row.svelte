@@ -19,10 +19,11 @@
     /// The row leads to a page of its own: the whole row is the button, with
     /// a chevron at the end, as a list of things to open in System Settings.
     onclick?: () => void
+    disabled?: boolean
     class?: string
   }
 
-  const { label, sub, value, mono = false, leading, children, onclick, class: className = '' }: Props = $props()
+  const { label, sub, value, mono = false, leading, children, onclick, disabled = false, class: className = '' }: Props = $props()
 </script>
 
 {#snippet body()}
@@ -36,7 +37,7 @@
 {/snippet}
 
 {#if onclick}
-  <button type="button" class="lk-setrow lk-setrow--link {className}" {onclick}>
+  <button type="button" class="lk-setrow lk-setrow--link {className}" {disabled} {onclick}>
     {@render body()}
     <Icon name="chevron_right" size={17} color="var(--text-tertiary)" />
   </button>
@@ -58,8 +59,12 @@
     cursor: default;
     transition: background-color var(--dur-fast);
   }
-  .lk-setrow--link:hover {
+  .lk-setrow--link:hover:not(:disabled) {
     background: var(--fill-hover);
+  }
+  .lk-setrow--link:disabled {
+    opacity: 0.55;
+    cursor: not-allowed;
   }
   .lk-setrow--link:focus-visible {
     outline: none;

@@ -8,11 +8,11 @@
 pub mod model;
 
 use model::{
-    BenchPollState, BenchRunRecord, LOG_TAIL_BYTES, MAX_LOG_LINES_UI, UPSTREAM_URL,
+    BenchOptions, BenchPollState, BenchRunRecord, LOG_TAIL_BYTES, MAX_LOG_LINES_UI, UPSTREAM_URL,
     UPSTREAM_VERSION, format_decimal_bytes, format_delta, last_lines_capped,
 };
 #[cfg(target_arch = "wasm32")]
-use model::{BenchOptions, GeekbenchVersion, estimate, format_bytes};
+use model::{GeekbenchVersion, estimate, format_bytes};
 #[cfg(target_arch = "wasm32")]
 use sbm_plugin_sdk::UiEffect;
 use sbm_plugin_sdk::{
@@ -390,12 +390,18 @@ pub fn build_spec(lang: Lang) -> UiSpec {
         .state("statusFilter", json!("all"))
         .state("busy", json!(false))
         .state("isRunning", json!(false))
-        .state("statusText", json!("Idle"))
+        .state("statusText", json!(pick_zh_tw(lang, "Idle", "空闲", "閒置")))
         .state("statusSubText", json!(format!("YABS {UPSTREAM_VERSION}")))
         .state("runsCountText", json!("0"))
-        .state("completedDeltaText", json!("0 completed"))
+        .state(
+            "completedDeltaText",
+            json!(pick_zh_tw(lang, "0 completed", "0 次已完成", "0 次已完成")),
+        )
         .state("latestMetricText", json!("—"))
-        .state("latestSubText", json!("No completed runs"))
+        .state(
+            "latestSubText",
+            json!(pick_zh_tw(lang, "No completed runs", "暂无已完成记录", "尚無已完成紀錄")),
+        )
         .state("activeRunId", json!(""))
         .state("activeOptionsText", json!(""))
         .state("activeProcessesText", json!(""))
@@ -417,7 +423,12 @@ pub fn build_spec(lang: Lang) -> UiSpec {
         .state("detailLogLines", json!([]))
         .state(
             "compareMarkdown",
-            json!("Run at least two completed benchmarks to compare them."),
+            json!(pick_zh_tw(
+                lang,
+                "Run at least two completed benchmarks to compare them.",
+                "请至少完成两次基准测试后再进行对比。",
+                "請至少完成兩次基準測試後再進行對比。",
+            )),
         )
         .derived(UiDerived {
             id: "filteredRuns".into(),
@@ -471,13 +482,108 @@ pub fn build_spec(lang: Lang) -> UiSpec {
         .poll(5_000, "poll")
 }
 
-pub fn build_compare_markdown(a: &BenchRunRecord, b: &BenchRunRecord) -> String {
-    let (Some(pa), Some(pb)) = (a.parsed(), b.parsed()) else {
-        return "Both selected runs must have parsed YABS results.".to_string();
+fn options_summary(opts: &BenchOptions, lang: Lang) -> String {
+    let mut parts = Vec::new();
+    if opts.disk {
+        parts.push(pick_zh_tw(lang, "Disk (fio)", "磁盘 (fio)", "磁碟 (fio)").to_string());
+    }
+    if opts.network {
+        parts.push(
+            if opts.reduced_network {
+                pick_zh_tw(lang, "Net (3 loc)", "网络 (3 节点)", "網路 (3 節點)")
+            } else {
+                pick_zh_tw(lang, "Net (7 loc)", "网络 (7 节点)", "網路 (7 節點)")
+            }
+            .to_string(),
+        );
+    }
+    if opts.cpu {
+        parts.push(format!("GB{}", opts.geekbench_version.digit()));
+    }
+    if parts.is_empty() {
+        pick_zh_tw(lang, "System info only", "仅系统信息", "僅系統資訊").to_string()
+    } else {
+        parts.join(" · ")
+    }
+}
+
+fn run_summary_line(run: &BenchRunRecord, lang: Lang) -> String {
+    if let Some(p) = run.parsed() {
+        let headline = p.headline();
+        if headline == "System info collected" {
+            return pick_zh_tw(lang, "System info collected", "已收集系统信息", "已收集系統資訊")
+                .to_string();
+        }
+        return headline;
+    }
+    if !run.error.is_empty() {
+        return match lang {
+            Lang::Zh => format!("错误: {}", run.error),
+            Lang::ZhTw => format!("錯誤: {}", run.error),
+            _ => format!("Error: {}", run.error),
+        };
+    }
+    options_summary(&run.options, lang)
+}
+
+fn status_label(status: &str, lang: Lang) -> &str {
+    match status {
+        "running" => pick_zh_tw(lang, "Running", "运行中", "執行中"),
+        "completed" => pick_zh_tw(lang, "Completed", "已完成", "已完成"),
+        "failed" => pick_zh_tw(lang, "Failed", "失败", "失敗"),
+        "cancelled" => pick_zh_tw(lang, "Cancelled", "已取消", "已取消"),
+        other => other,
+    }
+}
+
+pub fn run_markdown(run: &BenchRunRecord, lang: Lang) -> String {
+    if let Some(p) = run.parsed() {
+        return p.to_markdown(&run.started_at);
+    }
+    let note = if !run.error.is_empty() {
+        match lang {
+            Lang::Zh => format!("运行出错：`{}`。", run.error),
+            Lang::ZhTw => format!("執行發生錯誤：`{}`。", run.error),
+            _ => format!("Run ended with error: `{}`.", run.error),
+        }
+    } else {
+        pick_zh_tw(
+            lang,
+            "No structured YABS JSON output recorded.",
+            "未记录结构化 YABS JSON 输出。",
+            "未記錄結構化 YABS JSON 輸出。",
+        )
+        .to_string()
     };
-    let mut md = format!("Baseline: {}\nTarget:   {}\n\n", a.started_at, b.started_at);
+    if run.log.trim().is_empty() {
+        note
+    } else {
+        format!("{note}\n\n```\n{}\n```", run.log.trim_end())
+    }
+}
+
+pub fn build_compare_markdown(a: &BenchRunRecord, b: &BenchRunRecord, lang: Lang) -> String {
+    let (Some(pa), Some(pb)) = (a.parsed(), b.parsed()) else {
+        return pick_zh_tw(
+            lang,
+            "Both selected runs must have parsed YABS results.",
+            "所选的两次运行必须都包含可解析的 YABS 结果。",
+            "所選的兩次執行必須都包含可解析的 YABS 結果。",
+        )
+        .to_string();
+    };
+    let mut md = match lang {
+        Lang::Zh => format!("基准: {}\n目标: {}\n\n", a.started_at, b.started_at),
+        Lang::ZhTw => format!("基準: {}\n目標: {}\n\n", a.started_at, b.started_at),
+        _ => format!("Baseline: {}\nTarget:   {}\n\n", a.started_at, b.started_at),
+    };
     if !pa.fio.is_empty() || !pb.fio.is_empty() {
-        md.push_str("Disk (fio Total)\n");
+        md.push_str(pick_zh_tw(
+            lang,
+            "Disk (fio Total)\n",
+            "磁盘 (fio 总计)\n",
+            "磁碟 (fio 總計)\n",
+        ));
         for fa in &pa.fio {
             if let Some(fb) = pb.fio.iter().find(|x| x.bs.eq_ignore_ascii_case(&fa.bs)) {
                 let va = fa.total_bytes_per_sec();
@@ -497,13 +603,15 @@ pub fn build_compare_markdown(a: &BenchRunRecord, b: &BenchRunRecord) -> String 
         md.push_str("CPU (Geekbench)\n");
         if let (Some(sa), Some(sb)) = (ga.single, gb.single) {
             md.push_str(&format!(
-                "  Single: {sa} -> {sb} ({})\n",
+                "  {}: {sa} -> {sb} ({})\n",
+                pick_zh_tw(lang, "Single", "单核", "單核"),
                 format_delta(sa as f64, sb as f64)
             ));
         }
         if let (Some(ma), Some(mb)) = (ga.multi, gb.multi) {
             md.push_str(&format!(
-                "  Multi:  {ma} -> {mb} ({})\n",
+                "  {}:  {ma} -> {mb} ({})\n",
+                pick_zh_tw(lang, "Multi", "多核", "多核"),
                 format_delta(ma as f64, mb as f64)
             ));
         }
@@ -511,20 +619,33 @@ pub fn build_compare_markdown(a: &BenchRunRecord, b: &BenchRunRecord) -> String 
     md
 }
 
-pub fn build_state_patch(runs: &[BenchRunRecord], live: Option<&BenchPollState>) -> UiActionResult {
+pub fn build_state_patch(
+    runs: &[BenchRunRecord],
+    live: Option<&BenchPollState>,
+    lang: Lang,
+) -> UiActionResult {
     let active = runs.iter().find(|r| r.status == "running");
     let completed: Vec<&BenchRunRecord> = runs.iter().filter(|r| r.status == "completed").collect();
 
     let (status_text, status_sub) = if let Some(r) = active {
-        ("Running".to_string(), r.options.summary())
+        (
+            pick_zh_tw(lang, "Running", "运行中", "執行中").to_string(),
+            options_summary(&r.options, lang),
+        )
     } else {
-        ("Idle".to_string(), format!("YABS {UPSTREAM_VERSION}"))
+        (
+            pick_zh_tw(lang, "Idle", "空闲", "閒置").to_string(),
+            format!("YABS {UPSTREAM_VERSION}"),
+        )
     };
 
     let (latest_metric, latest_sub) = if let Some(r) = completed.first() {
-        (r.summary_line(), r.started_at.clone())
+        (run_summary_line(r, lang), r.started_at.clone())
     } else {
-        ("—".to_string(), "No completed runs".to_string())
+        (
+            "—".to_string(),
+            pick_zh_tw(lang, "No completed runs", "暂无已完成记录", "尚無已完成紀錄").to_string(),
+        )
     };
 
     let items: Vec<Value> = runs
@@ -532,15 +653,24 @@ pub fn build_state_patch(runs: &[BenchRunRecord], live: Option<&BenchPollState>)
         .map(|r| {
             let parsed = r.parsed();
             let cpu = parsed.as_ref().map(|p| p.cpu_model.as_str()).unwrap_or("");
+            let badge = status_label(&r.status, lang);
+            let trailing = r
+                .exit_code
+                .map(|c| match lang {
+                    Lang::Zh => format!("退出 {c}"),
+                    Lang::ZhTw => format!("結束 {c}"),
+                    _ => format!("exit {c}"),
+                })
+                .unwrap_or_default();
             json!({
                 "id": r.id,
-                "title": r.summary_line(),
-                "subtitle": format!("{} · {}", r.started_at, r.options.summary()),
-                "badge": r.status,
-                "trailing": r.exit_code.map(|c| format!("exit {c}")).unwrap_or_default(),
+                "title": run_summary_line(r, lang),
+                "subtitle": format!("{} · {}", r.started_at, options_summary(&r.options, lang)),
+                "badge": badge,
+                "trailing": trailing,
                 "meta": cpu,
                 "status": r.status,
-                "searchText": format!("{} {} {} {}", r.id, r.started_at, cpu, r.error),
+                "searchText": format!("{} {} {} {} {} {}", r.id, r.started_at, cpu, r.error, r.status, badge),
             })
         })
         .collect();
@@ -555,7 +685,12 @@ pub fn build_state_patch(runs: &[BenchRunRecord], live: Option<&BenchPollState>)
     let active_procs = live
         .map(|l| l.processes.lines().collect::<Vec<_>>().join(" | "))
         .filter(|s| !s.is_empty())
-        .unwrap_or_else(|| "Starting...".to_string());
+        .unwrap_or_else(|| pick_zh_tw(lang, "Starting...", "正在启动...", "正在啟動...").to_string());
+
+    let completed_delta = match lang {
+        Lang::Zh | Lang::ZhTw => format!("{} 次已完成", completed.len()),
+        _ => format!("{} completed", completed.len()),
+    };
 
     patch_from(json!({
         "runs": items,
@@ -563,11 +698,11 @@ pub fn build_state_patch(runs: &[BenchRunRecord], live: Option<&BenchPollState>)
         "statusText": status_text,
         "statusSubText": status_sub,
         "runsCountText": runs.len().to_string(),
-        "completedDeltaText": format!("{} completed", completed.len()),
+        "completedDeltaText": completed_delta,
         "latestMetricText": latest_metric,
         "latestSubText": latest_sub,
         "activeRunId": active.map(|r| r.id.as_str()).unwrap_or(""),
-        "activeOptionsText": active.map(|r| r.options.summary()).unwrap_or_default(),
+        "activeOptionsText": active.map(|r| options_summary(&r.options, lang)).unwrap_or_default(),
         "activeProcessesText": active_procs,
         "activeLogLines": active_log_lines,
         "busy": false,
@@ -578,11 +713,11 @@ pub fn build_state_patch(runs: &[BenchRunRecord], live: Option<&BenchPollState>)
 mod wasm {
     use super::*;
     use model::{
-        CANCELLED_EXIT_CODE, LOG_STORE_BYTES, MAX_COPY_BYTES, MAX_KV_BUDGET_BYTES,
+        BASH_PRESENT, CANCELLED_EXIT_CODE, LOG_STORE_BYTES, MAX_COPY_BYTES, MAX_KV_BUDGET_BYTES,
         MAX_LOG_LINES_UI, SCRIPT_ASSET_B64, SCRIPT_INSTALLED, SCRIPT_PRESENT, STARTED,
         cancel_script, cap_log, cleanup_script, decode_asset, fit_runs_to_budget, install_script,
-        last_lines_capped, launcher, now_iso_script, poll_script, probe_script, run_dir,
-        start_script, validate_work_dir,
+        last_lines_capped, launcher, next_run_id, now_iso_script, poll_script, probe_script,
+        run_dir, start_script, validate_work_dir,
     };
 
     wit_bindgen::generate!({
@@ -684,7 +819,7 @@ mod wasm {
         p.get(k).and_then(Value::as_str).unwrap_or("")
     }
 
-    fn detail_patch(run: &BenchRunRecord) -> UiActionResult {
+    fn detail_patch(run: &BenchRunRecord, lang: Lang) -> UiActionResult {
         let parsed = run.parsed();
         let system = parsed
             .as_ref()
@@ -702,25 +837,16 @@ mod wasm {
                 parts.join(" · ")
             })
             .filter(|s| !s.is_empty())
-            .unwrap_or_else(|| run.options.summary());
+            .unwrap_or_else(|| options_summary(&run.options, lang));
 
-        let md = parsed
-            .as_ref()
-            .map(|p| p.to_markdown(&run.started_at))
-            .unwrap_or_else(|| {
-                if !run.error.is_empty() {
-                    format!("Run ended with error: `{}`.", run.error)
-                } else {
-                    "No structured YABS JSON output recorded.".to_string()
-                }
-            });
+        let md = run_markdown(run, lang);
 
         let log_lines: Vec<String> =
             last_lines_capped(&run.log, LOG_TAIL_BYTES, MAX_LOG_LINES_UI);
 
         patch_from(json!({
             "detailId": run.id,
-            "detailStatus": run.status,
+            "detailStatus": status_label(&run.status, lang),
             "detailStarted": run.started_at,
             "detailSystem": system,
             "detailMarkdown": md,
@@ -752,19 +878,20 @@ mod wasm {
         }
 
         fn action(action_id: String, payload_json: String) -> Result<String, Error> {
+            let lang = Lang::from_tag(&sbm::app::host::locale());
             let payload: Value =
                 serde_json::from_str(&payload_json).unwrap_or(Value::Object(Default::default()));
             let result = match action_id.as_str() {
                 "load" => {
                     let mut runs = load_runs();
                     let live = sync_active_run(&mut runs);
-                    build_state_patch(&runs, live.as_ref())
+                    build_state_patch(&runs, live.as_ref(), lang)
                 }
                 "poll" => {
                     let mut runs = load_runs();
                     if runs.iter().any(|r| r.status == "running") {
                         let live = sync_active_run(&mut runs);
-                        build_state_patch(&runs, live.as_ref())
+                        build_state_patch(&runs, live.as_ref(), lang)
                     } else {
                         UiActionResult::new()
                     }
@@ -774,7 +901,12 @@ mod wasm {
                     if runs.iter().any(|r| r.status == "running") {
                         UiActionResult::new().toast(
                             UiTone::Warning,
-                            "A benchmark is already running on this server.",
+                            pick_zh_tw(
+                                lang,
+                                "A benchmark is already running on this server.",
+                                "此服务器上已有正在运行的基准测试。",
+                                "此伺服器上已有執行中的基準測試。",
+                            ),
                         )
                     } else {
                         UiActionResult::new().effect(UiEffect::OpenSheet {
@@ -788,7 +920,12 @@ mod wasm {
                         return UiActionResult::new()
                             .toast(
                                 UiTone::Warning,
-                                "A benchmark is already running on this server.",
+                                pick_zh_tw(
+                                    lang,
+                                    "A benchmark is already running on this server.",
+                                    "此服务器上已有正在运行的基准测试。",
+                                    "此伺服器上已有執行中的基準測試。",
+                                ),
                             )
                             .to_json()
                             .map_err(|e| Error::Internal(e.to_string()));
@@ -820,16 +957,33 @@ mod wasm {
                     let probe = exec_stdout(&probe_script(), None)?;
                     let os_line = probe.lines().next().unwrap_or("").trim();
                     if !os_line.eq_ignore_ascii_case("Linux") {
+                        let msg = match lang {
+                            Lang::Zh => format!("YABS 仅支持 Linux（主机报告 '{os_line}'）。"),
+                            Lang::ZhTw => format!("YABS 僅支援 Linux（主機回報 '{os_line}'）。"),
+                            _ => format!("YABS requires Linux (host reported '{os_line}')."),
+                        };
+                        return UiActionResult::new()
+                            .toast(UiTone::Danger, msg)
+                            .to_json()
+                            .map_err(|e| Error::Internal(e.to_string()));
+                    }
+
+                    if !probe.lines().any(|l| l.trim() == BASH_PRESENT) {
                         return UiActionResult::new()
                             .toast(
                                 UiTone::Danger,
-                                format!("YABS requires Linux (host reported '{os_line}')."),
+                                pick_zh_tw(
+                                    lang,
+                                    "YABS requires bash, which is not installed on this host (for example, install bash on Alpine).",
+                                    "YABS 需要 bash，当前主机未安装 bash（如 Alpine 请先安装 bash）。",
+                                    "YABS 需要 bash，目前主機未安裝 bash（例如 Alpine 請先安裝 bash）。",
+                                ),
                             )
                             .to_json()
                             .map_err(|e| Error::Internal(e.to_string()));
                     }
 
-                    if !probe.contains(SCRIPT_PRESENT) {
+                    if !probe.lines().any(|l| l.trim() == SCRIPT_PRESENT) {
                         let decoded = decode_asset(SCRIPT_ASSET_B64).ok_or_else(|| {
                             Error::Internal("Failed to decode bundled YABS script.".into())
                         })?;
@@ -840,14 +994,7 @@ mod wasm {
                     }
 
                     let started_at = now_iso();
-                    let run_id = format!(
-                        "bench_{}_{}",
-                        started_at
-                            .chars()
-                            .filter(|c| c.is_ascii_alphanumeric())
-                            .collect::<String>(),
-                        runs.len() + 1
-                    );
+                    let run_id = next_run_id(&started_at, &runs);
                     let dir = run_dir(&opts.work_dir);
                     let record = BenchRunRecord {
                         id: run_id.clone(),
@@ -886,19 +1033,42 @@ mod wasm {
                     };
                     let _ = start_out;
                     let est = estimate(&opts);
-                    build_state_patch(&next_runs, None)
+                    let started_msg = match lang {
+                        Lang::Zh => format!("基准测试已启动（约 {} 分钟）", est.minutes),
+                        Lang::ZhTw => format!("基準測試已啟動（約 {} 分鐘）", est.minutes),
+                        _ => format!("Benchmark started (~{} min)", est.minutes),
+                    };
+                    build_state_patch(&next_runs, None, lang)
                         .close_sheet()
-                        .toast(
-                            UiTone::Success,
-                            format!("Benchmark started (~{} min)", est.minutes),
-                        )
+                        .toast(UiTone::Success, started_msg)
                 }
                 "cancel" => {
                     let mut runs = load_runs();
                     if let Some(idx) = runs.iter().position(|r| r.status == "running") {
                         let dir = runs[idx].run_dir.clone();
                         let run_id = runs[idx].id.clone();
-                        let _ = shell::exec(&cancel_script(&dir), None);
+                        let confirmed = shell::exec(&cancel_script(&dir), None)
+                            .ok()
+                            .is_some_and(|out| {
+                                out.status == 0
+                                    && String::from_utf8_lossy(&out.stdout)
+                                        .lines()
+                                        .any(|l| l.trim() == model::CANCELLED)
+                            });
+                        if !confirmed {
+                            return build_state_patch(&runs, None, lang)
+                                .toast(
+                                    UiTone::Danger,
+                                    pick_zh_tw(
+                                        lang,
+                                        "Failed to confirm benchmark stop; run directory was kept.",
+                                        "未能确认基准测试已停止，已保留运行目录。",
+                                        "未能確認基準測試已停止，已保留執行目錄。",
+                                    ),
+                                )
+                                .to_json()
+                                .map_err(|e| Error::Internal(e.to_string()));
+                        }
                         if let Some(clean_cmd) = cleanup_script(&dir, &run_id) {
                             let _ = shell::exec(&clean_cmd, None);
                         }
@@ -906,9 +1076,12 @@ mod wasm {
                         runs[idx].exit_code = Some(CANCELLED_EXIT_CODE);
                         runs[idx].finished_at = Some(now_iso());
                         save_runs(&mut runs)?;
-                        build_state_patch(&runs, None).toast(UiTone::Warning, "Benchmark stopped.")
+                        build_state_patch(&runs, None, lang).toast(
+                            UiTone::Warning,
+                            pick_zh_tw(lang, "Benchmark stopped.", "基准测试已停止。", "基準測試已停止。"),
+                        )
                     } else {
-                        build_state_patch(&runs, None)
+                        build_state_patch(&runs, None, lang)
                     }
                 }
                 "open_detail" => {
@@ -918,7 +1091,7 @@ mod wasm {
                         .iter()
                         .find(|r| r.id == id)
                         .ok_or_else(|| Error::NotFound(format!("Run '{id}' not found")))?;
-                    detail_patch(run)
+                    detail_patch(run, lang)
                 }
                 "copy_markdown" => {
                     let id = str_field(&payload, "id");
@@ -927,26 +1100,45 @@ mod wasm {
                         .iter()
                         .find(|r| r.id == id)
                         .ok_or_else(|| Error::NotFound(format!("Run '{id}' not found")))?;
-                    let md = cap_log(
-                        &run.parsed()
-                            .map(|p| p.to_markdown(&run.started_at))
-                            .unwrap_or_else(|| run.log.clone()),
-                        MAX_COPY_BYTES,
-                    );
+                    let md = cap_log(&run_markdown(run, lang), MAX_COPY_BYTES);
                     UiActionResult::new()
                         .effect(UiEffect::Copy { text: md })
-                        .toast(UiTone::Success, "Markdown copied to clipboard.")
+                        .toast(
+                            UiTone::Success,
+                            pick_zh_tw(
+                                lang,
+                                "Markdown copied to clipboard.",
+                                "Markdown 已复制到剪贴板。",
+                                "Markdown 已複製到剪貼簿。",
+                            ),
+                        )
                 }
                 "copy_detail_json" => {
                     let raw = str_field(&payload, "detailJson");
                     if raw.is_empty() {
-                        UiActionResult::new().toast(UiTone::Warning, "No JSON output available.")
+                        UiActionResult::new().toast(
+                            UiTone::Warning,
+                            pick_zh_tw(
+                                lang,
+                                "No JSON output available.",
+                                "暂无可用的 JSON 输出。",
+                                "暫無可用的 JSON 輸出。",
+                            ),
+                        )
                     } else {
                         UiActionResult::new()
                             .effect(UiEffect::Copy {
                                 text: cap_log(raw, MAX_COPY_BYTES),
                             })
-                            .toast(UiTone::Success, "Raw YABS JSON copied to clipboard.")
+                            .toast(
+                                UiTone::Success,
+                                pick_zh_tw(
+                                    lang,
+                                    "Raw YABS JSON copied to clipboard.",
+                                    "原始 YABS JSON 已复制到剪贴板。",
+                                    "原始 YABS JSON 已複製到剪貼簿。",
+                                ),
+                            )
                     }
                 }
                 "delete_run" => {
@@ -955,7 +1147,13 @@ mod wasm {
                     if let Some(pos) = runs.iter().position(|r| r.id == id) {
                         if runs[pos].status == "running" {
                             return Err(Error::FailedPrecondition(
-                                "Stop the running benchmark before deleting it.".into(),
+                                pick_zh_tw(
+                                    lang,
+                                    "Stop the running benchmark before deleting it.",
+                                    "请先停止正在运行的基准测试再删除。",
+                                    "請先停止執行中的基準測試再刪除。",
+                                )
+                                .into(),
                             ));
                         }
                         let run = runs.remove(pos);
@@ -964,7 +1162,15 @@ mod wasm {
                         }
                         save_runs(&mut runs)?;
                     }
-                    build_state_patch(&runs, None).toast(UiTone::Success, "Benchmark run deleted.")
+                    build_state_patch(&runs, None, lang).toast(
+                        UiTone::Success,
+                        pick_zh_tw(
+                            lang,
+                            "Benchmark run deleted.",
+                            "基准测试记录已删除。",
+                            "基準測試紀錄已刪除。",
+                        ),
+                    )
                 }
                 "open_compare" => {
                     let runs = load_runs();
@@ -975,12 +1181,17 @@ mod wasm {
                     if completed.len() < 2 {
                         UiActionResult::new().toast(
                             UiTone::Info,
-                            "At least two completed runs are required to compare.",
+                            pick_zh_tw(
+                                lang,
+                                "At least two completed runs are required to compare.",
+                                "至少需要两次已完成的运行才能对比。",
+                                "至少需要兩次已完成的執行才能對比。",
+                            ),
                         )
                     } else {
                         let a = completed[1];
                         let b = completed[0];
-                        let md = build_compare_markdown(a, b);
+                        let md = build_compare_markdown(a, b, lang);
                         patch_from(json!({ "compareMarkdown": md })).effect(UiEffect::OpenSheet {
                             sheet: "compare_sheet".into(),
                         })
@@ -1002,9 +1213,9 @@ mod wasm {
                     pick_zh_tw(lang, "Running", "运行中", "執行中").to_string(),
                     UiTone::Warning,
                     match lang {
-                        Lang::Zh => format!("运行中: {}", r.options.summary()),
-                        Lang::ZhTw => format!("執行中: {}", r.options.summary()),
-                        _ => format!("Active: {}", r.options.summary()),
+                        Lang::Zh => format!("运行中: {}", options_summary(&r.options, lang)),
+                        Lang::ZhTw => format!("執行中: {}", options_summary(&r.options, lang)),
+                        _ => format!("Active: {}", options_summary(&r.options, lang)),
                     },
                 )
             } else if let Some(r) = latest {
@@ -1016,9 +1227,9 @@ mod wasm {
                     },
                     UiTone::Success,
                     match lang {
-                        Lang::Zh => format!("最新: {}", r.summary_line()),
-                        Lang::ZhTw => format!("最新: {}", r.summary_line()),
-                        _ => format!("Latest: {}", r.summary_line()),
+                        Lang::Zh => format!("最新: {}", run_summary_line(r, lang)),
+                        Lang::ZhTw => format!("最新: {}", run_summary_line(r, lang)),
+                        _ => format!("Latest: {}", run_summary_line(r, lang)),
                     },
                 )
             } else {

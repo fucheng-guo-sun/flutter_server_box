@@ -21,14 +21,28 @@ pub const EXIT_REFUSED: i32 = 4;
 pub const READ_COMMAND: &str = r####"PATH="$PATH:/usr/sbin:/sbin"; export PATH
 echo '### os'; uname -s 2>/dev/null
 echo '### tools'; for t in smbd testparm smbpasswd exportfs; do command -v $t >/dev/null 2>&1 && echo $t; done
-echo '### active'; for s in smbd smb nfs-server nfs-kernel-server; do [ "$(systemctl is-active $s 2>/dev/null)" = active ] && echo $s; done
-echo '### smb'; command -v testparm >/dev/null 2>&1 && testparm -s 2>/dev/null
+echo '### active'; for s in smbd smb samba nfs nfs-server nfs-kernel-server; do
+  if [ -d /run/systemd/system ] && command -v systemctl >/dev/null 2>&1; then
+    [ "$(systemctl is-active "$s" 2>/dev/null)" = active ] && echo "$s"
+  elif command -v rc-service >/dev/null 2>&1; then
+    rc-service "$s" status >/dev/null 2>&1 && echo "$s"
+  fi
+done
+echo '### smb'
+if command -v testparm >/dev/null 2>&1; then
+  testparm -s 2>/dev/null
+  smb_rc=$?
+else
+  smb_rc=0
+fi
+echo '### smbStatus'
+echo "$smb_rc"
 echo '### smbManaged'; cat /etc/samba/serverbox.conf 2>/dev/null
-echo '### nfs'; cat /etc/exports 2>/dev/null; for f in /etc/exports.d/*.exports; do [ "$f" = /etc/exports.d/serverbox.exports ] || cat "$f" 2>/dev/null; done
+echo '### nfs'; { cat /etc/exports 2>/dev/null; printf '\n'; }; for f in /etc/exports.d/*.exports; do [ -f "$f" ] || continue; [ "$f" = /etc/exports.d/serverbox.exports ] || { cat "$f" 2>/dev/null; printf '\n'; }; done
 echo '### nfsManaged'; cat /etc/exports.d/serverbox.exports 2>/dev/null
 echo '### uidMin'; awk '$1 == "UID_MIN" { print $2; found=1; exit } END { if (!found) print 1000 }' /etc/login.defs 2>/dev/null || echo 1000
 echo '### passwd'; if command -v getent >/dev/null 2>&1; then getent passwd; elif [ -r /etc/passwd ]; then cat /etc/passwd; fi
-echo '### mounts'; lsblk -J -b -o MOUNTPOINTS 2>/dev/null
+echo '### mounts'; lsblk -J -b -o MOUNTPOINTS 2>/dev/null || lsblk -J -b -o MOUNTPOINT 2>/dev/null
 true"####;
 
 /// Root connection probe: `smbstatus -j` + `ss` established NFS connections.
@@ -84,6 +98,8 @@ pub struct Shares {
     pub tools: Vec<String>,
     pub smb_active: bool,
     pub nfs_active: bool,
+    #[serde(default)]
+    pub smb_parse_failed: bool,
     pub smb: Vec<SmbShare>,
     pub nfs: Vec<NfsExport>,
     #[serde(default)]
@@ -145,12 +161,31 @@ fn collect_mounted_folders(v: &Value, out: &mut Vec<String>) {
     }
 }
 
+const PROBE_SECTIONS: &[&str] = &[
+    "os",
+    "tools",
+    "active",
+    "smb",
+    "smbStatus",
+    "smbManaged",
+    "nfs",
+    "nfsManaged",
+    "uidMin",
+    "passwd",
+    "mounts",
+];
+
 pub fn parse_probe(stdout: &str) -> ProbeOutcome {
     let normalized = stdout.replace("\r\n", "\n");
     let mut sections: Vec<(&str, String)> = Vec::new();
     for line in normalized.lines() {
-        if let Some(name) = line.strip_prefix("### ") {
-            sections.push((name.trim(), String::new()));
+        // Match only known, unseen section markers so comments inside configs
+        // starting with `### ` cannot prematurely split probe sections.
+        if let Some(name) = line.strip_prefix("### ").map(str::trim)
+            && PROBE_SECTIONS.contains(&name)
+            && !sections.iter().any(|(seen, _)| *seen == name)
+        {
+            sections.push((name, String::new()));
         } else if let Some((_, text)) = sections.last_mut() {
             text.push_str(line);
             text.push('\n');
@@ -216,6 +251,12 @@ pub fn parse_probe(stdout: &str) -> ProbeOutcome {
         }
     }
 
+    let smb_parse_failed = section("smbStatus")
+        .lines()
+        .next()
+        .and_then(|s| s.trim().parse::<i32>().ok())
+        .is_some_and(|rc| rc != 0);
+
     ProbeOutcome::Ready(Shares {
         tools: section("tools")
             .lines()
@@ -223,10 +264,11 @@ pub fn parse_probe(stdout: &str) -> ProbeOutcome {
             .filter(|l| !l.is_empty())
             .map(String::from)
             .collect(),
-        smb_active: active.iter().any(|s| matches!(*s, "smbd" | "smb")),
+        smb_active: active.iter().any(|s| matches!(*s, "smbd" | "smb" | "samba")),
         nfs_active: active
             .iter()
-            .any(|s| matches!(*s, "nfs-server" | "nfs-kernel-server")),
+            .any(|s| matches!(*s, "nfs" | "nfs-server" | "nfs-kernel-server")),
+        smb_parse_failed,
         smb,
         nfs,
         accounts,
@@ -562,11 +604,31 @@ pub fn render_nfs(exports: &[NfsExport]) -> Result<String, ShareError> {
                 "none" => "no_root_squash",
                 _ => return Err(ShareError::InvalidSquash),
             };
-            line.push_str(&format!(
-                " {}({},sync,no_subtree_check,{squash})",
-                c.host,
-                if c.read_only { "ro" } else { "rw" }
-            ));
+            let has_async = c.options.iter().any(|o| o == "async");
+            let has_subtree_check = c.options.iter().any(|o| o == "subtree_check");
+            let mut opts: Vec<&str> = vec![if c.read_only { "ro" } else { "rw" }];
+            if !has_async {
+                opts.push("sync");
+            }
+            if !has_subtree_check {
+                opts.push("no_subtree_check");
+            }
+            opts.push(squash);
+            for extra in &c.options {
+                let opt_ok = !extra.is_empty()
+                    && extra.len() <= 64
+                    && plain(extra)
+                    && extra
+                        .bytes()
+                        .all(|b| b.is_ascii_alphanumeric() || b"_=-:/.".contains(&b));
+                if !opt_ok {
+                    return Err(ShareError::InvalidClient);
+                }
+                if !matches!(extra.as_str(), "ro" | "rw" | "sync" | "no_subtree_check") {
+                    opts.push(extra.as_str());
+                }
+            }
+            line.push_str(&format!(" {}({})", c.host, opts.join(",")));
         }
         out.push_str(&line);
         out.push('\n');
@@ -604,24 +666,54 @@ pub fn smb_script(shares: &[SmbShare]) -> Result<String, ShareError> {
          mkdir -p -- \"$(dirname -- \"$f\")\"; \
          [ -f \"$f\" ] && cp -- \"$f\" \"$f.sbm-bak\" || rm -f -- \"$f.sbm-bak\"; \
          rm -f -- \"$conf.sbm-bak\"; \
-         added_inc=0; \
-         if ! grep -qxF '{SMB_INCLUDE}' \"$conf\" 2>/dev/null; then \
-           [ -f \"$conf\" ] && cp -- \"$conf\" \"$conf.sbm-bak\"; \
-           printf '\\n# ServerBox shares (%s)\\n{SMB_INCLUDE}\\n' {SMB_FILE} >> \"$conf\"; \
+         added_inc=0; conf_existed=0; \
+         if ! grep -Eq '^[[:space:]]*include[[:space:]]*=[[:space:]]*/etc/samba/serverbox\\.conf[[:space:]]*$' \"$conf\" 2>/dev/null; then \
+           if [ -f \"$conf\" ]; then \
+             conf_existed=1; cp -- \"$conf\" \"$conf.sbm-bak\"; \
+             cp -p -- \"$conf\" \"$conf.sbm-new\"; \
+             if ! awk -v smb_file={f} -v inc={inc} '{{ \
+               low = tolower($0); \
+               if (low ~ /^[[:space:]]*\\[[^]]+\\][[:space:]]*$/) {{ \
+                 if (in_global && !inserted) {{ \
+                   printf \"\\n# ServerBox shares (%s)\\n%s\\n\", smb_file, inc; \
+                   inserted = 1; \
+                 }} \
+                 in_global = (low ~ /^[[:space:]]*\\[global\\][[:space:]]*$/); \
+               }} \
+               print; \
+             }} END {{ \
+               if (!inserted) {{ if (!in_global) print \"\\n[global]\"; printf \"\\n# ServerBox shares (%s)\\n%s\\n\", smb_file, inc; }} \
+             }}' \"$conf\" > \"$conf.sbm-new\"; then \
+               rm -f -- \"$conf.sbm-new\"; exit 1; \
+             fi; \
+             mv -- \"$conf.sbm-new\" \"$conf\"; \
+           else \
+             printf '[global]\\n# ServerBox shares (%s)\\n%s\\n' {f} {inc} > \"$conf\"; \
+           fi; \
            added_inc=1; \
          fi; \
          cat > \"$f.new\" <<'SrvBoxShares'\n{content}SrvBoxShares\n\
          chmod 644 -- \"$f.new\"; mv -- \"$f.new\" \"$f\"; \
          if ! {{ {check}; }}; then \
            if [ -f \"$f.sbm-bak\" ]; then mv -- \"$f.sbm-bak\" \"$f\"; else rm -f -- \"$f\"; fi; \
-           if [ \"$added_inc\" = 1 ] && [ -f \"$conf.sbm-bak\" ]; then mv -- \"$conf.sbm-bak\" \"$conf\"; fi; \
+           if [ \"$added_inc\" = 1 ]; then \
+             if [ \"$conf_existed\" = 1 ] && [ -f \"$conf.sbm-bak\" ]; then mv -- \"$conf.sbm-bak\" \"$conf\"; \
+             elif [ \"$conf_existed\" = 0 ]; then rm -f -- \"$conf\"; fi; \
+           fi; \
            echo 'the new configuration was refused; the previous one is back' >&2; exit {EXIT_REFUSED}; \
          fi; \
          rm -f -- \"$f.sbm-bak\" \"$conf.sbm-bak\"; \
-         for s in smbd smb; do systemctl list-unit-files \"$s.service\" >/dev/null 2>&1 || continue; \
-         if systemctl is-active -q \"$s\"; then systemctl reload \"$s\" || systemctl restart \"$s\"; else systemctl enable --now \"$s\"; fi; break; done",
+         if [ -d /run/systemd/system ] && command -v systemctl >/dev/null 2>&1; then \
+           for s in smbd smb; do systemctl list-unit-files \"$s.service\" >/dev/null 2>&1 || continue; \
+           if systemctl is-active -q \"$s\"; then systemctl reload \"$s\" || systemctl restart \"$s\"; else systemctl enable --now \"$s\"; fi; break; done; \
+         elif command -v rc-service >/dev/null 2>&1; then \
+           for s in samba smbd smb; do [ -e \"/etc/init.d/$s\" ] || continue; \
+           command -v rc-update >/dev/null 2>&1 && rc-update add \"$s\" default >/dev/null 2>&1 || true; \
+           if rc-service \"$s\" status >/dev/null 2>&1; then rc-service \"$s\" reload || rc-service \"$s\" restart; else rc-service \"$s\" start; fi; break; done; \
+         fi",
         folders_check(&paths),
         f = q(SMB_FILE),
+        inc = q(SMB_INCLUDE),
     ))
 }
 
@@ -629,8 +721,14 @@ pub fn nfs_script(exports: &[NfsExport]) -> Result<String, ShareError> {
     let content = render_nfs(exports)?;
     let paths: Vec<&str> = exports.iter().map(|e| e.path.as_str()).collect();
     Ok(format!(
-        "{}for s in nfs-server nfs-kernel-server; do systemctl list-unit-files \"$s.service\" >/dev/null 2>&1 || continue; \
-         systemctl is-active -q \"$s\" || systemctl enable --now \"$s\"; break; done\n{}",
+        "{}if [ -d /run/systemd/system ] && command -v systemctl >/dev/null 2>&1; then \
+           for s in nfs-server nfs-kernel-server; do systemctl list-unit-files \"$s.service\" >/dev/null 2>&1 || continue; \
+           systemctl is-active -q \"$s\" || systemctl enable --now \"$s\"; break; done; \
+         elif command -v rc-service >/dev/null 2>&1; then \
+           for s in nfs nfs-server nfs-kernel-server; do [ -e \"/etc/init.d/$s\" ] || continue; \
+           command -v rc-update >/dev/null 2>&1 && rc-update add \"$s\" default >/dev/null 2>&1 || true; \
+           rc-service \"$s\" status >/dev/null 2>&1 || rc-service \"$s\" start; break; done; \
+         fi\n{}",
         folders_check(&paths),
         replace_file_script(NFS_FILE, &content, "exportfs -ra", "SrvBoxShares", EXIT_REFUSED)
     ))
@@ -660,7 +758,7 @@ pub fn install_script(nfs: bool) -> String {
         ("samba", "samba", "samba")
     };
     format!(
-        "if command -v apt-get >/dev/null; then DEBIAN_FRONTEND=noninteractive apt-get install -y {apt}; \
+        "if command -v apt-get >/dev/null; then apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y {apt}; \
          elif command -v dnf >/dev/null; then dnf install -y {dnf}; \
          elif command -v apk >/dev/null; then apk add {apk}; \
          else echo 'no package manager this knows (apt, dnf, apk)' >&2; exit 1; fi"
@@ -680,6 +778,7 @@ pub fn parse_client_input(input: &str, default_ro: bool, default_squash: &str) -
             let opts = opts_raw.trim_end_matches(')');
             let mut ro = default_ro;
             let mut squash = default_squash.to_string();
+            let mut options = Vec::new();
             for o in opts.split(',').filter(|s| !s.is_empty()) {
                 match o {
                     "ro" => ro = true,
@@ -687,14 +786,15 @@ pub fn parse_client_input(input: &str, default_ro: bool, default_squash: &str) -
                     "root" | "root_squash" => squash = "root".into(),
                     "all" | "all_squash" => squash = "all".into(),
                     "none" | "no_root_squash" => squash = "none".into(),
-                    _ => {}
+                    "sync" | "no_subtree_check" => {}
+                    other => options.push(other.to_string()),
                 }
             }
             out.push(NfsClient {
                 host: host.to_string(),
                 read_only: ro,
                 squash,
-                options: Vec::new(),
+                options,
             });
         } else {
             out.push(NfsClient {
@@ -712,12 +812,11 @@ pub fn format_clients_for_input(clients: &[NfsClient]) -> String {
     clients
         .iter()
         .map(|c| {
-            format!(
-                "{}({},{})",
-                c.host,
-                if c.read_only { "ro" } else { "rw" },
-                c.squash
-            )
+            let mut parts: Vec<&str> = vec![if c.read_only { "ro" } else { "rw" }, &c.squash];
+            for extra in &c.options {
+                parts.push(extra.as_str());
+            }
+            format!("{}({})", c.host, parts.join(","))
         })
         .collect::<Vec<_>>()
         .join(" ")
@@ -778,5 +877,50 @@ mod tests {
             Err(ShareError::InvalidPassword)
         );
         assert!(smb_password_script("alice", "s3cret").is_ok());
+        assert!(script.contains("rc-service"));
+        assert!(script.contains("conf_existed"));
+        assert!(install_script(false).contains("apt-get update"));
+        assert!(nfs_script(&[]).unwrap().contains("rc-service"));
+        assert!(READ_COMMAND.contains("|| lsblk -J -b -o MOUNTPOINT"));
+
+        // Preserve unrecognized NFS client options across format/parse/render round-trip.
+        let parsed_clients = parse_client_input("10.0.0.0/24(rw,all,insecure,fsid=0)", false, "root");
+        assert_eq!(parsed_clients[0].options, vec!["insecure", "fsid=0"]);
+        let formatted = format_clients_for_input(&parsed_clients);
+        assert_eq!(formatted, "10.0.0.0/24(rw,all,insecure,fsid=0)");
+        let rendered = render_nfs(&[NfsExport {
+            path: "/srv/data".into(),
+            clients: parsed_clients,
+            managed: true,
+        }])
+        .unwrap();
+        assert!(rendered.contains("10.0.0.0/24(rw,sync,no_subtree_check,all_squash,insecure,fsid=0)"));
+
+        let overriding = parse_client_input("10.0.0.5(ro,root,async,subtree_check)", true, "root");
+        let rendered_override = render_nfs(&[NfsExport {
+            path: "/srv/async".into(),
+            clients: overriding,
+            managed: true,
+        }])
+        .unwrap();
+        assert!(rendered_override.contains("10.0.0.5(ro,root_squash,async,subtree_check)"));
+        assert!(!rendered_override.contains(",sync,"));
+        assert!(!rendered_override.contains("no_subtree_check"));
+        assert!(script.contains("in_global && !inserted"));
+
+        // Comments starting with `### ` must not split probe sections, and testparm failure flag is parsed.
+        let failed = format!("{READ}### smbStatus\n1\n### extra\nignored\n");
+        let ProbeOutcome::Ready(sf) = parse_probe(&failed) else {
+            panic!("expected ready");
+        };
+        assert!(sf.smb_parse_failed);
+        let with_comment = READ.replace(
+            "### nfs\n# /etc/exports\n",
+            "### nfs\n### user comment\n# /etc/exports\n### os\n",
+        );
+        let ProbeOutcome::Ready(sc) = parse_probe(&with_comment) else {
+            panic!("expected ready");
+        };
+        assert_eq!(sc.nfs.len(), 2);
     }
 }

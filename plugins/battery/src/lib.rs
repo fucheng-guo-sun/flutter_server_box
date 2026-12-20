@@ -39,6 +39,9 @@ fn battery_status_label(status: BatteryStatus, lang: Lang) -> &'static str {
         BatteryStatus::Discharging => pick_zh_tw(lang, "Discharging", "放电中", "放電中"),
         BatteryStatus::Full => pick_zh_tw(lang, "Full", "已充满", "已充滿"),
         BatteryStatus::NotCharging => pick_zh_tw(lang, "Not charging", "未充电", "未充電"),
+        BatteryStatus::Low => pick_zh_tw(lang, "Low", "电量低", "電量低"),
+        BatteryStatus::Critical => pick_zh_tw(lang, "Critical", "电量严重不足", "電量嚴重不足"),
+        BatteryStatus::PartiallyCharged => pick_zh_tw(lang, "Partially charged", "部分充电", "部分充電"),
         BatteryStatus::Unknown => pick_zh_tw(lang, "Unknown", "未知", "未知"),
     }
 }
@@ -115,8 +118,11 @@ pub fn build_spec(lang: Lang) -> UiSpec {
 }
 
 pub fn battery_tone(pct: Option<f64>, status: Option<BatteryStatus>) -> UiTone {
-    if matches!(status, Some(BatteryStatus::Charging | BatteryStatus::Full)) {
-        return UiTone::Success;
+    match status {
+        Some(BatteryStatus::Charging | BatteryStatus::Full) => return UiTone::Success,
+        Some(BatteryStatus::Critical) => return UiTone::Danger,
+        Some(BatteryStatus::Low) => return UiTone::Warning,
+        _ => {}
     }
     match pct {
         Some(p) if p <= 15.0 => UiTone::Danger,
@@ -445,6 +451,10 @@ mod guest {
             for item in results {
                 match item.payload {
                     probes::ProbePayload::CmdOutput(out) => {
+                        if out.status != 0 {
+                            saw_failed = true;
+                            continue;
+                        }
                         saw_ok = true;
                         let stdout = String::from_utf8_lossy(&out.stdout);
                         match item.probe_id.as_str() {

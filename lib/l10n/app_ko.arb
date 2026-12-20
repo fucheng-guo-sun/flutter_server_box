@@ -2056,5 +2056,12 @@
   "snippetSearchHint": "이름 또는 명령 검색",
   "snippetUntrustedWarn": "serverbox:// 링크로 열렸습니다 — 실행 전에 내용을 확인하세요",
   "snippetRunAgain": "다시 실행",
-  "snippetExited": "종료됨"
+  "snippetExited": "종료됨",
+  "mountsFmt": "마운트 {count}개",
+  "networkInterfacesAndTcp": "네트워크 인터페이스 및 TCP",
+  "interfacesFmt": "인터페이스 {count}개",
+  "probesFmt": "프로브 {count}개",
+  "guestsFmt": "게스트 {count}개",
+  "runningCountFmt": "{count}개 실행 중",
+  "shownGuestsOfFmt": "게스트 {total}개 중 {shown}개"
 }

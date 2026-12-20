@@ -208,6 +208,9 @@ pub fn classify_reading(raw_value: &str) -> (SensorKind, Option<f64>, Option<f64
         return (SensorKind::Voltage, None, num);
     }
     if upper.starts_with("UW")
+        || upper.starts_with("µW")
+        || upper.starts_with("μW")
+        || upper.starts_with("\u{039C}W")
         || upper.starts_with("MW")
         || upper == "W"
         || upper.starts_with("W ")
@@ -386,5 +389,16 @@ temp1: +54.0°C
         assert_eq!(chips[0].device, "System Board");
         let c = chips[0].readings[0].celsius.unwrap();
         assert!((c - 45.05).abs() < 0.05);
+    }
+
+    #[test]
+    fn classifies_unicode_microwatts_as_power() {
+        assert_eq!(classify_reading("500 µW"), (SensorKind::Power, None, Some(500.0)));
+        assert_eq!(classify_reading("750 μW"), (SensorKind::Power, None, Some(750.0)));
+        assert_eq!(classify_reading("250 µw"), (SensorKind::Power, None, Some(250.0)));
+        assert_eq!(classify_reading("100 μw"), (SensorKind::Power, None, Some(100.0)));
+        assert_eq!(classify_reading("120 uW"), (SensorKind::Power, None, Some(120.0)));
+        assert_eq!(classify_reading("300 \u{039C}W"), (SensorKind::Power, None, Some(300.0)));
+        assert_eq!(classify_reading("300 \u{039C}w"), (SensorKind::Power, None, Some(300.0)));
     }
 }
