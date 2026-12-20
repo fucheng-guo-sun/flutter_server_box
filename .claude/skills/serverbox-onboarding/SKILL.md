@@ -80,7 +80,7 @@ make build PLATFORM=<android|ios|macos|linux|windows>
 ```
 
 Values as of writing: Flutter >= 3.50.0, Dart SDK >= 3.11.0, Rust pinned to
-1.98.1 for the FFI crate, Node 24 for the monitor panel and the docs site.
+1.100.1 for the FFI crate, Node 24 for the monitor panel and the docs site.
 
 ## What costs people an afternoon
 
