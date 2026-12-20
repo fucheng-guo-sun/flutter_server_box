@@ -86,6 +86,9 @@ struct TargetBucket {
     last_updated_ms: u64,
     series: BTreeMap<SeriesId, StoredSeries>,
     owner_counts: HashMap<String, usize>,
+    /// Per-owner monotonic revision of the latest publish or removal, so hosts
+    /// can wake only the specific plugin card whose metrics changed.
+    owner_revisions: HashMap<String, u64>,
 }
 
 #[derive(Default)]
@@ -324,10 +327,17 @@ impl MetricStore {
             return Ok((self.revision(target_id), Vec::new()));
         }
         let ts_now = now_ms();
-        let validated: Vec<MetricSample> = samples
+        let entries: Vec<(SeriesId, MetricSample)> = samples
             .into_iter()
-            .map(|s| validate_sample(s, required_prefix, ts_now))
-            .collect::<Result<_, _>>()?;
+            .map(|s| {
+                let valid = validate_sample(s, required_prefix, ts_now)?;
+                let sid = SeriesId {
+                    key: valid.key.clone(),
+                    labels: valid.labels.clone(),
+                };
+                Ok((sid, valid))
+            })
+            .collect::<Result<_, AppError>>()?;
 
         let mut guard = self.state.write().unwrap_or_else(|e| e.into_inner());
         if let Some((exp_target, exp_plugin)) = expected_epochs {
@@ -353,16 +363,12 @@ impl MetricStore {
         // otherwise valid batch pushes the owner past `series_limit`, evict
         // that owner's stalest series (LRU by latest.ts_ms) so transient
         // mounts/devices never permanently stall future publishes.
-        let mut batch_ids = std::collections::HashSet::new();
-        let mut new_ids = std::collections::HashSet::new();
-        for sample in &validated {
-            let sid = SeriesId {
-                key: sample.key.clone(),
-                labels: sample.labels.clone(),
-            };
-            batch_ids.insert(sid.clone());
-            if !bucket.series.contains_key(&sid) {
-                new_ids.insert(sid);
+        let mut batch_ids: std::collections::HashSet<&SeriesId> =
+            std::collections::HashSet::with_capacity(entries.len());
+        let mut new_count = 0usize;
+        for (sid, _) in &entries {
+            if batch_ids.insert(sid) && !bucket.series.contains_key(sid) {
+                new_count += 1;
             }
         }
         if batch_ids.len() > series_limit {
@@ -370,13 +376,13 @@ impl MetricStore {
         }
 
         let current_count = *bucket.owner_counts.get(owner).unwrap_or(&0);
-        let projected = current_count + new_ids.len();
+        let projected = current_count + new_count;
         if projected > series_limit {
             let need_evict = projected - series_limit;
             let mut candidates: Vec<(u64, SeriesId)> = bucket
                 .series
                 .iter()
-                .filter(|(sid, s)| s.owner == owner && !batch_ids.contains(*sid))
+                .filter(|(sid, s)| s.owner == owner && !batch_ids.contains(sid))
                 .map(|(sid, s)| (s.latest.ts_ms, sid.clone()))
                 .collect();
             if candidates.len() < need_evict {
@@ -392,11 +398,9 @@ impl MetricStore {
             }
         }
 
-        for sample in &validated {
-            let sid = SeriesId {
-                key: sample.key.clone(),
-                labels: sample.labels.clone(),
-            };
+        drop(batch_ids);
+        let mut out = Vec::with_capacity(entries.len());
+        for (sid, sample) in entries {
             let numeric = sample.value.as_f64();
             let ts = sample.ts_ms;
             if let Some(existing) = bucket.series.get_mut(&sid) {
@@ -422,11 +426,15 @@ impl MetricStore {
                 );
                 *bucket.owner_counts.entry(owner.to_string()).or_insert(0) += 1;
             }
+            out.push(sample);
         }
 
         bucket.revision = bucket.revision.wrapping_add(1);
         bucket.last_updated_ms = ts_now;
-        Ok((bucket.revision, validated))
+        bucket
+            .owner_revisions
+            .insert(owner.to_string(), bucket.revision);
+        Ok((bucket.revision, out))
     }
 
     /// Queries latest samples for a plugin caller with namespace enforcement.
@@ -600,6 +608,23 @@ impl MetricStore {
         guard.targets.get(target_id).map_or(0, |b| b.revision)
     }
 
+    /// Returns `(bucket_revision, [(plugin_id, plugin_revision), ...])` for
+    /// [target_id], excluding the host-owned `"core"` namespace so callers can
+    /// wake only the plugin cards whose metrics actually changed.
+    pub fn plugin_revisions(&self, target_id: &str) -> (u64, Vec<(String, u64)>) {
+        let guard = self.state.read().unwrap_or_else(|e| e.into_inner());
+        let Some(bucket) = guard.targets.get(target_id) else {
+            return (0, Vec::new());
+        };
+        let by_plugin = bucket
+            .owner_revisions
+            .iter()
+            .filter(|(owner, _)| owner.as_str() != "core")
+            .map(|(owner, rev)| (owner.clone(), *rev))
+            .collect();
+        (bucket.revision, by_plugin)
+    }
+
     /// Monotonic invalidation epoch for [target_id], bumped by [`remove_target`].
     pub fn target_epoch(&self, target_id: &str) -> u64 {
         let guard = self.state.read().unwrap_or_else(|e| e.into_inner());
@@ -632,6 +657,9 @@ impl MetricStore {
             bucket.owner_counts.remove(plugin_id);
             if bucket.series.len() != before {
                 bucket.revision = bucket.revision.wrapping_add(1);
+                bucket
+                    .owner_revisions
+                    .insert(plugin_id.to_string(), bucket.revision);
             }
         }
     }
@@ -803,5 +831,62 @@ mod tests {
             ),
             Err(AppError::Cancelled)
         ));
+    }
+
+    #[test]
+    fn tracks_authoritative_per_plugin_revisions_excluding_core() {
+        let store = MetricStore::default();
+        assert_eq!(store.plugin_revisions("srv-r"), (0, vec![]));
+
+        let r1 = store
+            .publish_core("srv-r", vec![gauge("core.cpu.total", 10.0, 1000)])
+            .unwrap();
+        assert_eq!(r1, 1);
+        assert_eq!(store.plugin_revisions("srv-r"), (1, vec![]));
+
+        let r2 = store
+            .publish_plugin(
+                "srv-r",
+                "serverbox.gpu",
+                vec![gauge("plugin.serverbox.gpu.util", 50.0, 1001)],
+            )
+            .unwrap();
+        assert_eq!(r2, 2);
+        assert_eq!(
+            store.plugin_revisions("srv-r"),
+            (2, vec![("serverbox.gpu".into(), 2)])
+        );
+
+        let r3 = store
+            .publish_plugin(
+                "srv-r",
+                "serverbox.battery",
+                vec![gauge("plugin.serverbox.battery.pct", 80.0, 1002)],
+            )
+            .unwrap();
+        assert_eq!(r3, 3);
+        let (rev, mut by_plugin) = store.plugin_revisions("srv-r");
+        by_plugin.sort();
+        assert_eq!(rev, 3);
+        assert_eq!(
+            by_plugin,
+            vec![
+                ("serverbox.battery".into(), 3),
+                ("serverbox.gpu".into(), 2),
+            ]
+        );
+
+        // Removing one plugin bumps only that plugin's revision.
+        store.remove_plugin("serverbox.gpu");
+        let (rev, mut by_plugin) = store.plugin_revisions("srv-r");
+        by_plugin.sort();
+        assert_eq!(rev, 4);
+        assert_eq!(
+            by_plugin,
+            vec![
+                ("serverbox.battery".into(), 3),
+                ("serverbox.gpu".into(), 4),
+            ]
+        );
     }
 }

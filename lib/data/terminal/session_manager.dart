@@ -251,6 +251,7 @@ abstract final class TermSessionManager {
     _backgrounded = false;
     _transferring = false;
     _hasServers = false;
+    _lastAndroidPayload = '';
   }
   static const _updateInterval = Duration(
     seconds: 5,
@@ -263,7 +264,10 @@ abstract final class TermSessionManager {
         // The first attempt to start the service raised the permission prompt
         // and was refused by the same call, because asking is asynchronous.
         // This is the answer arriving, and syncing is what asks again.
-        onNotificationPermissionGranted: _sync,
+        onNotificationPermissionGranted: () {
+          _lastAndroidPayload = '';
+          _sync();
+        },
         onBackgrounded: setBackgrounded,
       );
       _pushKeepAlive();
@@ -288,6 +292,7 @@ abstract final class TermSessionManager {
 
   /// Called when Android notification "Stop All" button is pressed
   static void stopAllConnections() {
+    _lastAndroidPayload = '';
     // Disconnect all sessions, then forget them
     for (final disconnect in [for (final e in _entries.values) e.disconnect]) {
       disconnect();
@@ -448,6 +453,8 @@ abstract final class TermSessionManager {
     unawaited(MethodChans.setKeepAliveInBackground(_keepAliveWanted));
   }
 
+  static var _lastAndroidPayload = '';
+
   static Future<void> _syncLatest() async {
     // Android: update foreground service notifications
     if (isAndroid) {
@@ -467,15 +474,27 @@ abstract final class TermSessionManager {
         stoodDown: _stoodDown,
       )) {
         case AndroidSessionServiceAction.update:
-          await MethodChans.updateSessions(
-            jsonEncode({
-              'sessions': _registry.shown.map((e) => e.toJson()).toList(),
-              // Tells the service that an empty list is not the same as
-              // "nothing to do" while background execution is wanted.
-              'keepAlive': wanted,
-            }),
-          );
+          final payload = jsonEncode({
+            'sessions': _registry.shown.map((e) => e.toJson()).toList(),
+            // Tells the service that an empty list is not the same as
+            // "nothing to do" while background execution is wanted.
+            'keepAlive': wanted,
+          });
+          // Skip redundant IPC when payload matches AND service is still alive
+          // so external stops (timeout, notification stop) always recover.
+          final shouldSend =
+              payload != _lastAndroidPayload ||
+              !(await MethodChans.isServiceRunning());
+          if (shouldSend) {
+            final ok = await MethodChans.updateSessions(payload);
+            if (ok) {
+              _lastAndroidPayload = payload;
+            } else {
+              _lastAndroidPayload = '';
+            }
+          }
         case AndroidSessionServiceAction.stop:
+          _lastAndroidPayload = '';
           // Serialized through the service itself, so a pending foreground
           // start is promoted before the stop command is handled.
           await MethodChans.stopService();

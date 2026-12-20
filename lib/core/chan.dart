@@ -260,23 +260,29 @@ abstract final class MethodChans {
 
   /// Starts or updates Android's terminal foreground service with [payload].
   ///
+  /// Returns true when the platform accepted the update so callers can cache
+  /// the last delivered payload without masking failed or denied starts.
+  ///
   /// The native side also owns the notification permission request, so one
   /// call describes the desired state instead of racing a separate start.
-  static Future<void> updateSessions(String payload) async {
-    if (!isAndroid) return;
+  static Future<bool> updateSessions(String payload) async {
+    if (!isAndroid) return false;
     try {
       Loggers.app.info('Updating Android sessions: $payload');
       await _channel.invokeMethod('updateSessions', payload);
+      return true;
     } on PlatformException catch (e, s) {
       // Denied notification permission or deferred background FGS restarts are
       // expected states; do not turn every session sync into a warning.
       if (e.code == 'NOTIFICATION_PERMISSION_DENIED' ||
           e.code == 'SERVICE_START_BLOCKED') {
-        return;
+        return false;
       }
       Loggers.app.warning('Failed to update Android sessions', e, s);
+      return false;
     } catch (e, s) {
       Loggers.app.warning('Failed to update Android sessions', e, s);
+      return false;
     }
   }
 

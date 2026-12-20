@@ -326,7 +326,12 @@ class _PluginServerCardState extends ConsumerState<PluginServerCard> {
 
   Provider<int> get _revisionProvider => _listensToCoreStatus
       ? pluginMetricsRevisionProvider(widget.serverId)
-      : pluginOnlyMetricsRevisionProvider(widget.serverId);
+      : widget.plugin.approvedPermissions.contains('status')
+      ? pluginOnlyMetricsRevisionProvider(widget.serverId)
+      : pluginCardMetricsRevisionProvider((
+          targetId: widget.serverId,
+          pluginId: widget.plugin.id,
+        ));
 
   void _scheduleMetricsRefresh() {
     if (!mounted || !_listensToMetrics) return;

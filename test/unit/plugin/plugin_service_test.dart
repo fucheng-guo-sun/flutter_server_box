@@ -2091,13 +2091,19 @@ void main() {
       'PluginService probe focus ref-counting, non-reentrancy, and revision sync',
       () async {
         final gate = Completer<void>();
-        final adapter = _ProbeTestFfiAdapter(blockLocal: gate);
+        final metrics = _StubProbeMetricsBackend();
+        final adapter = _ProbeTestFfiAdapter(
+          blockLocal: gate,
+          onLocalRev: (id, rev) => metrics.record(id, rev, 'serverbox.process'),
+        );
         final svc = PluginService(ffiAdapter: adapter, bundledDefs: const []);
         final tmp = await Directory.systemTemp.createTemp('sbm_probe_svc_');
         addTearDown(() => tmp.delete(recursive: true));
         await svc.init(rootDir: tmp);
 
-        final container = ProviderContainer();
+        final container = ProviderContainer(
+          overrides: [pluginMetricsBackendProvider.overrideWithValue(metrics)],
+        );
         addTearDown(container.dispose);
 
         expect(svc.isProbeFocused('srv-1'), isFalse);
@@ -2644,8 +2650,9 @@ final class _ProbeTestFfiAdapter extends _FakeFfiAdapter {
   List<String>? lastExcludedPlugins;
   String? removedTarget;
   final Completer<void>? blockLocal;
+  final void Function(String targetId, int rev)? onLocalRev;
 
-  _ProbeTestFfiAdapter({this.blockLocal});
+  _ProbeTestFfiAdapter({this.blockLocal, this.onLocalRev});
 
   @override
   Future<bool> hasProbePlugins() async => true;
@@ -2669,6 +2676,7 @@ final class _ProbeTestFfiAdapter extends _FakeFfiAdapter {
     if (blockLocal != null) {
       await blockLocal!.future;
     }
+    onLocalRev?.call(targetId, localCalls);
     return ffi.PluginProbeRunSummary(
       parsedPlugins: const ['serverbox.process'],
       failedPlugins: const [],
@@ -2686,5 +2694,47 @@ final class _ProbeTestFfiAdapter extends _FakeFfiAdapter {
   @override
   Future<void> removeProbeTarget(String targetId) async {
     removedTarget = targetId;
+  }
+}
+
+final class _StubProbeMetricsBackend implements PluginMetricsBackend {
+  final Map<String, int> _revs = {};
+  final Map<String, Map<String, int>> _byPlugin = {};
+
+  void record(String targetId, int rev, String pluginId) {
+    _revs[targetId] = rev;
+    (_byPlugin[targetId] ??= {})[pluginId] = rev;
+  }
+
+  @override
+  int publishCore(String targetId, List<ffi.PluginMetricSample> samples) => 0;
+
+  @override
+  List<ffi.PluginMetricSample> queryLatest(String targetId, String prefix) =>
+      const [];
+
+  @override
+  List<ffi.PluginSeriesPoint> querySeries(
+    String targetId,
+    String key, {
+    List<(String, String)> labels = const [],
+    int windowSecs = 0,
+  }) => const [];
+
+  @override
+  int revision(String targetId) => _revs[targetId] ?? 0;
+
+  @override
+  ({int revision, Map<String, int> byPlugin}) revisionsSnapshot(
+    String targetId,
+  ) => (
+    revision: _revs[targetId] ?? 0,
+    byPlugin: Map<String, int>.of(_byPlugin[targetId] ?? const {}),
+  );
+
+  @override
+  void removeTarget(String targetId) {
+    _revs.remove(targetId);
+    _byPlugin.remove(targetId);
   }
 }

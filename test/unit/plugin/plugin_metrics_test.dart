@@ -19,6 +19,7 @@ import 'package:server_box/src/rust/api/plugin.dart' as ffi;
 
 final class _InMemoryMetricsBackend implements PluginMetricsBackend {
   final Map<String, int> revisions = {};
+  final Map<String, Map<String, int>> ownerRevisions = {};
   final Map<String, List<ffi.PluginMetricSample>> lastPublished = {};
   final List<String> removedTargets = [];
 
@@ -48,9 +49,18 @@ final class _InMemoryMetricsBackend implements PluginMetricsBackend {
   int revision(String targetId) => revisions[targetId] ?? 0;
 
   @override
+  ({int revision, Map<String, int> byPlugin}) revisionsSnapshot(
+    String targetId,
+  ) => (
+    revision: revisions[targetId] ?? 0,
+    byPlugin: Map<String, int>.of(ownerRevisions[targetId] ?? const {}),
+  );
+
+  @override
   void removeTarget(String targetId) {
     removedTargets.add(targetId);
     revisions.remove(targetId);
+    ownerRevisions.remove(targetId);
     lastPublished.remove(targetId);
   }
 }
@@ -444,13 +454,18 @@ void main() {
   });
 
   test(
-    'PluginMetricsRevisionsNotifier isolates core ticks and detects plugin gaps',
+    'PluginMetricsRevisionsNotifier isolates core ticks and syncs authoritative plugin gaps',
     () {
-      final container = ProviderContainer();
+      final backend = _InMemoryMetricsBackend();
+      final container = ProviderContainer(
+        overrides: [pluginMetricsBackendProvider.overrideWithValue(backend)],
+      );
       addTearDown(container.dispose);
 
       var allWakeups = 0;
       var pluginWakeups = 0;
+      var gpuWakeups = 0;
+      var batteryWakeups = 0;
       container.listen(
         pluginMetricsRevisionProvider('srv-iso'),
         (_, _) => allWakeups++,
@@ -458,6 +473,20 @@ void main() {
       container.listen(
         pluginOnlyMetricsRevisionProvider('srv-iso'),
         (_, _) => pluginWakeups++,
+      );
+      container.listen(
+        pluginCardMetricsRevisionProvider((
+          targetId: 'srv-iso',
+          pluginId: 'serverbox.gpu',
+        )),
+        (_, _) => gpuWakeups++,
+      );
+      container.listen(
+        pluginCardMetricsRevisionProvider((
+          targetId: 'srv-iso',
+          pluginId: 'serverbox.battery',
+        )),
+        (_, _) => batteryWakeups++,
       );
 
       final notifier = container.read(pluginMetricsRevisionsProvider.notifier);
@@ -471,23 +500,171 @@ void main() {
       expect(container.read(pluginOnlyMetricsRevisionProvider('srv-iso')), 0);
       expect(allWakeups, 2);
       expect(pluginWakeups, 0);
+      expect(gpuWakeups, 0);
+      expect(batteryWakeups, 0);
 
-      // A gap (> +1) means a concurrent Rust plugin publish/revocation occurred.
+      // A gap (> +1) pulls the authoritative snapshot, waking only the plugin
+      // that actually published (gpu) and keeping battery asleep.
+      backend.revisions['srv-iso'] = 4;
+      backend.ownerRevisions['srv-iso'] = {'serverbox.gpu': 3};
       notifier.recordCoreRevision('srv-iso', 4);
       expect(container.read(pluginMetricsRevisionProvider('srv-iso')), 4);
-      expect(container.read(pluginOnlyMetricsRevisionProvider('srv-iso')), 4);
+      expect(container.read(pluginOnlyMetricsRevisionProvider('srv-iso')), 3);
+      expect(
+        container.read(
+          pluginCardMetricsRevisionProvider((
+            targetId: 'srv-iso',
+            pluginId: 'serverbox.gpu',
+          )),
+        ),
+        3,
+      );
+      expect(
+        container.read(
+          pluginCardMetricsRevisionProvider((
+            targetId: 'srv-iso',
+            pluginId: 'serverbox.battery',
+          )),
+        ),
+        0,
+      );
       expect(allWakeups, 3);
       expect(pluginWakeups, 1);
+      expect(gpuWakeups, 1);
+      expect(batteryWakeups, 0);
 
-      // Explicit plugin publish wakes both; stale older revisions never regress.
+      // Explicit unscoped setRevision wakes both and advances floor; stale revisions never regress.
       notifier.setRevision('srv-iso', 5);
       expect(container.read(pluginMetricsRevisionProvider('srv-iso')), 5);
       expect(container.read(pluginOnlyMetricsRevisionProvider('srv-iso')), 5);
+      expect(
+        container.read(
+          pluginCardMetricsRevisionProvider((
+            targetId: 'srv-iso',
+            pluginId: 'serverbox.battery',
+          )),
+        ),
+        5,
+      );
       notifier.setRevision('srv-iso', 3);
       expect(container.read(pluginMetricsRevisionProvider('srv-iso')), 5);
       expect(container.read(pluginOnlyMetricsRevisionProvider('srv-iso')), 5);
       expect(allWakeups, 4);
       expect(pluginWakeups, 2);
+      expect(batteryWakeups, 1);
+    },
+  );
+
+  test(
+    'syncFromBackend and syncAllFromBackend use authoritative per-plugin revisions without regressing',
+    () {
+      final backend = _InMemoryMetricsBackend();
+      final container = ProviderContainer(
+        overrides: [pluginMetricsBackendProvider.overrideWithValue(backend)],
+      );
+      addTearDown(container.dispose);
+
+      var gpuWakeups = 0;
+      var batteryWakeups = 0;
+      container.listen(
+        pluginCardMetricsRevisionProvider((
+          targetId: 'srv-sync',
+          pluginId: 'serverbox.gpu',
+        )),
+        (_, _) => gpuWakeups++,
+      );
+      container.listen(
+        pluginCardMetricsRevisionProvider((
+          targetId: 'srv-sync',
+          pluginId: 'serverbox.battery',
+        )),
+        (_, _) => batteryWakeups++,
+      );
+      final notifier = container.read(pluginMetricsRevisionsProvider.notifier);
+
+      // Even if plugin A parsed zero samples while plugin B published rev=1,
+      // syncFromBackend attributes rev=1 strictly to B.
+      backend.revisions['srv-sync'] = 1;
+      backend.ownerRevisions['srv-sync'] = {'serverbox.battery': 1};
+      notifier.syncFromBackend('srv-sync');
+      expect(
+        container.read(
+          pluginCardMetricsRevisionProvider((
+            targetId: 'srv-sync',
+            pluginId: 'serverbox.gpu',
+          )),
+        ),
+        0,
+      );
+      expect(
+        container.read(
+          pluginCardMetricsRevisionProvider((
+            targetId: 'srv-sync',
+            pluginId: 'serverbox.battery',
+          )),
+        ),
+        1,
+      );
+      expect(gpuWakeups, 0);
+      expect(batteryWakeups, 1);
+
+      // syncAllFromBackend wakes only plugins whose authoritative revision moved.
+      backend.revisions['srv-sync'] = 2;
+      backend.ownerRevisions['srv-sync'] = {
+        'serverbox.battery': 1,
+        'serverbox.gpu': 2,
+      };
+      notifier.syncAllFromBackend();
+      expect(
+        container.read(
+          pluginCardMetricsRevisionProvider((
+            targetId: 'srv-sync',
+            pluginId: 'serverbox.gpu',
+          )),
+        ),
+        2,
+      );
+      expect(
+        container.read(
+          pluginCardMetricsRevisionProvider((
+            targetId: 'srv-sync',
+            pluginId: 'serverbox.battery',
+          )),
+        ),
+        1,
+      );
+      expect(gpuWakeups, 1);
+      expect(batteryWakeups, 1);
+
+      // Backend regression (e.g. LRU eviction or uninitialized bridge) is ignored.
+      backend.revisions['srv-sync'] = 0;
+      backend.ownerRevisions['srv-sync'] = {};
+      notifier.syncAllFromBackend();
+      expect(container.read(pluginMetricsRevisionProvider('srv-sync')), 2);
+      expect(container.read(pluginOnlyMetricsRevisionProvider('srv-sync')), 2);
+
+      // Unknown target with zero backend snapshot does not insert a zombie entry.
+      notifier.syncFromBackend('srv-unknown');
+      expect(
+        container.read(pluginMetricsRevisionsProvider).containsKey('srv-unknown'),
+        isFalse,
+      );
+
+      // Core gap write is atomic (single notification carrying both core and plugin).
+      var mapNotifications = 0;
+      container.listen(
+        pluginMetricsRevisionsProvider,
+        (_, _) => mapNotifications++,
+      );
+      backend.revisions['srv-atomic'] = 3;
+      backend.ownerRevisions['srv-atomic'] = {'serverbox.gpu': 2};
+      notifier.recordCoreRevision('srv-atomic', 3);
+      expect(mapNotifications, 1);
+      final snap = container.read(pluginMetricsRevisionsProvider)['srv-atomic']!;
+      expect(snap.backend, 3);
+      expect(snap.core, 3);
+      expect(snap.plugin, 2);
+      expect(snap.byPlugin, {'serverbox.gpu': 2});
     },
   );
 }

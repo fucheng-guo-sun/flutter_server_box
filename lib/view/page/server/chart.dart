@@ -234,6 +234,10 @@ class MetricChart extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           () {
+            final deferAnim =
+                spec.animate &&
+                spec.axis >= 1 &&
+                Scrollable.recommendDeferredLoadingForContext(context);
             final plot = RepaintBoundary(
               child: buildHistoryLineChart(
                 bars,
@@ -245,7 +249,7 @@ class MetricChart extends StatelessWidget {
                 window: spec.window,
                 bands: spec.bands,
                 axis: spec.axis.clamp(0.0, 1.0),
-                animate: spec.animate,
+                animate: spec.animate && !deferAnim,
               ),
             );
             return spec.fill

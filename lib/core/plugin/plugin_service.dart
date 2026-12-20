@@ -1385,9 +1385,7 @@ final class PluginService {
         summary: summary,
       );
       if (summary.parsedPlugins.isNotEmpty || summary.failedPlugins.isNotEmpty) {
-        container
-            .read(pluginMetricsRevisionsProvider.notifier)
-            .setRevision(serverId, summary.metricsRevision.toInt());
+        _syncMetricRevision(container, serverId);
       }
     } catch (e, s) {
       _log.fine('Scheduled SSH probes failed for $serverId', e, s);
@@ -1435,9 +1433,7 @@ final class PluginService {
         summary: summary,
       );
       if (summary.parsedPlugins.isNotEmpty || summary.failedPlugins.isNotEmpty) {
-        container
-            .read(pluginMetricsRevisionsProvider.notifier)
-            .setRevision(serverId, summary.metricsRevision.toInt());
+        _syncMetricRevision(container, serverId);
       }
     } catch (e, s) {
       _log.fine('Scheduled local probes failed for $serverId', e, s);

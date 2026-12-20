@@ -37,6 +37,12 @@ abstract interface class PluginMetricsBackend {
 
   int revision(String targetId);
 
+  /// Authoritative `(bucketRevision, {pluginId: pluginRevision})` snapshot
+  /// excluding the host-owned `"core"` namespace.
+  ({int revision, Map<String, int> byPlugin}) revisionsSnapshot(
+    String targetId,
+  );
+
   void removeTarget(String targetId);
 }
 
@@ -80,6 +86,22 @@ final class _FfiPluginMetricsBackend implements PluginMetricsBackend {
   }
 
   @override
+  ({int revision, Map<String, int> byPlugin}) revisionsSnapshot(
+    String targetId,
+  ) {
+    if (!RustLib.instance.initialized) {
+      return (revision: 0, byPlugin: const {});
+    }
+    final snap = ffi.pluginMetricsRevisions(targetId: targetId);
+    return (
+      revision: snap.revision.toInt(),
+      byPlugin: {
+        for (final entry in snap.byPlugin) entry.$1: entry.$2.toInt(),
+      },
+    );
+  }
+
+  @override
   void removeTarget(String targetId) {
     if (!RustLib.instance.initialized) return;
     ffi.pluginMetricsRemoveTarget(targetId: targetId);
@@ -91,12 +113,18 @@ final pluginMetricsBackendProvider = Provider<PluginMetricsBackend>(
 );
 
 /// Per-target metric revision counters separating frequent `core.*` host ticks
-/// from `plugin.*` probe/action publishes so core refreshes do not wake
-/// plugin-only cards, summaries, or charts.
-typedef TargetMetricsRevisions = ({int backend, int core, int plugin});
+/// from `plugin.*` probe/action publishes and individual plugins so unrelated
+/// plugin updates do not wake every plugin card on the same host.
+typedef TargetMetricsRevisions = ({
+  int backend,
+  int core,
+  int plugin,
+  int pluginFloor,
+  Map<String, int> byPlugin,
+});
 
 /// Tracks the latest monotonic metric revisions per target server ID so chart
-/// and card widgets can subscribe narrowly to one server and namespace.
+/// and card widgets can subscribe narrowly to one server, namespace, or plugin.
 final class PluginMetricsRevisionsNotifier
     extends Notifier<Map<String, TargetMetricsRevisions>> {
   @override
@@ -106,7 +134,8 @@ final class PluginMetricsRevisionsNotifier
   ///
   /// If [revision] jumped by more than 1 past the last observed backend revision,
   /// a concurrent plugin publish or revocation may have occurred in Rust before
-  /// [syncFromBackend] ran, so the plugin counter is advanced as well.
+  /// [syncFromBackend] ran, so fold the authoritative per-plugin snapshot into
+  /// a single atomic state write.
   void recordCoreRevision(String targetId, int revision) {
     if (targetId.isEmpty) return;
     final cur = state[targetId];
@@ -114,13 +143,30 @@ final class PluginMetricsRevisionsNotifier
     final nextBackend = math.max(prevBackend, revision);
     final nextCore = math.max(cur?.core ?? 0, revision);
     final gap = revision > prevBackend + 1;
-    final nextPlugin = gap
-        ? math.max(cur?.plugin ?? 0, revision)
-        : (cur?.plugin ?? 0);
-    if (cur != null &&
-        cur.backend == nextBackend &&
-        cur.core == nextCore &&
-        cur.plugin == nextPlugin) {
+    if (gap) {
+      final snap = ref
+          .read(pluginMetricsBackendProvider)
+          .revisionsSnapshot(targetId);
+      final merged = _mergeSnapshot(cur, snap);
+      final next = (
+        backend: math.max(merged?.backend ?? prevBackend, nextBackend),
+        core: math.max(merged?.core ?? (cur?.core ?? 0), nextCore),
+        plugin: merged?.plugin ?? (cur?.plugin ?? 0),
+        pluginFloor: merged?.pluginFloor ?? (cur?.pluginFloor ?? 0),
+        byPlugin: merged?.byPlugin ?? (cur?.byPlugin ?? const {}),
+      );
+      if (cur != null &&
+          cur.backend == next.backend &&
+          cur.core == next.core &&
+          cur.plugin == next.plugin &&
+          cur.pluginFloor == next.pluginFloor &&
+          identical(cur.byPlugin, next.byPlugin)) {
+        return;
+      }
+      state = {...state, targetId: next};
+      return;
+    }
+    if (cur != null && cur.backend == nextBackend && cur.core == nextCore) {
       return;
     }
     state = {
@@ -128,20 +174,26 @@ final class PluginMetricsRevisionsNotifier
       targetId: (
         backend: nextBackend,
         core: nextCore,
-        plugin: nextPlugin,
+        plugin: cur?.plugin ?? 0,
+        pluginFloor: cur?.pluginFloor ?? 0,
+        byPlugin: cur?.byPlugin ?? const {},
       ),
     };
   }
 
-  /// Records a plugin metric publish (wakes both full and plugin-only subscribers).
+  /// Explicitly records an unscoped plugin revision update, advancing both
+  /// [plugin] and [pluginFloor] monotonically for [targetId].
   void setRevision(String targetId, int revision) {
     if (targetId.isEmpty) return;
     final cur = state[targetId];
-    final nextBackend = math.max(cur?.backend ?? 0, revision);
+    final prevBackend = cur?.backend ?? 0;
+    final nextBackend = math.max(prevBackend, revision);
     final nextPlugin = math.max(cur?.plugin ?? 0, revision);
+    final nextFloor = math.max(cur?.pluginFloor ?? 0, revision);
     if (cur != null &&
         cur.backend == nextBackend &&
-        cur.plugin == nextPlugin) {
+        cur.plugin == nextPlugin &&
+        cur.pluginFloor == nextFloor) {
       return;
     }
     state = {
@@ -150,33 +202,81 @@ final class PluginMetricsRevisionsNotifier
         backend: nextBackend,
         core: cur?.core ?? 0,
         plugin: nextPlugin,
+        pluginFloor: nextFloor,
+        byPlugin: cur?.byPlugin ?? const {},
       ),
     };
   }
 
-  void syncFromBackend(String targetId) {
-    if (targetId.isEmpty) return;
-    final rev = ref.read(pluginMetricsBackendProvider).revision(targetId);
-    final cur = state[targetId];
-    if (cur != null && cur.backend == rev) return;
-    setRevision(targetId, rev);
+  static TargetMetricsRevisions? _mergeSnapshot(
+    TargetMetricsRevisions? cur,
+    ({int revision, Map<String, int> byPlugin}) snap,
+  ) {
+    // Avoid inserting an all-zero placeholder for unknown/evicted targets.
+    if (cur == null && snap.revision == 0 && snap.byPlugin.isEmpty) return null;
+    final prevBackend = cur?.backend ?? 0;
+    // Ignore backend regressions (e.g. LRU eviction or uninitialized bridge)
+    // so monotonic counters stay consistent across all fields.
+    if (cur != null && snap.revision < prevBackend) return null;
+    final nextBackend = math.max(prevBackend, snap.revision);
+    var nextPlugin = cur?.plugin ?? 0;
+    Map<String, int> nextByPlugin = cur?.byPlugin ?? const {};
+    var pluginChanged = false;
+    if (snap.byPlugin.isNotEmpty) {
+      Map<String, int>? copied;
+      for (final entry in snap.byPlugin.entries) {
+        final prev = nextByPlugin[entry.key] ?? 0;
+        if (entry.value > prev) {
+          copied ??= Map<String, int>.from(nextByPlugin);
+          copied[entry.key] = entry.value;
+          pluginChanged = true;
+        }
+        if (entry.value > nextPlugin) nextPlugin = entry.value;
+      }
+      if (copied != null) nextByPlugin = copied;
+    }
+    if (cur != null &&
+        cur.backend == nextBackend &&
+        cur.plugin == nextPlugin &&
+        !pluginChanged) {
+      return null;
+    }
+    return (
+      backend: nextBackend,
+      core: cur?.core ?? 0,
+      plugin: nextPlugin,
+      pluginFloor: cur?.pluginFloor ?? 0,
+      byPlugin: nextByPlugin,
+    );
   }
 
-  /// Re-reads monotonic revisions for every tracked target so plugin disable,
-  /// removal, or permission revocation propagates to offline/paused views.
+  /// Syncs authoritative target and per-plugin metric revisions from Rust so
+  /// unrelated plugin cards stay asleep even during concurrent publishes.
+  void syncFromBackend(String targetId) {
+    if (targetId.isEmpty) return;
+    final snap = ref
+        .read(pluginMetricsBackendProvider)
+        .revisionsSnapshot(targetId);
+    final merged = _mergeSnapshot(state[targetId], snap);
+    if (merged == null) return;
+    state = {...state, targetId: merged};
+  }
+
+  /// Re-reads authoritative revisions for every tracked target so plugin
+  /// disable, removal, or permission revocation propagates without waking
+  /// unaffected plugin cards.
   void syncAllFromBackend() {
     if (state.isEmpty) return;
     final backend = ref.read(pluginMetricsBackendProvider);
     Map<String, TargetMetricsRevisions>? updated;
     for (final entry in state.entries) {
-      final rev = backend.revision(entry.key);
-      if (rev != entry.value.backend) {
+      final merged = _mergeSnapshot(
+        entry.value,
+        backend.revisionsSnapshot(entry.key),
+      );
+      if (merged != null) {
         updated ??= Map<String, TargetMetricsRevisions>.from(state);
-        updated[entry.key] = (
-          backend: rev,
-          core: entry.value.core,
-          plugin: rev,
-        );
+        updated[entry.key] = merged;
       }
     }
     if (updated != null) {
@@ -215,6 +315,19 @@ final pluginOnlyMetricsRevisionProvider = Provider.family<int, String>(
     pluginMetricsRevisionsProvider.select((m) => m[targetId]?.plugin ?? 0),
   ),
 );
+
+/// Monotonic revision counter scoped to one `(targetId, pluginId)` pair so
+/// probes/actions for one plugin do not wake unrelated plugin cards on the same host.
+final pluginCardMetricsRevisionProvider =
+    Provider.family<int, ({String targetId, String pluginId})>(
+      (ref, arg) => ref.watch(
+        pluginMetricsRevisionsProvider.select((m) {
+          final cur = m[arg.targetId];
+          if (cur == null) return 0;
+          return math.max(cur.byPlugin[arg.pluginId] ?? 0, cur.pluginFloor);
+        }),
+      ),
+    );
 
 String _truncateLabel(String value) {
   final encoded = utf8.encode(value);

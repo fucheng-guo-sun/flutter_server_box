@@ -1227,10 +1227,27 @@ pub fn plugin_metrics_query_series(
         .collect()
 }
 
+/// Authoritative monotonic metric revisions for one target server, split by
+/// plugin owner so hosts never have to guess which plugin published a delta.
+pub struct PluginTargetRevisions {
+    pub revision: u64,
+    pub by_plugin: Vec<(String, u64)>,
+}
+
 /// Returns the monotonic metric revision counter for [target_id].
 #[frb(sync)]
 pub fn plugin_metrics_revision(target_id: String) -> u64 {
     shared_metrics().revision(&target_id)
+}
+
+/// Returns authoritative target and per-plugin metric revisions for [target_id].
+#[frb(sync)]
+pub fn plugin_metrics_revisions(target_id: String) -> PluginTargetRevisions {
+    let (revision, by_plugin) = shared_metrics().plugin_revisions(&target_id);
+    PluginTargetRevisions {
+        revision,
+        by_plugin,
+    }
 }
 
 /// Releases all metric state buffered for [target_id].

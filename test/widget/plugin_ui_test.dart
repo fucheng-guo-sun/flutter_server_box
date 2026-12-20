@@ -3301,5 +3301,10 @@ final class _FakePluginMetricsBackend implements PluginMetricsBackend {
   int revision(String targetId) => revs[targetId] ?? 0;
 
   @override
+  ({int revision, Map<String, int> byPlugin}) revisionsSnapshot(
+    String targetId,
+  ) => (revision: revs[targetId] ?? 0, byPlugin: const {});
+
+  @override
   void removeTarget(String targetId) {}
 }

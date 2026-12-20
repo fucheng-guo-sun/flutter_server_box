@@ -1753,6 +1753,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   PluginStoreEntry dco_decode_plugin_store_entry(dynamic raw);
 
   @protected
+  PluginTargetRevisions dco_decode_plugin_target_revisions(dynamic raw);
+
+  @protected
   PluginWatchEvent dco_decode_plugin_watch_event(dynamic raw);
 
   @protected
@@ -4074,6 +4077,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   PluginStoreEntry sse_decode_plugin_store_entry(SseDeserializer deserializer);
+
+  @protected
+  PluginTargetRevisions sse_decode_plugin_target_revisions(
+    SseDeserializer deserializer,
+  );
 
   @protected
   PluginWatchEvent sse_decode_plugin_watch_event(SseDeserializer deserializer);
@@ -6951,6 +6959,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_plugin_store_entry(
     PluginStoreEntry self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_plugin_target_revisions(
+    PluginTargetRevisions self,
     SseSerializer serializer,
   );
 
