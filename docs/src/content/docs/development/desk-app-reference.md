@@ -203,7 +203,7 @@ paths (no `..`, no links), and refuses a backend it cannot compile
 - The Monitor runs it with wasmtime: compiled once per package, a fresh
   instance per call or job (what lasts goes through `sbm:app/store`), with no
   preopened directories, environment, arguments or network.
-- **Host functions (`sbm:app`)**: `host.log`; `shell.exec` (`process`, within
+- **Host functions (`sbm:app`)**: `host.log`, `host.locale`; `shell.exec` (`process`, within
   the Monitor's command limits); `root.exec` (`root`, with the request's sudo
   password, else `permission-denied("sudo")`); `store.get`, `store.set`,
   `store.delete`, `store.clear-bucket`, `store.list-entries`, `store.usage`

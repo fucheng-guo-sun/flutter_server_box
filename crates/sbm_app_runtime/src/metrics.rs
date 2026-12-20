@@ -687,11 +687,11 @@ mod tests {
             .unwrap();
 
         // Plugin cannot spoof core.* or another plugin's namespace.
-        let spoof_core = store.publish_plugin("srv-a", "lk.cpu", vec![gauge("core.cpu.total", 99.0, 1001)]);
+        let spoof_core = store.publish_plugin("srv-a", "example.cpu", vec![gauge("core.cpu.total", 99.0, 1001)]);
         assert!(matches!(spoof_core, Err(AppError::PermissionDenied(_))));
         let spoof_other = store.publish_plugin(
             "srv-a",
-            "lk.cpu",
+            "example.cpu",
             vec![gauge("plugin.lk.storage.temp", 50.0, 1001)],
         );
         assert!(matches!(spoof_other, Err(AppError::PermissionDenied(_))));
@@ -700,30 +700,30 @@ mod tests {
         store
             .publish_plugin(
                 "srv-a",
-                "lk.cpu",
-                vec![gauge("plugin.lk.cpu.freq_ghz", 3.8, 1002)],
+                "example.cpu",
+                vec![gauge("plugin.example.cpu.freq_ghz", 3.8, 1002)],
             )
             .unwrap();
 
         // Without `status` permission, plugin only sees its own namespace.
         let own = store
-            .query_latest_for_plugin("srv-a", "", "lk.cpu", false)
+            .query_latest_for_plugin("srv-a", "", "example.cpu", false)
             .unwrap();
         assert_eq!(own.len(), 1);
-        assert_eq!(own[0].key, "plugin.lk.cpu.freq_ghz");
+        assert_eq!(own[0].key, "plugin.example.cpu.freq_ghz");
 
-        let denied = store.query_latest_for_plugin("srv-a", "core.", "lk.cpu", false);
+        let denied = store.query_latest_for_plugin("srv-a", "core.", "example.cpu", false);
         assert!(matches!(denied, Err(AppError::PermissionDenied(ref p)) if p == "status"));
-        let denied_series = store.query_series_for_plugin("srv-a", "core.cpu.total", vec![], 0, "lk.cpu", false);
+        let denied_series = store.query_series_for_plugin("srv-a", "core.cpu.total", vec![], 0, "example.cpu", false);
         assert!(matches!(denied_series, Err(AppError::PermissionDenied(ref p)) if p == "status"));
 
         // With `status` permission, plugin reads core.* and plugin.*.
         let all = store
-            .query_latest_for_plugin("srv-a", "", "lk.cpu", true)
+            .query_latest_for_plugin("srv-a", "", "example.cpu", true)
             .unwrap();
         assert_eq!(all.len(), 2);
         let core_series = store
-            .query_series_for_plugin("srv-a", "core.cpu.total", vec![], 0, "lk.cpu", true)
+            .query_series_for_plugin("srv-a", "core.cpu.total", vec![], 0, "example.cpu", true)
             .unwrap();
         assert_eq!(core_series.len(), 1);
         assert_eq!(core_series[0].value, 42.5);
@@ -736,12 +736,12 @@ mod tests {
             store
                 .publish_plugin(
                     "srv-a",
-                    "lk.demo",
-                    vec![gauge("plugin.lk.demo.load", i as f64, (i as u64) + 1)],
+                    "example.demo",
+                    vec![gauge("plugin.example.demo.load", i as f64, (i as u64) + 1)],
                 )
                 .unwrap();
         }
-        let pts = store.host_query_series("srv-a", "plugin.lk.demo.load", vec![], 0);
+        let pts = store.host_query_series("srv-a", "plugin.example.demo.load", vec![], 0);
         assert_eq!(pts.len(), MAX_SERIES_POINTS);
         assert_eq!(pts.first().unwrap().value, 25.0);
         assert_eq!(pts.last().unwrap().value, (MAX_SERIES_POINTS + 24) as f64);
@@ -751,15 +751,15 @@ mod tests {
 
         // Rejects non-finite values and out-of-range ratios.
         assert!(matches!(
-            store.publish_plugin("srv-a", "lk.demo", vec![gauge("plugin.lk.demo.bad", f64::NAN, 1)]),
+            store.publish_plugin("srv-a", "example.demo", vec![gauge("plugin.example.demo.bad", f64::NAN, 1)]),
             Err(AppError::InvalidArgument(_))
         ));
         assert!(matches!(
             store.publish_plugin(
                 "srv-a",
-                "lk.demo",
+                "example.demo",
                 vec![MetricSample {
-                    key: "plugin.lk.demo.ratio".into(),
+                    key: "plugin.example.demo.ratio".into(),
                     labels: vec![],
                     value: MetricValue::Ratio(1.5),
                     ts_ms: 1,
@@ -775,24 +775,24 @@ mod tests {
         let mut batch = Vec::new();
         for i in 0..MAX_SERIES_PER_PLUGIN {
             batch.push(MetricSample {
-                key: "plugin.lk.demo.item".into(),
+                key: "plugin.example.demo.item".into(),
                 labels: vec![("id".into(), i.to_string())],
                 value: MetricValue::Counter(i as u64),
                 ts_ms: 1000 + i as u64,
                 unit: None,
             });
         }
-        store.publish_plugin("srv-a", "lk.demo", batch).unwrap();
-        let all = store.host_query_latest("srv-a", "plugin.lk.demo.");
+        store.publish_plugin("srv-a", "example.demo", batch).unwrap();
+        let all = store.host_query_latest("srv-a", "plugin.example.demo.");
         assert_eq!(all.len(), MAX_SERIES_PER_PLUGIN);
         // The oldest `load` series (ts_ms = 325) was evicted to make room.
-        assert!(!all.iter().any(|s| s.key == "plugin.lk.demo.load"));
+        assert!(!all.iter().any(|s| s.key == "plugin.example.demo.load"));
 
         // Strict query validation rejects invalid label keys and duplicates.
         assert!(matches!(
             store.host_query_series_with_revision(
                 "srv-a",
-                "plugin.lk.demo.item",
+                "plugin.example.demo.item",
                 vec![("BAD!".into(), "1".into())],
                 0,
             ),
@@ -801,33 +801,33 @@ mod tests {
 
         // Epoch guard rejects stale in-flight publishes after remove_plugin / remove_target.
         let t_ep = store.target_epoch("srv-a");
-        let p_ep = store.plugin_epoch("lk.demo");
+        let p_ep = store.plugin_epoch("example.demo");
         let rev_before = store.revision("srv-a");
-        store.remove_plugin("lk.demo");
-        assert!(store.host_query_latest("srv-a", "plugin.lk.demo.").is_empty());
+        store.remove_plugin("example.demo");
+        assert!(store.host_query_latest("srv-a", "plugin.example.demo.").is_empty());
         assert_eq!(store.revision("srv-a"), rev_before + 1);
         assert!(matches!(
             store.publish_plugin_checked(
                 "srv-a",
-                "lk.demo",
+                "example.demo",
                 t_ep,
                 p_ep,
-                vec![gauge("plugin.lk.demo.ghost", 1.0, 2000)],
+                vec![gauge("plugin.example.demo.ghost", 1.0, 2000)],
             ),
             Err(AppError::Cancelled)
         ));
-        assert!(store.host_query_latest("srv-a", "plugin.lk.demo.").is_empty());
+        assert!(store.host_query_latest("srv-a", "plugin.example.demo.").is_empty());
 
         let t_ep2 = store.target_epoch("srv-a");
-        let p_ep2 = store.plugin_epoch("lk.demo");
+        let p_ep2 = store.plugin_epoch("example.demo");
         store.remove_target("srv-a");
         assert!(matches!(
             store.publish_plugin_checked(
                 "srv-a",
-                "lk.demo",
+                "example.demo",
                 t_ep2,
                 p_ep2,
-                vec![gauge("plugin.lk.demo.ghost2", 1.0, 2001)],
+                vec![gauge("plugin.example.demo.ghost2", 1.0, 2001)],
             ),
             Err(AppError::Cancelled)
         ));

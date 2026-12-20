@@ -858,7 +858,7 @@ final class LegacyRouteRows {
         identityAgent = null;
         forwardAgent = 0;
       case route.CloudflareCredential():
-        // Legacy servers predate Cloudflare credentials (schema v55).
+        // Legacy servers predate Cloudflare credentials (schema v56).
         throw StateError('Unexpected Cloudflare credential ${cred.id}');
     }
 

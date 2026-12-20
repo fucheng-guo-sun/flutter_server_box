@@ -46,10 +46,10 @@ my-plugin/
 | `version` | Semver 版本号（1–64 字符）。 |
 | `api`、`kind` | 固定为 `2` 与 `"wasm"`。 |
 | `title`、`description` | 字符串或按语言索引的映射表（`{"en": "...", "zh": "..."}`）。 |
-| `glyph`、`tone` | Material 图标名与语义色调（`teal`、`sky`、`amber`、`green`、`purple`、`red` 等）。 |
+| `glyph`、`tone` | Material 图标名与 Monitor 白名单色调（`berry`、`soft`、`ink`、`sky`、`teal`、`violet`、`amber`、`leaf`、`pale`、`bright`、`mist`）。 |
 | `permissions` | 权限白名单：`status`、`metrics`、`process`、`root`、`network`、`notifications`、`background`、`providers`。 |
 | `os` | 可选目标系统过滤（`linux`、`macos`、`darwin`、`windows`、`freebsd`、`bsd`、`other`）；留空表示全平台。 |
-| `hosts` | 可选目标宿主运行时数组（`"app"`、`"monitor"`）。留空或省略时保持向后兼容（`"web"` 推断支持 `"monitor"`，`"wasm"` 推断支持两者）。 |
+| `hosts` | 可选目标宿主运行时数组（`"app"`、`"monitor"`）。留空或省略时保持向后兼容（`"web"` 推断支持 `"monitor"`，`"wasm"` 推断支持两者）。包含 `hosts` 或 `cardSlot` 的包需要 Monitor >= 0.6.0。 |
 | `cardSlot` | 可选详情页默认槽位：`"compute"`、`"storage"`、`"network"`、`"hardware"`、`"system"` 或 `"card"`（独立卡片）。 |
 
 ## WIT 契约（`sbm:app@0.1.0` 与 `sbm:monitor@0.1.0`）
@@ -58,9 +58,11 @@ my-plugin/
 
 - **跨端能力（`sbm:app@0.1.0`）** — App（含纯 SSH 服务器）与 Monitor 均完整实现：
   - 共享类型（`use sbm:app/types@0.1.0.{...}`）：`error`、`os`、`output`。
-  - 导入（`include sbm:app/imports@0.1.0`）：`host`（`log`）、`shell`（`exec`）、`root`（`exec`）、`http`（`fetch`）、`job`（`line`、`run`、`run-root`）、`metrics`（`publish`、`query-latest`、`query-series`）以及 `store`（按插件隔离、带 TTL 与容量配额的分桶持久化 KV，Monitor 端为 SQLite，App 端为按插件/服务器隔离的文件存储）。
+  - 导入（按需导入 `sbm:app/*@0.1.0`）：`host`（`log`、`locale`）、`shell`（`exec`）、`root`（`exec`）、`http`（`fetch`）、`job`（`line`、`run`、`run-root`）、`metrics`（`publish`、`query-latest`、`query-series`）以及 `store`（按插件隔离、带 TTL 与容量配额的分桶持久化 KV，Monitor 端为 SQLite，App 端为按插件/服务器隔离的文件存储）。
   - 导出：`sbm:app/ui@0.1.0`（`spec`、`action`、`card`）、`sbm:app/probes@0.1.0`（`spec`、`parse`）、`sbm:app/hooks@0.1.0`（`subscribed`、`on-event`），以及可选的自定义 `api` / `jobs`。
 - **Monitor 专属能力（`sbm:monitor@0.1.0`）**：`agent`、流式下载 `http`、持久化 `series`、`notify`、`schedule` 及 `background` 导出。
+
+> **兼容性说明**：包含 `hosts` 或 `cardSlot` 的包需要 **Monitor >= 0.6.0**（旧版本会拒绝未知 manifest 字段）。App 数据库 schema 已升至 **v56**（不支持降级打开），原原生页面（进程、服务、用户、防火墙、存储/S.M.A.R.T.、传感器、GPU、电池、共享、计划任务、`iperf`、跑分）均已迁为 `serverbox.*` 插件，并移除了 Crisp 状态布局样式。
 
 安装期会自动检查组件的 WIT 导入与导出：导入 `sbm:app/shell`、`sbm:app/root`、`sbm:app/http`、`sbm:monitor/http`、`sbm:monitor/notify`、`sbm:monitor/schedule` 或导出 `sbm:monitor/background` 时，必须在 `manifest.json` 中声明对应权限，否则安装会被直接拒绝。
 

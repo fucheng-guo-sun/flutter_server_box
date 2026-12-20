@@ -20,11 +20,12 @@ Authoritative sources inside the repository:
 | `title` | Yes | String (1–64 chars) or locale map (`{"en": "...", "zh": "..."}`, max 32 locales). |
 | `description` | No | String (1–600 chars) or locale map. |
 | `glyph` | No | Lowercase snake_case Material icon key (max 64 chars, e.g. `"thermostat"`, `"shield"`, `"storage"`). |
-| `tone` | No | Semantic color tone (`"sky"`, `"teal"`, `"cyan"`, `"blue"`, `"amber"`, `"orange"`, `"green"`, `"leaf"`, `"purple"`, `"violet"`, `"red"`, `"info"`, `"ok"`, `"warn"`, `"danger"`). |
+| `tone` | No | Monitor-allowlisted palette tone (`"berry"`, `"soft"`, `"ink"`, `"sky"`, `"teal"`, `"violet"`, `"amber"`, `"leaf"`, `"pale"`, `"bright"`, `"mist"`). |
 | `permissions` | No | Deduplicated array from the allowlist below. |
 | `keywords` | No | Max 16 short strings (1–32 chars each). |
 | `os` | No | Target OS filter (`"linux"`, `"macos"`, `"darwin"`, `"windows"`, `"freebsd"`, `"bsd"`, `"other"`), max 16 entries. Empty = all OSes. |
-| `cardSlot` | No | One of `"card"`, `"compute"`, `"storage"`, `"network"`, `"hardware"`, `"system"`. Controls default `ServerDetailPage` placement (`"card"` or omitted = standalone card; named slots = inline inside that native card). |
+| `hosts` | No | Target host runtimes (`"app"`, `"monitor"`). Requires Monitor >= 0.6.0 (older strict parsers reject unknown fields). Empty or omitted keeps backward compatibility. |
+| `cardSlot` | No | One of `"card"`, `"compute"`, `"storage"`, `"network"`, `"hardware"`, `"system"`. Controls default `ServerDetailPage` placement (`"card"` or omitted = standalone card; named slots = inline inside that native card). Requires Monitor >= 0.6.0. |
 
 Package limits (`package.rs`):
 - Max `.fsba` archive: 20 MiB (8 MiB for store/bundled packages built by `plugin-dev.py`).
@@ -54,7 +55,7 @@ Security guarantees:
 
 - **Shared types (`sbm:app/types@0.1.0`, referenced via `use`)**: `error` (gRPC canonical codes: `invalid-argument`, `not-found`, `already-exists`, `permission-denied`, `failed-precondition`, `resource-exhausted`, `unimplemented`, `unavailable`, `deadline-exceeded`, `cancelled`, `internal`), `os` enum (`linux`, `darwin`, `windows`, `freebsd`, `other`), `output` record.
 - **Imports (`world imports`)**:
-  - `host`: `log(level, message)`.
+  - `host`: `log(level, message)`, `locale() -> string`.
   - `shell`: `exec(script, stdin) -> result<output, error>` (`process`).
   - `root`: `exec(script) -> result<output, error>` (`root`).
   - `http`: `fetch(request) -> result<response, error>` (`network`, 8 MiB response cap).

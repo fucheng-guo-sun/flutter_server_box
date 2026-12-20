@@ -308,8 +308,15 @@ class _PluginsPageState extends ConsumerState<PluginsPage> {
     );
     if (url == null || !context.mounted) return;
     final trimmed = url.trim();
-    final nextCustom =
+    final rawCustom =
         trimmed.isEmpty || trimmed == Urls.pluginCatalog ? null : trimmed;
+    final nextCustom = rawCustom == null
+        ? null
+        : PluginBackup.normalizeCatalogUrl(rawCustom);
+    if (rawCustom != null && nextCustom == null) {
+      Toast.error('${libL10n.fail}: $rawCustom');
+      return;
+    }
     await _saveCatalogUrl(nextCustom);
     if (!mounted || !context.mounted) return;
     setState(() {
@@ -603,40 +610,39 @@ class _PluginsPageState extends ConsumerState<PluginsPage> {
                     ),
                     server.logRevisionListenable.listenVal((_) {
                       final logs = server.recentLogs;
-                        if (logs.isEmpty) return const SizedBox.shrink();
-                        return Container(
-                          constraints: const BoxConstraints(maxHeight: 120),
-                          padding: const EdgeInsets.all(8),
-                          decoration: BoxDecoration(
-                            color: Theme.of(ctx)
-                                .colorScheme
-                                .surfaceContainerLowest,
-                            borderRadius: BorderRadius.circular(10),
-                          ),
-                          child: ListView.builder(
-                            shrinkWrap: true,
-                            itemCount: logs.length,
-                            itemBuilder: (_, i) {
-                              final evt = logs[logs.length - 1 - i];
-                              final lvl = (evt['level'] ?? 'info')
-                                  .toString()
-                                  .toUpperCase();
-                              final pid = evt['pluginId'] ?? '';
-                              final msg = evt['message'] ?? '';
-                              return Text(
-                                '[$lvl] $pid $msg',
-                                style: const TextStyle(
-                                  fontFamily: 'monospace',
-                                  fontSize: 10.5,
-                                ),
-                                maxLines: 2,
-                                overflow: TextOverflow.ellipsis,
-                              );
-                            },
-                          ),
-                        );
-                      },
-                    ),
+                      if (logs.isEmpty) return const SizedBox.shrink();
+                      return Container(
+                        constraints: const BoxConstraints(maxHeight: 120),
+                        padding: const EdgeInsets.all(8),
+                        decoration: BoxDecoration(
+                          color: Theme.of(ctx)
+                              .colorScheme
+                              .surfaceContainerLowest,
+                          borderRadius: BorderRadius.circular(10),
+                        ),
+                        child: ListView.builder(
+                          shrinkWrap: true,
+                          itemCount: logs.length,
+                          itemBuilder: (_, i) {
+                            final evt = logs[logs.length - 1 - i];
+                            final lvl = (evt['level'] ?? 'info')
+                                .toString()
+                                .toUpperCase();
+                            final pid = evt['pluginId'] ?? '';
+                            final msg = evt['message'] ?? '';
+                            return Text(
+                              '[$lvl] $pid $msg',
+                              style: const TextStyle(
+                                fontFamily: 'monospace',
+                                fontSize: 10.5,
+                              ),
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                            );
+                          },
+                        ),
+                      );
+                    }),
                   ],
                 ],
               ),
@@ -910,7 +916,7 @@ class _PluginsPageState extends ConsumerState<PluginsPage> {
                         overflow: TextOverflow.ellipsis,
                       ),
                     ),
-                    if (entry.hasTrustedFirstPartyClaim)
+                    if (_isOfficialCatalog && entry.hasTrustedFirstPartyClaim)
                       Icon(
                         Icons.verified,
                         size: 14,

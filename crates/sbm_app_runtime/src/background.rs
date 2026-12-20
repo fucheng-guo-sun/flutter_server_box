@@ -615,10 +615,10 @@ mod tests {
     fn rate_limiter_enforces_window() {
         let mut lim = NoticeRateLimiter::new(Duration::from_secs(60), 2);
         let t0 = Instant::now();
-        assert!(lim.allow("lk.storage", t0));
-        assert!(lim.allow("lk.storage", t0 + Duration::from_secs(10)));
-        assert!(!lim.allow("lk.storage", t0 + Duration::from_secs(20)));
-        assert!(lim.allow("lk.other", t0 + Duration::from_secs(20)));
-        assert!(lim.allow("lk.storage", t0 + Duration::from_secs(61)));
+        assert!(lim.allow("example.storage", t0));
+        assert!(lim.allow("example.storage", t0 + Duration::from_secs(10)));
+        assert!(!lim.allow("example.storage", t0 + Duration::from_secs(20)));
+        assert!(lim.allow("example.other", t0 + Duration::from_secs(20)));
+        assert!(lim.allow("example.storage", t0 + Duration::from_secs(61)));
     }
 }

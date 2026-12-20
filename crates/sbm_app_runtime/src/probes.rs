@@ -931,16 +931,18 @@ fn compile_ssh_batch_with_nonce(plan: &ProbePlan, nonce: String) -> Result<Compi
     script.push_str("  elif timeout -t 1 true >/dev/null 2>&1; then _SBM_TO=\"bb\"\n");
     script.push_str("  fi\n");
     script.push_str("fi\n");
+    script.push_str("if [ -z \"$_SBM_TO\" ] && command -v perl >/dev/null 2>&1; then _SBM_TO=\"perl\"; fi\n");
     script.push_str("_sbm_exec() {\n");
     script.push_str("  _s=\"$1\"; _c=\"$2\"\n");
     script.push_str("  case \"$_SBM_TO\" in\n");
     script.push_str("    gnu) timeout \"$_s\" sh -c \"$_c\" ;;\n");
     script.push_str("    bb) timeout -t \"$_s\" sh -c \"$_c\" ;;\n");
+    script.push_str("    perl) perl -e 'my $t=shift; my $p=fork; exit 127 unless defined $p; if(!$p){ setpgrp(0,0); exec(@ARGV) or exit 127 } $SIG{ALRM}=sub{ kill \"KILL\", -$p, $p; exit 142 }; alarm $t; waitpid($p,0); exit($? & 127 ? 128+($?&127) : $?>>8)' \"$_s\" sh -c \"$_c\" ;;\n");
     script.push_str("    *) sh -c \"$_c\" ;;\n");
     script.push_str("  esac\n");
     script.push_str("}\n");
     script.push_str(&format!(
-        "_sbm_read() {{\n  _s=\"$1\"; _p=\"$2\"\n  case \"$_SBM_TO\" in\n    gnu) timeout \"$_s\" head -c {read_limit} \"$_p\" ;;\n    bb) timeout -t \"$_s\" head -c {read_limit} \"$_p\" ;;\n    *) head -c {read_limit} \"$_p\" ;;\n  esac\n}}\n"
+        "_sbm_read() {{\n  _s=\"$1\"; _p=\"$2\"\n  case \"$_SBM_TO\" in\n    gnu) timeout \"$_s\" head -c {read_limit} \"$_p\" ;;\n    bb) timeout -t \"$_s\" head -c {read_limit} \"$_p\" ;;\n    perl) perl -e 'alarm shift; exec(@ARGV) or exit 127' \"$_s\" head -c {read_limit} \"$_p\" ;;\n    *) head -c {read_limit} \"$_p\" ;;\n  esac\n}}\n"
     ));
 
     let mut slots = Vec::with_capacity(plan.items.len());
@@ -1007,7 +1009,18 @@ fn find_bytes(haystack: &[u8], needle: &[u8]) -> Option<usize> {
     if needle.is_empty() || needle.len() > haystack.len() {
         return None;
     }
-    haystack.windows(needle.len()).position(|w| w == needle)
+    let first = needle[0];
+    let limit = haystack.len() - needle.len() + 1;
+    let mut offset = 0;
+    while offset < limit {
+        let rel = haystack[offset..limit].iter().position(|&b| b == first)?;
+        let idx = offset + rel;
+        if &haystack[idx..idx + needle.len()] == needle {
+            return Some(idx);
+        }
+        offset = idx + 1;
+    }
+    None
 }
 
 /// Parses raw stdout returned by running [`CompiledSshBatch::script`] into
@@ -1502,7 +1515,7 @@ mod tests {
         let mut sched = ProbeScheduler::new();
         let plugins = vec![
             RegisteredPluginProbes {
-                plugin_id: "lk.alpha".into(),
+                plugin_id: "example.alpha".into(),
                 reg_id: 1,
                 generation: 1,
                 approved_permissions: vec!["status".into(), "process".into()],
@@ -1540,7 +1553,7 @@ mod tests {
                 ],
             },
             RegisteredPluginProbes {
-                plugin_id: "lk.beta".into(),
+                plugin_id: "example.beta".into(),
                 reg_id: 2,
                 generation: 2,
                 approved_permissions: vec!["status".into()],

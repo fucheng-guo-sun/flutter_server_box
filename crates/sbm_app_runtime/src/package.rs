@@ -400,32 +400,94 @@ pub fn load_fsba(bytes: &[u8]) -> Result<LoadedPackage, PackageError> {
     })
 }
 
+fn open_no_symlink(path: &Path) -> Result<std::fs::File, PackageError> {
+    let mut opts = std::fs::OpenOptions::new();
+    opts.read(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        opts.custom_flags(libc::O_NOFOLLOW);
+    }
+    #[cfg(not(unix))]
+    {
+        let meta = std::fs::symlink_metadata(path)?;
+        if meta.file_type().is_symlink() || !meta.is_file() {
+            return Err(PackageError::UnsafePath(path.display().to_string()));
+        }
+    }
+    let file = opts.open(path).map_err(|e| {
+        #[cfg(unix)]
+        if e.raw_os_error() == Some(libc::ELOOP) {
+            return PackageError::UnsafePath(path.display().to_string());
+        }
+        PackageError::Io(e)
+    })?;
+    let meta = file.metadata()?;
+    if !meta.is_file() {
+        return Err(PackageError::UnsafePath(path.display().to_string()));
+    }
+    Ok(file)
+}
+
+pub(crate) fn read_bounded(
+    path: &Path,
+    max_bytes: usize,
+    reject_symlink: bool,
+) -> Result<Vec<u8>, PackageError> {
+    let file = if reject_symlink {
+        open_no_symlink(path)?
+    } else {
+        std::fs::File::open(path)?
+    };
+    read_file_bounded(file, max_bytes)
+}
+
+pub(crate) fn read_file_bounded(file: std::fs::File, max_bytes: usize) -> Result<Vec<u8>, PackageError> {
+    let mut bytes = Vec::new();
+    file.take((max_bytes as u64).saturating_add(1))
+        .read_to_end(&mut bytes)?;
+    if bytes.len() > max_bytes {
+        return Err(PackageError::TooLarge);
+    }
+    Ok(bytes)
+}
+
 /// Loads an unpacked plugin directly from a local development directory
 /// containing `manifest.json` and `backend.wasm`.
 pub fn load_dev_dir(dir: &Path) -> Result<LoadedPackage, PackageError> {
     let manifest_path = dir.join("manifest.json");
-    if !manifest_path.is_file() {
-        return Err(PackageError::MissingFile("manifest.json"));
-    }
-    let manifest_raw = std::fs::read(&manifest_path)?;
-    if manifest_raw.len() > MAX_MANIFEST_BYTES {
-        return Err(PackageError::InvalidManifest("manifest too large".into()));
-    }
+    let manifest_file = open_no_symlink(&manifest_path).map_err(|e| match e {
+        PackageError::Io(io) if io.kind() == std::io::ErrorKind::NotFound => {
+            PackageError::MissingFile("manifest.json")
+        }
+        other => other,
+    })?;
+    let manifest_raw = match read_file_bounded(manifest_file, MAX_MANIFEST_BYTES) {
+        Ok(b) => b,
+        Err(PackageError::TooLarge) => return Err(PackageError::InvalidManifest("manifest too large".into())),
+        Err(e) => return Err(e),
+    };
     let manifest: Manifest =
         serde_json::from_slice(&manifest_raw).map_err(|e| PackageError::InvalidManifest(e.to_string()))?;
     manifest.validate(None)?;
 
     let wasm_path = dir.join("backend.wasm");
-    if !wasm_path.is_file() {
-        return Err(PackageError::MissingFile("backend.wasm"));
-    }
-    let wasm_bytes = std::fs::read(&wasm_path)?;
-    if wasm_bytes.len() > MAX_PACKAGE_BYTES {
-        return Err(PackageError::TooLarge);
-    }
+    let wasm_file = open_no_symlink(&wasm_path).map_err(|e| match e {
+        PackageError::Io(io) if io.kind() == std::io::ErrorKind::NotFound => {
+            PackageError::MissingFile("backend.wasm")
+        }
+        other => other,
+    })?;
+    let wasm_bytes = read_file_bounded(wasm_file, MAX_PACKAGE_BYTES)?;
     let wasm_digest = blake3::hash(&wasm_bytes).to_hex().to_string();
     let content_digest = combined_digest(&manifest_raw, &wasm_bytes);
-    let has_web_ui = dir.join("ui/index.html").is_file();
+    let ui_dir_ok = std::fs::symlink_metadata(dir.join("ui"))
+        .map(|m| !m.file_type().is_symlink() && m.is_dir())
+        .unwrap_or(false);
+    let has_web_ui = ui_dir_ok
+        && std::fs::symlink_metadata(dir.join("ui/index.html"))
+            .map(|m| !m.file_type().is_symlink() && m.is_file())
+            .unwrap_or(false);
 
     Ok(LoadedPackage {
         manifest,

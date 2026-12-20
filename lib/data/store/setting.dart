@@ -671,6 +671,8 @@ class SettingStore extends SqliteStore with ThemeSettings {
     'pluginCardPlacements',
     'pluginUsageCounts',
     'pluginInstallOrder',
+    'pluginSheetSort',
+    'pluginSheetSortDesc',
     'pluginCustomCatalogUrl',
     'pluginAllowedServers',
     'pluginStateUpdatedAtMs',

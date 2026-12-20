@@ -728,9 +728,15 @@ def _repo_rel_container_path(path: Path, repo_root: Path, flag: str) -> tuple[Pa
     return rel, ("/src" if rel == Path(".") else f"/src/{rel.as_posix()}")
 
 
-def _run_build_in_docker(args: argparse.Namespace, *, is_desk: bool) -> int:
+def _run_build_in_docker(
+    args: argparse.Namespace,
+    *,
+    is_desk: bool,
+    is_store: bool = False,
+) -> int:
     repo_root = Path(__file__).resolve().parent.parent
-    if (args.sign or args.write_signatures) and not os.environ.get("SBM_APP_SIGNING_KEY", "").strip():
+    write_sigs = False if is_store else args.write_signatures
+    if (args.sign or write_sigs) and not os.environ.get("SBM_APP_SIGNING_KEY", "").strip():
         raise RuntimeError(
             "--docker signing requires SBM_APP_SIGNING_KEY; for local 1Password keys, "
             "use `--emit-listings` with host `sign-listings` instead"
@@ -748,7 +754,7 @@ def _run_build_in_docker(args: argparse.Namespace, *, is_desk: bool) -> int:
         if rc != 0:
             return rc
     toolchain = _read_pinned_toolchain(repo_root, args.toolchain)
-    cmd_name = "build-desk" if is_desk else "build-bundled"
+    cmd_name = "build-desk" if is_desk else ("build-store" if is_store else "build-bundled")
     inner_args = [cmd_name, "--toolchain", toolchain]
     if is_desk:
         inner_args.append("--skip-ui")
@@ -758,16 +764,17 @@ def _run_build_in_docker(args: argparse.Namespace, *, is_desk: bool) -> int:
         inner_args.append("--offline")
     if args.sign:
         inner_args.append("--sign")
-    if args.write_signatures:
-        inner_args.append("--write-signatures")
-    if args.no_signature:
-        inner_args.append("--no-signature")
-    if args.skip_verify_signature:
-        inner_args.append("--skip-verify-signature")
+    if not is_store:
+        if args.write_signatures:
+            inner_args.append("--write-signatures")
+        if args.no_signature:
+            inner_args.append("--no-signature")
+        if args.skip_verify_signature:
+            inner_args.append("--skip-verify-signature")
     if args.key_id:
         inner_args.extend(["--key-id", args.key_id])
     chown_paths: list[str] = []
-    if args.emit_listings is not None:
+    if not is_store and args.emit_listings is not None:
         rel_emit, emit_path = _repo_rel_container_path(args.emit_listings, repo_root, "--emit-listings")
         inner_args.extend(["--emit-listings", emit_path])
         chown_paths.append(
@@ -781,7 +788,7 @@ def _run_build_in_docker(args: argparse.Namespace, *, is_desk: bool) -> int:
         chown_paths.append(out_container_path)
     rel_plugins, plugins_container_path = _repo_rel_container_path(args.plugins_dir, repo_root, "--plugins-dir")
     inner_args.extend(["--plugins-dir", plugins_container_path])
-    if args.write_signatures and rel_plugins != Path("."):
+    if write_sigs and rel_plugins != Path("."):
         chown_paths.append(plugins_container_path)
     uid = os.getuid() if hasattr(os, "getuid") else 0
     gid = os.getgid() if hasattr(os, "getgid") else 0
@@ -822,7 +829,7 @@ def _run_build_in_docker(args: argparse.Namespace, *, is_desk: bool) -> int:
         "/src",
         *_proxy_docker_args(args.offline),
     ]
-    if args.sign or args.write_signatures:
+    if args.sign or write_sigs:
         docker_cmd.extend(["-e", "SBM_APP_SIGNING_KEY"])
     docker_cmd.extend([args.builder_image, "sh", "-ceu", inner_cmd])
     print(f"[docker] running {cmd_name} in {args.builder_image}", flush=True)
@@ -1228,6 +1235,16 @@ def main() -> int:
             default=DEFAULT_SIGNING_KEY_ID,
             help="Signing key id written into SIGNATURE",
         )
+        sp.add_argument(
+            "--docker",
+            action="store_true",
+            help=f"Run {sub_name} inside the pinned reproducible Linux container",
+        )
+        sp.add_argument(
+            "--builder-image",
+            default=DEFAULT_BUILDER_IMAGE,
+            help="Pinned Docker Rust image digest used with --docker",
+        )
         if sub_name in ("build-bundled", "build-desk"):
             sp.add_argument(
                 "--write-signatures",
@@ -1249,16 +1266,6 @@ def main() -> int:
                 "--skip-verify-signature",
                 action="store_true",
                 help="Skip verifying committed SIGNATURE files against sign.rs",
-            )
-            sp.add_argument(
-                "--docker",
-                action="store_true",
-                help=f"Run {sub_name} inside the pinned reproducible Linux container",
-            )
-            sp.add_argument(
-                "--builder-image",
-                default=DEFAULT_BUILDER_IMAGE,
-                help="Pinned Docker Rust image digest used with --docker",
             )
         if sub_name == "build-desk":
             sp.add_argument(
@@ -1563,8 +1570,8 @@ jobs:
     if args.cmd in ("build-bundled", "build-desk", "build-store"):
         is_store = args.cmd == "build-store"
         is_desk = args.cmd == "build-desk"
-        if not is_store and args.docker:
-            return _run_build_in_docker(args, is_desk=is_desk)
+        if args.docker:
+            return _run_build_in_docker(args, is_desk=is_desk, is_store=is_store)
         plugins_dir: Path = args.plugins_dir.resolve()
         out_dir: Path = args.out_dir.resolve()
         out_dir.mkdir(parents=True, exist_ok=True)
@@ -1642,12 +1649,11 @@ jobs:
                 reproducible=True,
             )
             try:
-                if is_store or is_desk:
-                    _check_wasm_no_host_paths(
-                        wasm_tmp.read_bytes(),
-                        plugin_id,
-                        toolchain=args.toolchain,
-                    )
+                _check_wasm_no_host_paths(
+                    wasm_tmp.read_bytes(),
+                    plugin_id,
+                    toolchain=args.toolchain,
+                )
                 ui_dir = (child / "target" / "ui") if is_desk else None
                 no_signature = (not is_store) and args.no_signature
                 if no_signature and signing_key_der is not None:

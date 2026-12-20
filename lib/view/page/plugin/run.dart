@@ -938,11 +938,27 @@ class _PluginRunPageState extends ConsumerState<PluginRunPage> {
 
     if (plugin != null && plugin.hasNativeUi && plugin.enabled) {
       final locale = Localizations.localeOf(context).toLanguageTag();
-      final desiredKey = _renderKeyFor(plugin, _serverId, locale);
+      final scheduledPluginId = plugin.id;
+      final scheduledServerId = _serverId;
+      final desiredKey = _renderKeyFor(plugin, scheduledServerId, locale);
       if (_attemptedRenderKey != desiredKey) {
         _attemptedRenderKey = desiredKey;
         WidgetsBinding.instance.addPostFrameCallback((_) {
-          if (mounted) _renderUi(plugin);
+          if (!mounted ||
+              _pluginId != scheduledPluginId ||
+              _serverId != scheduledServerId) {
+            return;
+          }
+          final fresh = ref
+              .read(pluginsProvider)
+              .asData
+              ?.value
+              .byId(scheduledPluginId);
+          if (fresh == null || !fresh.enabled || !fresh.hasNativeUi) {
+            if (_attemptedRenderKey == desiredKey) _attemptedRenderKey = null;
+            return;
+          }
+          _renderUi(fresh);
         });
       }
     }

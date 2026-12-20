@@ -149,9 +149,16 @@ class _PluginReactiveViewState extends ConsumerState<PluginReactiveView>
   bool _appActive = true;
   final ValueNotifier<bool> _userBusy = ValueNotifier<bool>(false);
   int _sheetTokenSeq = 0;
-  final List<({int token, BuildContext ctx})> _sheetStack = [];
+  final List<({int token, BuildContext ctx, Route<dynamic>? route})> _sheetStack = [];
+  int _openSheets = 0;
   int _pushedSubPages = 0;
   bool _disposed = false;
+
+  void _disposeUserBusyIfIdle() {
+    if (_disposed && _openSheets == 0 && _pushedSubPages == 0) {
+      _userBusy.dispose();
+    }
+  }
 
   static bool _isAppBackgrounded(AppLifecycleState? state) =>
       state == AppLifecycleState.hidden ||
@@ -214,6 +221,13 @@ class _PluginReactiveViewState extends ConsumerState<PluginReactiveView>
       _pollInFlight = false;
       _initInFlight = false;
       if (_userBusy.value) _userBusy.value = false;
+      final toClose = List.of(_sheetStack);
+      _sheetStack.clear();
+      if (toClose.isNotEmpty) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          _closeSheetEntries(toClose);
+        });
+      }
       widget.controller?._setBusy(false, defer: true);
       _mountSpec(preserve: false, runInit: true);
     } else if (!identical(oldWidget.spec, widget.spec)) {
@@ -232,9 +246,7 @@ class _PluginReactiveViewState extends ConsumerState<PluginReactiveView>
     _pollTimer?.cancel();
     _pollTimer = null;
     _sheetStack.clear();
-    if (_pushedSubPages == 0) {
-      _userBusy.dispose();
-    }
+    _disposeUserBusyIfIdle();
     super.dispose();
   }
 
@@ -528,11 +540,39 @@ class _PluginReactiveViewState extends ConsumerState<PluginReactiveView>
   void _closeTopSheet() {
     while (_sheetStack.isNotEmpty) {
       final top = _sheetStack.removeLast();
-      if (top.ctx.mounted) {
+      final route = top.route;
+      if (top.ctx.mounted && route != null && route.isActive) {
+        Navigator.of(top.ctx, rootNavigator: true).removeRoute(route);
+        return;
+      }
+      if (top.ctx.mounted && route == null) {
         top.ctx.popSheet();
         return;
       }
     }
+  }
+
+  static void _closeSheetEntries(
+    List<({int token, BuildContext ctx, Route<dynamic>? route})> entries,
+  ) {
+    for (final entry in entries.reversed) {
+      final route = entry.route;
+      if (entry.ctx.mounted && route != null && route.isActive) {
+        Navigator.of(entry.ctx, rootNavigator: true).removeRoute(route);
+      }
+    }
+  }
+
+  Future<void> _dispatchForSession(
+    String expectedSession,
+    PluginUiActionSpec action, {
+    Map<String, Object?>? row,
+    int depth = 0,
+  }) {
+    if (!mounted || widget.sessionId != expectedSession) {
+      return Future<void>.value();
+    }
+    return _dispatch(action, row: row, depth: depth);
   }
 
   void _popSubPage() {
@@ -546,43 +586,60 @@ class _PluginReactiveViewState extends ConsumerState<PluginReactiveView>
     final sid = widget.sessionId;
     final token = ++_sheetTokenSeq;
     final title = interpolatePluginTemplate(ref, sid, sheet.title);
-    await context.showSheet<void>(
-      title: title,
-      child: Builder(
-        builder: (sheetCtx) {
-          if (!_sheetStack.any((e) => e.token == token)) {
-            _sheetStack.add((token: token, ctx: sheetCtx));
-          }
-          return SingleChildScrollView(
-            child: _PluginTargetScope(
-              serverId: widget.serverId,
-              child: _ReactiveNode(
-                sessionId: sid,
-                node: sheet.body,
-                userBusy: _userBusy,
-                dispatch: _dispatch,
+    Future<void> dispatchScoped(
+      PluginUiActionSpec action, {
+      Map<String, Object?>? row,
+      int depth = 0,
+    }) => _dispatchForSession(sid, action, row: row, depth: depth);
+    _openSheets++;
+    try {
+      await context.showSheet<void>(
+        title: title,
+        child: Builder(
+          builder: (sheetCtx) {
+            if (!_disposed &&
+                widget.sessionId == sid &&
+                !_sheetStack.any((e) => e.token == token)) {
+              _sheetStack.add((
+                token: token,
+                ctx: sheetCtx,
+                route: ModalRoute.of(sheetCtx),
+              ));
+            }
+            return SingleChildScrollView(
+              child: _PluginTargetScope(
+                serverId: widget.serverId,
+                child: _ReactiveNode(
+                  sessionId: sid,
+                  node: sheet.body,
+                  userBusy: _userBusy,
+                  dispatch: dispatchScoped,
+                ),
+              ),
+            );
+          },
+        ),
+        actions: [
+          Btn.cancel(),
+          if (sheet.submitAction case final submit?)
+            _userBusy.listenVal(
+              (busy) => Builder(
+                builder: (ctx) => Btn.text(
+                  text: sheet.submitLabel ?? libL10n.ok,
+                  textStyle: sheet.destructive
+                      ? TextStyle(color: Theme.of(ctx).colorScheme.error)
+                      : null,
+                  onTap: busy ? null : () => unawaited(dispatchScoped(submit)),
+                ),
               ),
             ),
-          );
-        },
-      ),
-      actions: [
-        Btn.cancel(),
-        if (sheet.submitAction case final submit?)
-          _userBusy.listenVal(
-            (busy) => Builder(
-              builder: (ctx) => Btn.text(
-                text: sheet.submitLabel ?? libL10n.ok,
-                textStyle: sheet.destructive
-                    ? TextStyle(color: Theme.of(ctx).colorScheme.error)
-                    : null,
-                onTap: busy ? null : () => unawaited(_dispatch(submit)),
-              ),
-            ),
-          ),
-      ],
-    );
-    _sheetStack.removeWhere((e) => e.token == token);
+        ],
+      );
+    } finally {
+      _sheetStack.removeWhere((e) => e.token == token);
+      _openSheets = math.max(0, _openSheets - 1);
+      _disposeUserBusyIfIdle();
+    }
   }
 
   Future<void> _pushPage(String pageId) async {
@@ -590,6 +647,11 @@ class _PluginReactiveViewState extends ConsumerState<PluginReactiveView>
     if (page == null || !mounted) return;
     final sid = widget.sessionId;
     final title = interpolatePluginTemplate(ref, sid, page.title);
+    Future<void> dispatchScoped(
+      PluginUiActionSpec action, {
+      Map<String, Object?>? row,
+      int depth = 0,
+    }) => _dispatchForSession(sid, action, row: row, depth: depth);
     _pushedSubPages++;
     _configurePoll();
     try {
@@ -605,7 +667,7 @@ class _PluginReactiveViewState extends ConsumerState<PluginReactiveView>
                   sessionId: sid,
                   node: page.body,
                   userBusy: _userBusy,
-                  dispatch: _dispatch,
+                  dispatch: dispatchScoped,
                   bottomSpacing: bottomSpacing,
                 ),
               ),
@@ -616,7 +678,7 @@ class _PluginReactiveViewState extends ConsumerState<PluginReactiveView>
     } finally {
       _pushedSubPages = math.max(0, _pushedSubPages - 1);
       if (_disposed) {
-        if (_pushedSubPages == 0) _userBusy.dispose();
+        _disposeUserBusyIfIdle();
       } else {
         _configurePoll();
       }

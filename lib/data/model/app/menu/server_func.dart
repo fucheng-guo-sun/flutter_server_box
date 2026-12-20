@@ -91,24 +91,24 @@ enum ServerFuncBtn {
   ];
 
   /// Frozen integer layout after post-m021 additions so removing migrated
-  /// entries (e.g. `scheduledTasks` -> plugin `lk.cron`) drops old indices
+  /// entries (e.g. `scheduledTasks` -> plugin `serverbox.cron`) drops old indices
   /// cleanly instead of shifting later buttons.
   static const _legacyIndexNamesCurrent = <String?>[
     'terminal',
     'files',
     'container',
-    null, // process (migrated to lk.process plugin)
+    null, // process (migrated to serverbox.process plugin)
     'snippet',
-    null, // iperf (migrated to lk.iperf plugin)
-    null, // systemd (migrated to lk.services plugin)
+    null, // iperf (migrated to serverbox.iperf plugin)
+    null, // systemd (migrated to serverbox.services plugin)
     'portForward',
     'power',
-    null, // users (migrated to lk.users plugin)
-    null, // scheduledTasks (migrated to lk.cron plugin)
+    null, // users (migrated to serverbox.users plugin)
+    null, // scheduledTasks (migrated to serverbox.cron plugin)
     'remoteDesktop',
-    null, // firewall (migrated to lk.firewall plugin)
-    null, // storage (migrated to lk.storage plugin)
-    null, // shares (migrated to lk.shares plugin)
+    null, // firewall (migrated to serverbox.firewall plugin)
+    null, // storage (migrated to serverbox.storage plugin)
+    null, // shares (migrated to serverbox.shares plugin)
   ];
 
   static const _storedLayoutKey = 'layout';

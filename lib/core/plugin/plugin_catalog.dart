@@ -293,10 +293,16 @@ final class PluginCatalog {
   /// keep [initialUri] so relative filenames resolve back through the release
   /// endpoint instead of dropping SAS query parameters.
   static Uri resolveBaseUri(Uri initialUri, Uri finalUri) {
+    final initScheme = initialUri.scheme.toLowerCase();
+    final finalScheme = finalUri.scheme.toLowerCase();
+    final isHttpToHttps = initScheme == 'http' && finalScheme == 'https';
+    final schemeOk = finalScheme == initScheme || isHttpToHttps;
+    final portOk =
+        finalUri.port == initialUri.port ||
+        (isHttpToHttps && initialUri.port == 80 && finalUri.port == 443);
     final sameHost =
-        finalUri.host.toLowerCase() == initialUri.host.toLowerCase() &&
-        finalUri.port == initialUri.port;
-    if (sameHost && !finalUri.hasQuery) {
+        finalUri.host.toLowerCase() == initialUri.host.toLowerCase() && portOk;
+    if (sameHost && schemeOk && !finalUri.hasQuery) {
       return finalUri;
     }
     return initialUri;

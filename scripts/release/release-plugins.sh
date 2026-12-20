@@ -30,7 +30,7 @@ set -euo pipefail
 
 CALLER_PWD="$(pwd)"
 SCRIPT_PATH="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/$(basename "${BASH_SOURCE[0]}")"
-REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd -P)"
 
 # Immediately unexport any injected secrets so child processes (`rustup`,
 # `cargo` build scripts / proc-macros, `gh`) never inherit them unless scoped.
@@ -53,7 +53,7 @@ usage() {
   cat <<'EOF'
 Usage: scripts/release/release-plugins.sh [options]
   --tag <tag>         Archive release tag (default: plugins-vYYYY.MM.DD)
-  --out-dir <dir>     Write built artifacts into <dir> and keep them
+  --out-dir <dir>     Write built artifacts into <dir> (must be inside repo root) and keep them
   --r2-item <name>    1Password item for Cloudflare R2 (default: serverbox-r2)
   --skip-r2           Skip Cloudflare R2 upload
   --skip-gh           Skip GitHub Releases upload
@@ -102,7 +102,6 @@ require_cmd() {
 }
 
 require_cmd python3
-require_cmd rustup
 require_cmd shasum
 if [ "$SIGN" -eq 1 ]; then
   require_cmd openssl
@@ -119,8 +118,8 @@ fi
 
 # Run preflight Git / GitHub checks BEFORE invoking 1Password or compiling.
 if [ "${SBM_RELEASE_IN_OP:-0}" != "1" ] && [ "$DRY_RUN" -eq 0 ] && [ "$SKIP_GH" -eq 0 ]; then
-  if [ -n "$(git status --porcelain -- plugins crates/sbm_plugin_sdk)" ]; then
-    echo "Uncommitted changes under plugins/ or crates/sbm_plugin_sdk/; commit before publishing." >&2
+  if [ -n "$(git status --porcelain -- plugins crates/sbm_plugin_sdk crates/sbm_app_runtime/wit)" ]; then
+    echo "Uncommitted changes under plugins/, crates/sbm_plugin_sdk/, or crates/sbm_app_runtime/wit/; commit before publishing." >&2
     exit 1
   fi
   if [ -z "$(git branch -r --contains HEAD)" ]; then
@@ -177,24 +176,30 @@ if [ "$NEED_OP" -eq 1 ]; then
 fi
 
 if [ -z "$OUT_DIR" ]; then
-  OUT_DIR="$(mktemp -d "${TMPDIR:-/tmp}/serverbox-plugins-release.XXXXXX")"
+  OUT_DIR="$(mktemp -d "$REPO_ROOT/.release-plugins.XXXXXX")"
   trap 'rm -rf "$OUT_DIR"' EXIT
   trap 'exit 130' INT
   trap 'exit 143' TERM
 else
+  OUT_DIR="$(python3 -c 'import os, sys; print(os.path.realpath(sys.argv[1]))' "$OUT_DIR")"
+  case "$OUT_DIR" in
+    "$REPO_ROOT"|"$REPO_ROOT"/*) ;;
+    *)
+      echo "--out-dir ($OUT_DIR) must reside inside repository root ($REPO_ROOT) for --docker builds." >&2
+      exit 1
+      ;;
+  esac
   mkdir -p "$OUT_DIR"
 fi
 
-# Resolve pinned Rust toolchain and ensure wasm32-wasip2 target is installed.
+require_cmd docker
 RUST_TOOLCHAIN="$(sed -n -E 's/^[[:space:]]*channel[[:space:]]*=[[:space:]]*"([^"]+)".*/\1/p' \
   crates/sbm_ffi/rust-toolchain.toml)"
 [ -n "$RUST_TOOLCHAIN" ] || { echo "Could not read pinned Rust toolchain" >&2; exit 1; }
-rustup toolchain install "$RUST_TOOLCHAIN" --profile minimal --no-self-update
-rustup target add --toolchain "$RUST_TOOLCHAIN" wasm32-wasip2
 
 shopt -s nullglob
 
-build_args=(--out-dir "$OUT_DIR" --toolchain "$RUST_TOOLCHAIN")
+build_args=(--docker --out-dir "$OUT_DIR" --toolchain "$RUST_TOOLCHAIN")
 if [ "$SIGN" -eq 1 ]; then
   build_args+=(--sign)
   # Pass signing key ONLY to plugin-dev.py (which strips it before invoking cargo).
@@ -228,7 +233,7 @@ if [ "$SKIP_GH" -eq 0 ]; then
 Official first-party ServerBox Wasm plugins (\`.fsba\`).
 
 Primary CDN catalog: \`https://serverbox.lollipopkit.com/plugins/index.json\`
-Fallback catalog: \`https://github.com/lollipopkit/flutter_server_box/releases/download/plugins-latest/index.json\`
+Fallback catalog: \`https://github.com/lollipopkit/ServerBox/releases/download/plugins-latest/index.json\`
 
 \`\`\`sh
 shasum -a 256 -c SHA256SUMS
@@ -282,6 +287,10 @@ fi
 
 if [ "$SKIP_R2" -eq 0 ]; then
   endpoint="https://${R2_ACCOUNT_ID}.r2.cloudflarestorage.com"
+  pkg_cache_control="public, max-age=31536000, immutable"
+  if [ "$OVERWRITE" -eq 1 ]; then
+    pkg_cache_control="public, max-age=300"
+  fi
   if command -v rclone >/dev/null 2>&1; then
     (
       export RCLONE_CONFIG_R2_TYPE=s3
@@ -297,7 +306,7 @@ if [ "$SKIP_R2" -eq 0 ]; then
           --config /dev/null \
           --s3-no-check-bucket \
           --header-upload "Content-Type: application/gzip" \
-          --header-upload "Cache-Control: public, max-age=31536000, immutable"
+          --header-upload "Cache-Control: ${pkg_cache_control}"
       done
       rclone copyto "$OUT_DIR/SHA256SUMS" "r2:${R2_BUCKET}/plugins/SHA256SUMS" \
         --config /dev/null \
@@ -323,7 +332,7 @@ if [ "$SKIP_R2" -eq 0 ]; then
         aws s3 cp "$pkg" "s3://${R2_BUCKET}/plugins/${name}" \
           --endpoint-url "$endpoint" \
           --content-type "application/gzip" \
-          --cache-control "public, max-age=31536000, immutable"
+          --cache-control "$pkg_cache_control"
       done
       aws s3 cp "$OUT_DIR/SHA256SUMS" "s3://${R2_BUCKET}/plugins/SHA256SUMS" \
         --endpoint-url "$endpoint" \
@@ -337,6 +346,9 @@ if [ "$SKIP_R2" -eq 0 ]; then
   fi
   unset R2_ACCESS_KEY_ID R2_SECRET_ACCESS_KEY
   echo "[r2] Published ${#pkgs[@]} plugins + index.json to ${R2_BUCKET}/plugins/"
+  if [ "$OVERWRITE" -eq 1 ]; then
+    echo "[r2] Warning: --overwrite was used; purge previously cached immutable .fsba URLs on the CDN edge if replacing an existing version." >&2
+  fi
 fi
 
 if [ "$KEEP_OUT_DIR" -eq 1 ]; then

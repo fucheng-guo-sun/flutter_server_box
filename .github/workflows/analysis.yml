@@ -513,6 +513,8 @@ jobs:
         if: matrix.part == 'tests (Windows)' && steps.plan.outputs.skip != 'true'
         run: |
           cargo test -p sbm_parser -p sbm_native -p sbm_fs --no-fail-fast
+          # Windows runners skip `build-bundled --docker`, so skip integration
+          # tests that expect `assets/plugins/*.fsba` (covered on Linux).
           cargo test -p server_box_monitor --lib --bins --no-fail-fast
 
       - name: Verify WIT copies stay in sync

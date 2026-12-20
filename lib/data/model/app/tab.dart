@@ -17,7 +17,7 @@ enum AppTab {
   monitor;
 
   /// Frozen integer layout for legacy stored tab indices so retiring a tab
-  /// (e.g. `benchmark` -> `lk.benchmark` plugin, `monitorSettings`) resolves
+  /// (e.g. `benchmark` -> `serverbox.benchmark` plugin, `monitorSettings`) resolves
   /// to null instead of shifting later tabs.
   // TODO(migration): drop once no stored tab order can still hold integers.
   static const _legacyIndexTabs = <AppTab?>[
@@ -26,7 +26,7 @@ enum AppTab {
     file,
     snippet,
     agent,
-    null, // 5: benchmark (migrated to lk.benchmark plugin)
+    null, // 5: benchmark (migrated to serverbox.benchmark plugin)
     remoteDesktop,
     null, // 7: monitorSettings (retired)
     workspace,

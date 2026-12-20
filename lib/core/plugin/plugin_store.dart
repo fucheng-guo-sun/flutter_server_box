@@ -5,6 +5,7 @@ import 'dart:isolate';
 import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart';
+import 'package:fl_lib/fl_lib.dart' show Loggers;
 
 /// Thrown when a plugin's store exceeds [PluginStore.maxStoreBytes] or
 /// [PluginStore.maxValueBytes].
@@ -282,15 +283,51 @@ final class PluginStore {
     }
     final file = _fileFor(pluginId, scopeHash);
     try {
+      final stat = await file.stat();
+      if (stat.type == FileSystemEntityType.notFound) {
+        return _putCache(slot, <String, Map<String, _StoredValue>>{});
+      }
+      if (stat.size > maxEncodedBytes) {
+        Loggers.app.warning(
+          'Plugin store exceeds limit ($pluginId: ${stat.size} > $maxEncodedBytes); moving aside before reset',
+        );
+        await _moveCorruptFileAside(file);
+        return _putCache(slot, <String, Map<String, _StoredValue>>{});
+      }
       final raw = await file.readAsBytes();
       final buckets = raw.length >= _isolateEncodeThresholdBytes
           ? await _decodeInIsolate(raw)
           : _decodeBuckets(raw);
       return _putCache(slot, buckets);
-    } on FormatException {
+    } on FormatException catch (e, s) {
+      Loggers.app.warning('Corrupt plugin store ($pluginId); moving aside before reset', e, s);
+      await _moveCorruptFileAside(file);
       return _putCache(slot, <String, Map<String, _StoredValue>>{});
     } on PathNotFoundException {
       return _putCache(slot, <String, Map<String, _StoredValue>>{});
+    }
+  }
+
+  Future<void> _moveCorruptFileAside(File file) async {
+    final backupPath = '${file.path}.corrupt';
+    try {
+      await file.rename(backupPath);
+      if (Platform.isLinux || Platform.isMacOS) {
+        await _restrictMode(backupPath);
+      }
+    } catch (e, s) {
+      Loggers.app.warning('Failed to move corrupt plugin store ${file.path}', e, s);
+    }
+  }
+
+  Future<void> _restrictMode(String path) async {
+    try {
+      final res = await Process.run('chmod', ['600', path]);
+      if (res.exitCode != 0) {
+        Loggers.app.warning('chmod 600 failed for $path: ${res.stderr}');
+      }
+    } catch (e, s) {
+      Loggers.app.warning('Failed to chmod plugin store $path', e, s);
     }
   }
 
@@ -388,6 +425,10 @@ final class PluginStore {
     final seq = _tmpSeq++;
     final tmp = File('${file.path}.$pid.$seq.part');
     try {
+      await tmp.create(exclusive: true);
+      if (Platform.isLinux || Platform.isMacOS) {
+        await _restrictMode(tmp.path);
+      }
       await tmp.writeAsBytes(encoded, flush: true);
       await tmp.rename(file.path);
     } catch (_) {

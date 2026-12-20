@@ -2279,8 +2279,10 @@ final class PluginService {
   /// `fish`, where backslashes inside single quotes are escape characters):
   /// - On iOS local `IulExec` (which forbids `entry != null`): invokes `exec.run` directly.
   /// - Explicit [stdinText] (including empty `""` from `Some(b"")`): passes
-  ///   base64-encoded [script] as `$1` so inner `sh` preserves stdin verbatim
-  ///   without feeding script lines into commands that read stdin.
+  ///   base64-encoded [script] as `$1` (or on line 1 of stdin when encoded
+  ///   length exceeds 65536 bytes to stay under `exec_session::wrap`'s argv
+  ///   limit) so inner POSIX `sh` preserves remaining stdin verbatim and stays
+  ///   single-line for `fish`/`csh`/`tcsh` login shells.
   /// - No stdin (`stdinText == null`): streams [script] via `entry: 'sh'`.
   static Future<ExecResult> _runPosixSh(
     CommandExec exec,
@@ -2309,6 +2311,15 @@ final class PluginService {
       );
     }
     final b64 = base64Encode(utf8.encode(script));
+    if (b64.length > 65536) {
+      return exec.run(
+        'sh -c \'IFS= read -r _sbm_b && _sbm_s=\$(printf %s "\$_sbm_b" | base64 -d) && unset _sbm_b && eval "\$_sbm_s"\'',
+        stdin: '$b64\n$stdinText',
+        onStdout: onStdout,
+        onStderr: onStderr,
+        cancel: cancel,
+      );
+    }
     return exec.run(
       'sh -c \'eval "\$(printf %s "\$1" | base64 -d)"\' _ $b64',
       stdin: stdinText,
@@ -2909,6 +2920,7 @@ final class PluginService {
           .timeout(timeout);
       if (cancel?.isCancelled == true) {
         cancelToken.cancel('cancelled');
+        await _abortResponseStream(resp.data);
         return const ffi.PluginHostReply.cancelled();
       }
       final status = resp.statusCode ?? 0;
@@ -2922,6 +2934,7 @@ final class PluginService {
           rawContentLength == null ? null : int.tryParse(rawContentLength.trim());
       if (!bodyless && parsedLength != null && parsedLength > _maxHttpBodyBytes) {
         cancelToken.cancel('tooLarge');
+        await _abortResponseStream(resp.data);
         return const ffi.PluginHostReply.unavailable(detail: 'tooLarge');
       }
       final stream = resp.data?.stream;

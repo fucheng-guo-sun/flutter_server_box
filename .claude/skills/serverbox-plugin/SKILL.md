@@ -11,7 +11,7 @@ A ServerBox plugin is a WebAssembly Component Model package (`.fsba`, gzipped ta
 my-plugin/
   manifest.json      required — metadata, permissions, os, cardSlot
   Cargo.toml         standalone crate (`crate-type = ["cdylib", "rlib"]`)
-  wit/my_plugin.wit  imports `sbm:app/imports@0.1.0`, exports `sbm:app/ui@0.1.0` (+ optional `probes`/`hooks`/`api`/`jobs`)
+  wit/my_plugin.wit  imports only needed `sbm:app/*@0.1.0` interfaces, exports `sbm:app/ui@0.1.0` (+ optional `probes`/`hooks`/`api`/`jobs`)
   src/lib.rs         plugin logic + `sbm_plugin_sdk` declarative UI
   backend.wasm       built artifact packaged into `.fsba`
 ```
@@ -32,9 +32,9 @@ Worked first-party examples live in `plugins/` (`sensors`, `services`, `process`
 - `name`: 1–24 chars `[a-z][a-z0-9_]*`. Stable plugin ID is `<publisher>.<name>`.
 - `api`: `2`, `kind`: `"wasm"`.
 - `title` / `description`: string or locale map (`{"en": "...", "zh": "..."}`).
-- `glyph` / `tone`: Material icon key and semantic palette tone (`teal`, `sky`, `amber`, `green`, `purple`, `red`, etc.).
+- `glyph` / `tone`: Material icon key and Monitor-allowlisted palette tone (`berry`, `soft`, `ink`, `sky`, `teal`, `violet`, `amber`, `leaf`, `pale`, `bright`, `mist`).
 - `os`: optional list (`linux`, `macos`/`darwin`, `windows`, `freebsd`, `bsd`, `other`); empty = all OSes (WIT `sbm:app/types.os` uses `darwin`).
-- `hosts`: optional list (`"app"`, `"monitor"`). Built-in `plugins/*` declare `["app", "monitor"]`; Monitor desk apps under `monitor/apps/*` declare `["monitor"]`. Empty or omitted keeps backward compatibility.
+- `hosts`: optional list (`"app"`, `"monitor"`). Built-in `plugins/*` declare `["app", "monitor"]`; Monitor desk apps under `monitor/apps/*` declare `["monitor"]`. Empty or omitted keeps backward compatibility (requires Monitor >= 0.6.0 when `hosts` or `cardSlot` is present).
 - `cardSlot`: optional host card slot where `ui.card` blends inline on `ServerDetailPage`:
   - `"compute"`, `"storage"`, `"network"`, `"hardware"`, `"system"` — embeds inline inside that native server detail card (users can still override per plugin to `inline`, `card`, or `hidden`).
   - `"card"` or omitted — renders as a standalone card on `ServerDetailPage`.
@@ -60,7 +60,7 @@ Do not duplicate `app.wit` by hand; pass both the shared WIT directory and your 
 
 ### 3. Build native declarative UI with `sbm_plugin_sdk`
 
-Depend on `sbm_plugin_sdk` (zero host crate dependencies) so the plugin renders natively with Flutter (`fl_lib` / Bento cards / full-page slivers) and Monitor's `desk/lk` UI:
+Depend on `sbm_plugin_sdk` (zero host crate dependencies) so the plugin renders natively with Flutter (`fl_lib` cards / full-page slivers) and Monitor's `desk/lk` UI:
 
 - **`ui.spec()` -> `UiSpec` JSON**: declares `initial_state`, `derived` (0 ms client-side `Search`/`FilterEq`/`Sort`/`Count`/`Sum`/`FindBy` DAG), `root` (`UiNode` tree), named `sheets`, `pages`, `header_actions`, `fab`, `init_action`, `refresh_action`, and optional `poll` (`UiPollSpec { interval_ms, action }`).
 - **`ui.action(action_id, payload)` -> `UiActionResult` JSON**: executes remote server/store mutations and returns a sparse `patch` + optional `effects` (`Toast`, `OpenSheet`, `CloseSheet`, `PushPage`, `PopPage`, `Copy`, `Trigger`, `RunJob`).
@@ -104,7 +104,7 @@ For first-party bundled plugins inside `plugins/`:
 3. Rebuild all bundled `.fsba` assets into `assets/plugins/`:
 
 ```sh
-python3 scripts/plugin-dev.py build-bundled
+python3 scripts/plugin-dev.py build-bundled --docker
 ```
 
 ## Reference

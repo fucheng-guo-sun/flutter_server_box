@@ -40,14 +40,6 @@ if [ -z "$version" ]; then
   exit 1
 fi
 
-# The digest is taken over the script itself, never over the encoding: it is
-# what identifies the program a server is asked to run.
-if command -v sha256sum >/dev/null 2>&1; then
-  digest="$(sha256sum "$tmp" | cut -d' ' -f1)"
-else
-  digest="$(shasum -a 256 "$tmp" | cut -d' ' -f1)"
-fi
-
 # Encoded rather than copied. App Store validation reads a bundled `.sh` as a
 # nested code object and refuses the upload for it being unsigned — see
 # `plugins/benchmark/assets/yabs.b64`. `openssl` rather than `base64`, whose

@@ -3,7 +3,7 @@ title: App MCP
 description: Reach every server ServerBox knows from an MCP client, with the same tools and token model as the Monitor
 ---
 
-The app serves the same MCP server as the [Monitor](/development/monitor-agent/#api-tokens-and-mcp), for every server it reaches: the tools, their answers, the token format and the scopes are shared. Each tool that is about a server takes a `host` argument, an id from `list`.
+The app serves the same MCP server as the [Monitor](/docs/advanced/monitor-agent/#api-tokens-and-mcp), for every server it reaches: the tools, their answers, the token format and the scopes are shared. Each tool that is about a server takes a `host` argument, an id from `list`.
 
 ## Setup
 

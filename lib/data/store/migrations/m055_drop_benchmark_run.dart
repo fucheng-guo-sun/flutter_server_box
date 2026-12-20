@@ -4,7 +4,7 @@ import 'package:server_box/data/store/migrations/m054_cloudflare_node.dart';
 import 'package:server_box/data/store/schema.dart';
 
 /// Drops `benchmark_run` and its retired sync/tombstone rows now that
-/// benchmarks live in the `lk.benchmark` plugin.
+/// benchmarks live in the `serverbox.benchmark` plugin.
 ///
 /// Idempotent by construction: every statement uses `IF EXISTS` or `DELETE`.
 class DropBenchmarkRunMigration extends SchemaMigration {

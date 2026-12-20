@@ -26,7 +26,7 @@ use crate::utils::lock::RwLockExt;
 /// Flutter App.
 pub const PLUGIN_CATALOG_URL: &str = "https://serverbox.lollipopkit.com/plugins/index.json";
 /// Fallback GitHub Releases index when the primary CDN endpoint is unreachable.
-pub const PLUGIN_CATALOG_FALLBACK_URL: &str = "https://github.com/lollipopkit/flutter_server_box/releases/download/plugins-latest/index.json";
+pub const PLUGIN_CATALOG_FALLBACK_URL: &str = "https://github.com/lollipopkit/ServerBox/releases/download/plugins-latest/index.json";
 pub const MAX_PLUGIN_INDEX_BYTES: usize = 2 * 1024 * 1024;
 pub const MAX_PLUGIN_PACKAGE_BYTES: usize = 8 * 1024 * 1024;
 pub const MAX_PLUGIN_CATALOG_TOTAL_BYTES: usize = 64 * 1024 * 1024;

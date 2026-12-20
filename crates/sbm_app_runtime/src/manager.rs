@@ -17,7 +17,10 @@ use wasmtime::Engine;
 use crate::engine::{atomic_write_unique, remove_cached_component, shared_engine};
 use crate::hooks::{HookEvent, HookKind};
 use crate::metrics::MetricStore;
-use crate::package::{LoadedPackage, Manifest, PackageError, load_dev_dir, load_fsba};
+use crate::package::{
+    LoadedPackage, MAX_PACKAGE_BYTES, Manifest, PackageError, load_dev_dir, load_fsba, read_bounded,
+    read_file_bounded,
+};
 use crate::probes::{
     ProbeDef, ProbePlan, ProbeResult, ProbeScheduler, RegisteredPluginProbes, validate_probe_defs,
 };
@@ -25,7 +28,54 @@ use crate::runtime::{
     AppError, AppHost, ComponentBackend, ExportKind, ExportedMethod, InvokeError, PureSpecHost,
 };
 
-static ARCHIVE_SEQ: AtomicU64 = AtomicU64::new(1);
+static ARCHIVE_NONCE: AtomicU64 = AtomicU64::new(1);
+
+fn write_package_archive(
+    dir: &Path,
+    id: &str,
+    bytes: &[u8],
+) -> Result<(PathBuf, bool), std::io::Error> {
+    use std::io::Write;
+
+    std::fs::create_dir_all(dir)?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let _ = std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o700));
+    }
+
+    let full_digest = blake3::hash(bytes).to_hex();
+    let short = &full_digest[..32];
+    let mut candidate = dir.join(format!("{id}-{short}.fsba"));
+    loop {
+        let mut opts = std::fs::OpenOptions::new();
+        opts.write(true).create_new(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            opts.mode(0o600);
+        }
+        match opts.open(&candidate) {
+            Ok(mut f) => {
+                if let Err(e) = f.write_all(bytes).and_then(|()| f.sync_all()) {
+                    let _ = std::fs::remove_file(&candidate);
+                    return Err(e);
+                }
+                return Ok((candidate, true));
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
+                if let Ok(existing) = read_bounded(&candidate, MAX_PACKAGE_BYTES, true)
+                    && blake3::hash(&existing).to_hex() == full_digest
+                {
+                    return Ok((candidate, false));
+                }
+                let seq = ARCHIVE_NONCE.fetch_add(1, Ordering::Relaxed);
+                candidate = dir.join(format!("{id}-{short}-{seq}.fsba"));
+            }
+            Err(e) => return Err(e),
+        }
+    }
+}
 
 /// Aborts a spawned helper task when dropped.
 pub struct AbortOnDrop(pub Option<tokio::task::JoinHandle<()>>);
@@ -118,11 +168,9 @@ fn file_fingerprint(path: &Path) -> Option<(u64, u128)> {
 /// Reads an installed `.fsba` file and captures its `(len, mtime_ns)` from the
 /// same open file descriptor so validation and fingerprinting have no TOCTOU gap.
 fn read_fsba_with_fingerprint(path: &Path) -> Result<(LoadedPackage, Option<(u64, u128)>), PackageError> {
-    use std::io::Read;
-    let mut file = std::fs::File::open(path)?;
+    let file = std::fs::File::open(path)?;
     let fp = file.metadata().ok().and_then(|m| metadata_fingerprint(&m));
-    let mut bytes = Vec::new();
-    file.read_to_end(&mut bytes)?;
+    let bytes = read_file_bounded(file, MAX_PACKAGE_BYTES)?;
     let pkg = load_fsba(&bytes)?;
     Ok((pkg, fp))
 }
@@ -341,7 +389,7 @@ impl LazyBackend {
         }
         let pkg = match &self.source {
             PluginSource::Installed { file } => {
-                let bytes = std::fs::read(file)?;
+                let bytes = read_bounded(file, MAX_PACKAGE_BYTES, true)?;
                 load_fsba(&bytes)?
             }
             PluginSource::DevDir { dir } => load_dev_dir(dir)?,
@@ -639,7 +687,17 @@ impl PluginManager {
 
     fn restore_from_disk(&self) {
         let Ok(raw) = std::fs::read(self.registry_path()) else { return };
-        let Ok(disk) = serde_json::from_slice::<RegistryDisk>(&raw) else { return };
+        let disk = match serde_json::from_slice::<RegistryDisk>(&raw) {
+            Ok(disk) => disk,
+            Err(err) => {
+                eprintln!("[sbm_app_runtime] corrupt registry.json; moving aside before reset: {err}");
+                let _ = std::fs::rename(
+                    self.registry_path(),
+                    self.root.join("registry.json.corrupt"),
+                );
+                return;
+            }
+        };
 
         let mut eager_records = Vec::new();
         let cache_dir = self.cache_dir();
@@ -1078,16 +1136,14 @@ impl PluginManager {
         .map_err(ManagerError::Compile)?;
         Self::check_import_permissions(&backend, &pkg.manifest.permissions)?;
 
-        // Write to an installation-unique archive filename so concurrent
-        // installs or removals of the same ID can never clobber or unlink each
-        // other's backing file.
-        let seq = ARCHIVE_SEQ.fetch_add(1, Ordering::Relaxed);
-        let short_digest = &pkg.content_digest[..pkg.content_digest.len().min(12)];
-        let pkg_path = self.packages_dir().join(format!("{id}-{short_digest}-{seq}.fsba"));
-        atomic_write_unique(&pkg_path, bytes)?;
+        // Serialize archive creation, commit, and rollback under `commit_lock`
+        // so concurrent installs or removals can never race on a shared
+        // content-addressed `.fsba` path.
+        let _commit_guard = self.commit_lock.lock().unwrap_or_else(|e| e.into_inner());
+        let (pkg_path, created_pkg) = write_package_archive(&self.packages_dir(), &id, bytes)?;
         let file_fp = file_fingerprint(&pkg_path);
 
-        match self.commit_install(
+        match self.commit_install_locked(
             pkg,
             PluginSource::Installed { file: pkg_path.clone() },
             file_fp,
@@ -1098,11 +1154,14 @@ impl PluginManager {
             initial_enabled,
         ) {
             Ok((snapshot, was_existing)) => {
+                drop(_commit_guard);
                 self.emit_post_commit(&snapshot, was_existing);
                 Ok(snapshot)
             }
             Err(e) => {
-                let _ = std::fs::remove_file(&pkg_path);
+                if created_pkg {
+                    let _ = std::fs::remove_file(&pkg_path);
+                }
                 Err(e)
             }
         }
@@ -1321,6 +1380,30 @@ impl PluginManager {
         initial_enabled: Option<bool>,
     ) -> Result<(PluginSnapshot, bool), ManagerError> {
         let _commit_guard = self.commit_lock.lock().unwrap_or_else(|e| e.into_inner());
+        self.commit_install_locked(
+            pkg,
+            source,
+            file_fp,
+            backend,
+            locale,
+            approve_permissions,
+            pre_approved_permissions,
+            initial_enabled,
+        )
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn commit_install_locked(
+        &self,
+        pkg: LoadedPackage,
+        source: PluginSource,
+        file_fp: Option<(u64, u128)>,
+        backend: Arc<ComponentBackend>,
+        locale: &str,
+        approve_permissions: bool,
+        pre_approved_permissions: Option<&[String]>,
+        initial_enabled: Option<bool>,
+    ) -> Result<(PluginSnapshot, bool), ManagerError> {
         let id = pkg.manifest.id();
         let (records, generation, enabled, approved_permissions) = {
             let st = self.state.lock().unwrap_or_else(|e| e.into_inner());
@@ -1741,18 +1824,46 @@ impl PluginManager {
             let mut st = self.state.lock().unwrap_or_else(|e| e.into_inner());
             let unresolved = st.unresolved.remove(id);
             if !is_live {
+                let evict = unresolved.as_ref().and_then(|u| {
+                    let digest = u.record.cached_meta.as_ref()?.wasm_digest.clone();
+                    if st.plugins.values().any(|p| p.wasm_digest == digest)
+                        || st
+                            .unresolved
+                            .values()
+                            .any(|other| other.record.cached_meta.as_ref().map(|m| m.wasm_digest.as_str()) == Some(digest.as_str()))
+                    {
+                        None
+                    } else {
+                        Some(digest)
+                    }
+                });
+                drop(st);
+                self.metrics.remove_plugin(id);
+                self.probe_scheduler
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .remove_plugin(id);
+                if let Some(digest) = evict {
+                    remove_cached_component(&digest, &self.cache_dir());
+                }
                 if let Some(u) = unresolved
                     && let PluginSource::Installed { file } = u.record.source
                 {
                     let _ = std::fs::remove_file(file);
                 }
+                let _ = self.events.send(PluginEvent::Removed { id: id.to_string() });
                 return Ok(());
             }
             let removed = st
                 .plugins
                 .remove(id)
                 .ok_or_else(|| ManagerError::NotFound(id.to_string()))?;
-            let evict = if st.plugins.values().any(|p| p.wasm_digest == removed.wasm_digest) {
+            let evict = if st.plugins.values().any(|p| p.wasm_digest == removed.wasm_digest)
+                || st.unresolved.values().any(|u| {
+                    u.record.cached_meta.as_ref().map(|m| m.wasm_digest.as_str())
+                        == Some(removed.wasm_digest.as_str())
+                })
+            {
                 None
             } else {
                 Some(removed.wasm_digest.clone())
@@ -2139,7 +2250,13 @@ impl PluginManager {
                     // re-enabling or a later tick retries discovery. Cache
                     // `Vec::new()` only for deterministic spec validation errors.
                     let discovered = match backend.probe_spec(Vec::new(), host, Some(cancel_rx)).await {
-                        Ok(raw) => Some(validate_probe_defs(&raw).unwrap_or_default()),
+                        Ok(raw) => Some(match validate_probe_defs(&raw) {
+                            Ok(defs) => defs,
+                            Err(err) => {
+                                eprintln!("[sbm_app_runtime] invalid probe_spec for {id}: {err}");
+                                Vec::new()
+                            }
+                        }),
                         Err(_) => None,
                     };
                     (id, reg_id, generation, discovered)
@@ -2369,4 +2486,56 @@ fn preview_of(pkg: &LoadedPackage, locale: &str) -> PackagePreview {
 pub enum InvokeFailure {
     Manager(ManagerError),
     Invoke(InvokeError),
+}
+
+#[cfg(test)]
+mod archive_safety_tests {
+    use super::*;
+
+    #[test]
+    fn write_package_archive_never_overwrites_or_loses_existing_bytes() {
+        let dir = tempfile::tempdir().unwrap();
+        let pkg_a = b"package-bytes-with-sig-a";
+        let (path_a, created_a) = write_package_archive(dir.path(), "example.demo", pkg_a).unwrap();
+        assert!(created_a);
+
+        // Identical bytes after restart reuse existing path with created=false so
+        // a later commit failure will never delete the live archive.
+        let (path_a2, created_a2) = write_package_archive(dir.path(), "example.demo", pkg_a).unwrap();
+        assert_eq!(path_a, path_a2);
+        assert!(!created_a2);
+        assert_eq!(std::fs::read(&path_a).unwrap(), pkg_a);
+
+        // Different bytes (e.g. changed SIGNATURE or ui/*) get a distinct path.
+        let pkg_b = b"package-bytes-with-sig-b";
+        let (path_b, created_b) = write_package_archive(dir.path(), "example.demo", pkg_b).unwrap();
+        assert!(created_b);
+        assert_ne!(path_a, path_b);
+        assert_eq!(std::fs::read(&path_a).unwrap(), pkg_a);
+        assert_eq!(std::fs::read(&path_b).unwrap(), pkg_b);
+    }
+
+    #[test]
+    fn restore_from_disk_backs_up_corrupt_registry() {
+        let dir = tempfile::tempdir().unwrap();
+        let reg = dir.path().join("registry.json");
+        std::fs::write(&reg, b"{not valid json").unwrap();
+        let mgr = PluginManager::new(dir.path().to_path_buf()).unwrap();
+        assert!(mgr.list("en").is_empty());
+        assert_eq!(
+            std::fs::read(dir.path().join("registry.json.corrupt")).unwrap(),
+            b"{not valid json"
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn load_dev_dir_rejects_symlinks() {
+        let dir = tempfile::tempdir().unwrap();
+        let real = dir.path().join("real.json");
+        std::fs::write(&real, b"{}").unwrap();
+        std::os::unix::fs::symlink(&real, dir.path().join("manifest.json")).unwrap();
+        let err = load_dev_dir(dir.path()).unwrap_err();
+        assert!(matches!(err, PackageError::UnsafePath(_)));
+    }
 }

@@ -55,6 +55,7 @@ app.*.map.json
 # TODO: remove with the old plaintext signing files.
 /android/app/app.key
 /release
+/.release-plugins.*
 test.dart
 
 # Keep generated l10n files

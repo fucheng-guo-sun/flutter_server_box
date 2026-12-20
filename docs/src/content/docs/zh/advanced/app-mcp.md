@@ -3,7 +3,7 @@ title: App MCP
 description: 通过 MCP client 访问 ServerBox 管理的所有服务器，工具和 token 模型与 Monitor 一致
 ---
 
-App 提供的 MCP server 与 [Monitor](/zh/development/monitor-agent/#api-tokens-and-mcp) 是同一套实现，覆盖 App 能连接的每台服务器：工具、返回结构、token 格式和 scope 都相同。针对某台服务器的工具都带 `host` 参数，取值为 `list` 返回的 id。
+App 提供的 MCP server 与 [Monitor](/docs/zh/advanced/monitor-agent/#api-tokens-and-mcp) 是同一套实现，覆盖 App 能连接的每台服务器：工具、返回结构、token 格式和 scope 都相同。针对某台服务器的工具都带 `host` 参数，取值为 `list` 返回的 id。
 
 ## 设置
 

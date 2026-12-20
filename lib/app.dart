@@ -4,6 +4,7 @@ import 'package:dynamic_color/dynamic_color.dart';
 import 'package:fl_lib/fl_lib.dart';
 import 'package:fl_lib/theme.dart';
 import 'package:fl_pi_llm_ui/fl_pi_llm_ui.dart' show LlmL10nX;
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:server_box/core/app_navigator.dart';
 import 'package:server_box/core/chan.dart';
@@ -13,6 +14,7 @@ import 'package:server_box/core/motion.dart';
 import 'package:server_box/core/service/diagnostics_upload.dart';
 import 'package:server_box/core/ssh_discovery/sources.dart';
 import 'package:server_box/core/ssh_discovery/ssh_discovery.dart';
+import 'package:server_box/data/provider/plugin/plugins.dart';
 import 'package:server_box/data/res/build_data.dart';
 import 'package:server_box/data/res/chart_palette.dart';
 import 'package:server_box/data/res/terminal.dart';
@@ -83,18 +85,32 @@ ThemeData _theme({Color? seed, Brightness? brightness}) {
   return _themeCache[key] = built;
 }
 
-class MyApp extends StatefulWidget {
+class MyApp extends ConsumerStatefulWidget {
   const MyApp({super.key});
 
   @override
-  State<MyApp> createState() => _MyAppState();
+  ConsumerState<MyApp> createState() => _MyAppState();
 }
 
-class _MyAppState extends State<MyApp> {
+class _MyAppState extends ConsumerState<MyApp> {
   late final bool _needsIntro = _IntroPage.needsIntroSync;
   late final Future<List<IntroPageBuilder>>? _introFuture =
       _needsIntro ? _IntroPage.builders : null;
   bool _transparentNavBarConfigured = false;
+  String? _lastPluginLocale;
+
+  void _syncLocale(AppLocalizations? appL10n) {
+    if (appL10n == null) return;
+    l10n = appL10n;
+    final next = appL10n.localeName;
+    if (_lastPluginLocale != null && _lastPluginLocale != next) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted || !ref.read(pluginsProvider.exists)) return;
+        unawaited(ref.read(pluginsProvider.notifier).refresh());
+      });
+    }
+    _lastPluginLocale = next;
+  }
 
   @override
   void didChangeDependencies() {
@@ -262,8 +278,7 @@ class _MyAppState extends State<MyApp> {
               builder: (context) {
                 context.setLibL10n();
                 context.setLlmL10n();
-                final appL10n = AppLocalizations.of(context);
-                if (appL10n != null) l10n = appL10n;
+                _syncLocale(AppLocalizations.of(context));
                 return _buildHomeWithWindowFrame();
               },
             )
@@ -272,8 +287,7 @@ class _MyAppState extends State<MyApp> {
               builder: (context, snapshot) {
                 context.setLibL10n();
                 context.setLlmL10n();
-                final appL10n = AppLocalizations.of(context);
-                if (appL10n != null) l10n = appL10n;
+                _syncLocale(AppLocalizations.of(context));
 
                 Widget child;
                 var hasWindowFrame = false;

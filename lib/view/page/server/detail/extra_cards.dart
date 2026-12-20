@@ -102,7 +102,7 @@ extension on _ServerDetailPageState {
     final title = l10n.filesystems;
     final meta = [
       if (flat.isNotEmpty) '${flat.length} mounts',
-      if (blocks.isNotEmpty) '${blocks.length} drives',
+      if (blocks.isNotEmpty) l10n.devicesFmt(blocks.length),
     ].join(' · ');
     final hasStorageInline = inlinePlugins.any((p) => p.id == 'serverbox.storage');
 
