@@ -18,7 +18,12 @@ import 'package:material_ui/material_ui.dart';
 /// controller this reads its position from, and a controller owned out here
 /// would be one more thing for every caller to dispose.
 class EdgeFadeScroll extends StatefulWidget {
-  const EdgeFadeScroll({super.key, required this.builder, this.fade = 32});
+  const EdgeFadeScroll({
+    super.key,
+    required this.builder,
+    this.fade = 32,
+    this.fadeColor,
+  });
 
   final Widget Function(BuildContext context, ScrollController controller)
   builder;
@@ -29,6 +34,11 @@ class EdgeFadeScroll extends StatefulWidget {
   /// enough that it is not mistaken for the row being dim.
   final double fade;
 
+  /// When non-null, draws solid-to-transparent edge overlays instead of a
+  /// `ShaderMask(BlendMode.dstIn)` so scrolling bars over an opaque card avoid
+  /// allocating an offscreen `saveLayer`.
+  final Color? fadeColor;
+
   @override
   State<EdgeFadeScroll> createState() => _EdgeFadeScrollState();
 }
@@ -36,6 +46,11 @@ class EdgeFadeScroll extends StatefulWidget {
 class _EdgeFadeScrollState extends State<EdgeFadeScroll> {
   /// Read for how much is off each end, not to scroll anything.
   final _controller = ScrollController();
+  Shader? _cachedShader;
+  Rect? _cachedRect;
+  double _cachedLeading = -1;
+  double _cachedTrailing = -1;
+  bool _cachedRtl = false;
 
   @override
   void initState() {
@@ -57,14 +72,36 @@ class _EdgeFadeScrollState extends State<EdgeFadeScroll> {
   /// The fade is as wide as what is hidden, up to [EdgeFadeScroll.fade]: a row
   /// one pixel from its end is a row at its end, and a mask that ignored that
   /// would leave the last item permanently half faded.
-  Shader _edgeFade(Rect rect, double before, double after) {
+  Shader _edgeFade(Rect rect, double before, double after, {required bool rtl}) {
+    if (rect.width <= 0) {
+      return const LinearGradient(
+        colors: [Colors.black, Colors.black],
+      ).createShader(rect);
+    }
     final fade = widget.fade;
-    final leading = (math.min(before, fade) / rect.width).clamp(0.0, 1.0);
+    // Quantize stops to ~1px increments so subpixel scroll ticks reuse the
+    // cached shader instead of allocating a new LinearGradient shader per frame.
+    final startExtent = rtl ? after : before;
+    final endExtent = rtl ? before : after;
+    final leading = (math.min(startExtent.roundToDouble(), fade) / rect.width)
+        .clamp(0.0, 1.0);
     final trailing = math.max(
       leading,
-      1 - (math.min(after, fade) / rect.width).clamp(0.0, 1.0),
+      1 -
+          (math.min(endExtent.roundToDouble(), fade) / rect.width).clamp(
+            0.0,
+            1.0,
+          ),
     );
-    return LinearGradient(
+    final cached = _cachedShader;
+    if (cached != null &&
+        _cachedRect == rect &&
+        _cachedLeading == leading &&
+        _cachedTrailing == trailing &&
+        _cachedRtl == rtl) {
+      return cached;
+    }
+    final shader = LinearGradient(
       begin: Alignment.centerLeft,
       end: Alignment.centerRight,
       colors: const [
@@ -75,6 +112,12 @@ class _EdgeFadeScrollState extends State<EdgeFadeScroll> {
       ],
       stops: [0, leading, trailing, 1],
     ).createShader(rect);
+    _cachedShader = shader;
+    _cachedRect = rect;
+    _cachedLeading = leading;
+    _cachedTrailing = trailing;
+    _cachedRtl = rtl;
+    return shader;
   }
 
   double _lastBefore = 0;
@@ -107,6 +150,7 @@ class _EdgeFadeScrollState extends State<EdgeFadeScroll> {
 
   @override
   Widget build(BuildContext context) {
+    final fadeColor = widget.fadeColor;
     // Rebuilt on scroll through the controller, and on a change of metrics
     // that no scroll caused — these rows grow and shrink with what is on
     // them, which is what decides whether there is anything off the end.
@@ -129,9 +173,59 @@ class _EdgeFadeScrollState extends State<EdgeFadeScroll> {
           // Nothing off either end: no mask at all rather than one that does
           // nothing, because the mask is a `saveLayer`.
           if (before < 0.5 && after < 0.5) return child!;
+          // An overlay gradient only masks cleanly when the background color is
+          // opaque; fall back to `ShaderMask` for transparent/translucent themes.
+          if (fadeColor != null && fadeColor.a >= 1.0) {
+            final fade = widget.fade;
+            final transparent = fadeColor.withValues(alpha: 0);
+            final leadingW = math.min(before, fade);
+            final trailingW = math.min(after, fade);
+            return Stack(
+              children: [
+                child!,
+                if (leadingW >= 0.5)
+                  PositionedDirectional(
+                    start: 0,
+                    top: 0,
+                    bottom: 0,
+                    width: leadingW,
+                    child: IgnorePointer(
+                      child: DecoratedBox(
+                        decoration: BoxDecoration(
+                          gradient: LinearGradient(
+                            begin: AlignmentDirectional.centerStart,
+                            end: AlignmentDirectional.centerEnd,
+                            colors: [fadeColor, transparent],
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                if (trailingW >= 0.5)
+                  PositionedDirectional(
+                    end: 0,
+                    top: 0,
+                    bottom: 0,
+                    width: trailingW,
+                    child: IgnorePointer(
+                      child: DecoratedBox(
+                        decoration: BoxDecoration(
+                          gradient: LinearGradient(
+                            begin: AlignmentDirectional.centerStart,
+                            end: AlignmentDirectional.centerEnd,
+                            colors: [transparent, fadeColor],
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+              ],
+            );
+          }
+          final rtl = Directionality.of(context) == TextDirection.rtl;
           return ShaderMask(
             blendMode: BlendMode.dstIn,
-            shaderCallback: (rect) => _edgeFade(rect, before, after),
+            shaderCallback: (rect) => _edgeFade(rect, before, after, rtl: rtl),
             child: child,
           );
         },

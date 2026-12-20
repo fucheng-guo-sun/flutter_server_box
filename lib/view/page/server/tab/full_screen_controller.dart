@@ -50,11 +50,10 @@ final class FullScreenController {
   void init() {
     Stores.setting.fullScreenJitter.listenable().addListener(_onBurnInChanged);
     _ensureWindow();
-    _startJitterTimer();
   }
 
   void onDependenciesChanged() {
-    _updateOffset();
+    if (_published) _updateOffset();
   }
 
   void deactivate() {
@@ -65,7 +64,7 @@ final class FullScreenController {
 
   void activate() {
     _inactive = false;
-    _startJitterTimer();
+    if (_published) _startJitterTimer();
   }
 
   bool showsAllFor(BuildContext context) =>
@@ -77,7 +76,14 @@ final class FullScreenController {
     _published = on;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!isMounted()) return;
-      if (on) barVisible.value = false;
+      if (on && _published) {
+        barVisible.value = false;
+        if (!_inactive) _startJitterTimer();
+      } else if (!on && !_published) {
+        _jitterTimer?.cancel();
+        _jitterTimer = null;
+        offset.value = Offset.zero;
+      }
       onPublish(on);
     });
   }
@@ -210,8 +216,10 @@ final class FullScreenController {
     _jitterTimer = null;
     if (!isMounted()) return;
     if (Stores.setting.fullScreenJitter.fetch()) {
-      _updateOffset();
-      if (!_inactive) _startJitterTimer();
+      if (_published) {
+        _updateOffset();
+        if (!_inactive) _startJitterTimer();
+      }
     } else {
       offset.value = Offset.zero;
     }

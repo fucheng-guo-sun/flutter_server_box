@@ -499,11 +499,18 @@ class DetailMetricPills extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
     final isCrisp = style == StatusLayoutStyle.crisp;
     final hairline = scheme.outlineVariant.withValues(alpha: 0.48);
+    final fadeColor = isCrisp
+        ? (!context.isDark
+              ? scheme.surfaceContainerLowest
+              : theme.scaffoldBackgroundColor)
+        : (CardTheme.of(context).color ?? scheme.surfaceContainerLow);
 
     return EdgeFadeScroll(
+      fadeColor: fadeColor,
       builder: (_, controller) => SingleChildScrollView(
         controller: controller,
         scrollDirection: Axis.horizontal,

@@ -620,9 +620,6 @@ extension on _ServerDetailPageState {
       granted: srv.agentAccess,
     ).shell;
     final hasProcessInline = inlinePlugins.any((p) => p.id == 'serverbox.process');
-    final procSummary = hasProcessInline
-        ? readProcessSummary(ref, srv.spi.id)
-        : null;
     // When `serverbox.process` is placed inline on a host with shell access, the
     // native Process header already displays its MetricStore summary and taps
     // directly into `serverbox.process` — omit the duplicate inline row consistently
@@ -632,11 +629,16 @@ extension on _ServerDetailPageState {
         ? inlinePlugins.where((p) => p.id != 'serverbox.process').toList()
         : inlinePlugins;
     return [
-      _topProcsTable(
-        srv,
-        standalone: standalone,
-        meta: procSummary?.badgeText(context.l10n),
-      ),
+      if (hasProcessInline)
+        Consumer(
+          builder: (ctx, procRef, _) => _topProcsTable(
+            srv,
+            standalone: standalone,
+            meta: readProcessSummary(procRef, srv.spi.id)?.badgeText(ctx.l10n),
+          ),
+        )
+      else
+        _topProcsTable(srv, standalone: standalone),
       if (remainingInline.isNotEmpty)
         PluginInlineSlotGroup(
           plugins: remainingInline,
@@ -656,9 +658,6 @@ extension on _ServerDetailPageState {
       granted: srv.agentAccess,
     ).shell;
     final hasProcessInline = inlinePlugins.any((p) => p.id == 'serverbox.process');
-    final procSummary = hasProcessInline
-        ? readProcessSummary(ref, srv.spi.id)
-        : null;
     final remainingInline = hasShell
         ? inlinePlugins.where((p) => p.id != 'serverbox.process').toList()
         : inlinePlugins;
@@ -675,11 +674,18 @@ extension on _ServerDetailPageState {
                 16,
                 remainingInline.isNotEmpty ? 10 : 13,
               ),
-              child: _topProcsTable(
-                srv,
-                standalone: true,
-                meta: procSummary?.badgeText(context.l10n),
-              ),
+              child: hasProcessInline
+                  ? Consumer(
+                      builder: (ctx, procRef, _) => _topProcsTable(
+                        srv,
+                        standalone: true,
+                        meta: readProcessSummary(
+                          procRef,
+                          srv.spi.id,
+                        )?.badgeText(ctx.l10n),
+                      ),
+                    )
+                  : _topProcsTable(srv, standalone: true),
             ),
             if (remainingInline.isNotEmpty)
               PluginInlineSlotGroup(
@@ -1407,9 +1413,14 @@ extension on _ServerDetailPageState {
       );
     }
 
-    final devices = MetricDevices.of(srv, m.kind, window: window);
-    if (devices == null) return null;
     final hasSeries = _deviceSeries(srv, window, m.kind) != null;
+    final devices = MetricDevices.of(
+      srv,
+      m.kind,
+      window: window,
+      computeSeries: false,
+    );
+    if (devices == null) return null;
     final label = hasSeries
         ? l10n.devicesPlottedFmt(
             _plottedDevices(m.kind, devices).length,
@@ -1435,6 +1446,7 @@ extension on _ServerDetailPageState {
               currentSrv,
               kind,
               window: _window(currentSrv),
+              computeSeries: false,
             );
             if (devices == null) return UIs.placeholder;
             final plotted = _plottedDevices(kind, devices).toSet();

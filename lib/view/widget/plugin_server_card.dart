@@ -1,8 +1,10 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:math' as math;
 
 import 'package:fl_lib/fl_lib.dart' hide Provider;
 import 'package:flutter/foundation.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:server_box/core/plugin/plugin_metrics.dart';
@@ -158,6 +160,8 @@ class _PluginServerCardState extends ConsumerState<PluginServerCard> {
   int _seq = 0;
   int _activeLoadSeq = 0;
   PluginUiNode? _node;
+  bool _nodeIsRich = false;
+  _InlineSummary? _nodeSummary;
   DateTime? _cachedFetchedAt;
   String? _error;
   bool _loading = false;
@@ -169,17 +173,55 @@ class _PluginServerCardState extends ConsumerState<PluginServerCard> {
   bool _initialLoadScheduled = false;
   String _locale = 'en';
   Animation<double>? _deferredRouteAnim;
+  (String, String, String, BigInt, String, String)? _cachedKey;
+  (String, String, String, BigInt, List<String>, String)? _cachedKeyInputs;
 
   static const _metricsRefreshCooldown = Duration(seconds: 3);
 
-  (String, String, String, BigInt, String, String) get _cacheKey => (
-    widget.serverId,
-    widget.plugin.id,
-    widget.plugin.wasmDigest,
-    widget.plugin.generation,
-    widget.plugin.approvedPermissions.join(','),
-    _locale,
-  );
+  (String, String, String, BigInt, String, String) get _cacheKey {
+    final prev = _cachedKeyInputs;
+    final perms = widget.plugin.approvedPermissions;
+    if (_cachedKey != null &&
+        prev != null &&
+        prev.$1 == widget.serverId &&
+        prev.$2 == widget.plugin.id &&
+        prev.$3 == widget.plugin.wasmDigest &&
+        prev.$4 == widget.plugin.generation &&
+        prev.$6 == _locale &&
+        listEquals(prev.$5, perms)) {
+      return _cachedKey!;
+    }
+    final key = (
+      widget.serverId,
+      widget.plugin.id,
+      widget.plugin.wasmDigest,
+      widget.plugin.generation,
+      perms.join(','),
+      _locale,
+    );
+    _cachedKeyInputs = (
+      widget.serverId,
+      widget.plugin.id,
+      widget.plugin.wasmDigest,
+      widget.plugin.generation,
+      List.of(perms),
+      _locale,
+    );
+    _cachedKey = key;
+    return key;
+  }
+
+  void _setNode(PluginUiNode? node) {
+    _node = node;
+    if (node == null) {
+      _nodeIsRich = false;
+      _nodeSummary = null;
+      return;
+    }
+    final rich = _hasRichInlineNodes(node);
+    _nodeIsRich = rich;
+    _nodeSummary = rich ? null : _extractInlineSummary(node);
+  }
 
   @override
   void initState() {
@@ -209,7 +251,7 @@ class _PluginServerCardState extends ConsumerState<PluginServerCard> {
       _initialLoadScheduled = true;
       final hit = _readCachedCard(ref.read(pluginServiceProvider), _cacheKey);
       if (hit != null) {
-        _node = hit.node;
+        _setNode(hit.node);
         _cachedFetchedAt = hit.fetchedAt;
         _lastLoadedRevision = hit.revision;
       }
@@ -226,7 +268,7 @@ class _PluginServerCardState extends ConsumerState<PluginServerCard> {
       _metricsRefreshTimer = null;
       _metricsRefreshPending = false;
       final hit = _readCachedCard(ref.read(pluginServiceProvider), _cacheKey);
-      _node = hit?.node;
+      _setNode(hit?.node);
       _cachedFetchedAt = hit?.fetchedAt;
       _lastLoadedRevision = hit?.revision ?? 0;
       _error = null;
@@ -273,8 +315,12 @@ class _PluginServerCardState extends ConsumerState<PluginServerCard> {
       widget.plugin.hasProbes ||
       widget.plugin.approvedPermissions.contains('metrics');
 
+  // Plugins carrying `process` may execute remote shell commands inside `card()`.
+  // Avoid auto-re-invoking them on every 3s `core.*` host polling tick; they
+  // still refresh on their own plugin metrics/probes and explicit actions.
   bool get _listensToCoreStatus =>
-      widget.plugin.approvedPermissions.contains('status');
+      widget.plugin.approvedPermissions.contains('status') &&
+      !widget.plugin.approvedPermissions.contains('process');
 
   bool get _listensToMetrics => _listensToPluginMetrics || _listensToCoreStatus;
 
@@ -333,7 +379,7 @@ class _PluginServerCardState extends ConsumerState<PluginServerCard> {
       _lastMetricsRefreshAt = null;
       _metricsRefreshPending = false;
       final hit = _readCachedCard(ref.read(pluginServiceProvider), _cacheKey);
-      _node = hit?.node;
+      _setNode(hit?.node);
       _cachedFetchedAt = hit?.fetchedAt;
       _lastLoadedRevision = hit?.revision ?? 0;
       _error = null;
@@ -400,7 +446,7 @@ class _PluginServerCardState extends ConsumerState<PluginServerCard> {
       _cachedFetchedAt = DateTime.now();
       _writeCachedCard(svc, cacheKey, node, revision: loadedRev);
       setState(() {
-        _node = node;
+        _setNode(node);
         _error = null;
         _loading = false;
       });
@@ -625,8 +671,8 @@ class _PluginServerCardState extends ConsumerState<PluginServerCard> {
     );
     final hPad = isCrisp ? 4.0 : 16.0;
     final node = _node;
-    final rich = node != null && _hasRichInlineNodes(node);
-    final summary = node != null && !rich ? _extractInlineSummary(node) : null;
+    final rich = node != null && _nodeIsRich;
+    final summary = node != null && !rich ? _nodeSummary : null;
 
     Widget content;
     if (_error case final err?) {
@@ -742,53 +788,51 @@ class _PluginServerCardState extends ConsumerState<PluginServerCard> {
 
   Widget _buildInlineHeaderRow(BuildContext context, {Widget? trailing}) {
     final scheme = Theme.of(context).colorScheme;
-    return LayoutBuilder(
-      builder: (context, cons) {
-        final maxTitleWidth = cons.maxWidth.isFinite
-            ? (cons.maxWidth * 0.36).clamp(72.0, 140.0)
-            : 140.0;
-        return Row(
-          children: [
-            PluginGlyphBadge(
-              glyph: widget.plugin.glyph,
-              tone: widget.plugin.tone,
-              size: 24,
-            ),
-            const SizedBox(width: 9),
-            ConstrainedBox(
-              constraints: BoxConstraints(maxWidth: maxTitleWidth),
-              child: Text(
-                widget.plugin.title,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                  fontSize: 12.5,
-                  fontWeight: FontWeight.w500,
-                  color: scheme.onSurface,
-                ),
+    final title = Text(
+      widget.plugin.title,
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
+      style: TextStyle(
+        fontSize: 12.5,
+        fontWeight: FontWeight.w500,
+        color: scheme.onSurface,
+      ),
+    );
+    return Row(
+      children: [
+        PluginGlyphBadge(
+          glyph: widget.plugin.glyph,
+          tone: widget.plugin.tone,
+          size: 24,
+        ),
+        const SizedBox(width: 9),
+        if (trailing != null) ...[
+          Expanded(
+            child: _CappedLeadingRow(
+              gap: 8,
+              leadingMaxFraction: 0.36,
+              leadingMaxWidth: 140,
+              leading: title,
+              trailing: Align(
+                alignment: AlignmentDirectional.centerEnd,
+                child: trailing,
               ),
             ),
-            const SizedBox(width: 8),
-            if (trailing != null)
-              Expanded(
-                child: Align(alignment: Alignment.centerRight, child: trailing),
-              )
-            else
-              const Spacer(),
-            if (_loading && _node != null)
-              const Padding(
-                padding: EdgeInsets.only(left: 6),
-                child: LoadingRing(size: 12, padding: 0),
-              ),
-            const SizedBox(width: 4),
-            Icon(
-              Icons.chevron_right_rounded,
-              size: 16,
-              color: scheme.onSurfaceVariant.withValues(alpha: 0.75),
-            ),
-          ],
-        );
-      },
+          ),
+        ] else
+          Expanded(child: title),
+        if (_loading && _node != null)
+          const Padding(
+            padding: EdgeInsetsDirectional.only(start: 6),
+            child: LoadingRing(size: 12, padding: 0),
+          ),
+        const SizedBox(width: 4),
+        Icon(
+          Icons.chevron_right_rounded,
+          size: 16,
+          color: scheme.onSurfaceVariant.withValues(alpha: 0.75),
+        ),
+      ],
     );
   }
 
@@ -958,4 +1002,231 @@ final class _InlineSummary {
       badgeText == null &&
       (detailText == null || detailText!.isEmpty) &&
       banners.isEmpty;
+}
+
+/// Lays out [leading] capped at a fraction of the available width (shrinking
+/// cleanly on narrow viewports so fixed siblings never overflow) and gives all
+/// remaining width to [trailing] without an extra `LayoutBuilder` build pass.
+class _CappedLeadingRow extends MultiChildRenderObjectWidget {
+  _CappedLeadingRow({
+    required this.gap,
+    required this.leadingMaxFraction,
+    required this.leadingMaxWidth,
+    required Widget leading,
+    required Widget trailing,
+  }) : super(children: [leading, trailing]);
+
+  final double gap;
+  final double leadingMaxFraction;
+  final double leadingMaxWidth;
+
+  @override
+  RenderObject createRenderObject(BuildContext context) =>
+      _RenderCappedLeadingRow(
+        gap,
+        leadingMaxFraction,
+        leadingMaxWidth,
+        Directionality.of(context),
+      );
+
+  @override
+  void updateRenderObject(
+    BuildContext context,
+    _RenderCappedLeadingRow renderObject,
+  ) {
+    renderObject
+      ..gap = gap
+      ..leadingMaxFraction = leadingMaxFraction
+      ..leadingMaxWidth = leadingMaxWidth
+      ..textDirection = Directionality.of(context);
+  }
+}
+
+class _CappedLeadingParentData extends ContainerBoxParentData<RenderBox> {}
+
+class _RenderCappedLeadingRow extends RenderBox
+    with
+        ContainerRenderObjectMixin<RenderBox, _CappedLeadingParentData>,
+        RenderBoxContainerDefaultsMixin<RenderBox, _CappedLeadingParentData> {
+  _RenderCappedLeadingRow(
+    this._gap,
+    this._leadingMaxFraction,
+    this._leadingMaxWidth,
+    this._textDirection,
+  );
+
+  double _gap;
+  set gap(double value) {
+    if (_gap == value) return;
+    _gap = value;
+    markNeedsLayout();
+  }
+
+  double _leadingMaxFraction;
+  set leadingMaxFraction(double value) {
+    if (_leadingMaxFraction == value) return;
+    _leadingMaxFraction = value;
+    markNeedsLayout();
+  }
+
+  double _leadingMaxWidth;
+  set leadingMaxWidth(double value) {
+    if (_leadingMaxWidth == value) return;
+    _leadingMaxWidth = value;
+    markNeedsLayout();
+  }
+
+  TextDirection _textDirection;
+  set textDirection(TextDirection value) {
+    if (_textDirection == value) return;
+    _textDirection = value;
+    markNeedsLayout();
+  }
+
+  @override
+  void setupParentData(RenderBox child) {
+    if (child.parentData is! _CappedLeadingParentData) {
+      child.parentData = _CappedLeadingParentData();
+    }
+  }
+
+  double _maxLeadingFor(double avail) {
+    if (!avail.isFinite) return _leadingMaxWidth;
+    final usable = math.max(0.0, avail - _gap);
+    final fractional = (avail * _leadingMaxFraction).clamp(
+      0.0,
+      _leadingMaxWidth,
+    );
+    return math.min(usable, fractional);
+  }
+
+  @override
+  void performLayout() {
+    final leading = firstChild!;
+    final trailing = (leading.parentData! as _CappedLeadingParentData).nextSibling!;
+    final maxW = constraints.maxWidth;
+    final maxLeadingW = _maxLeadingFor(maxW);
+    leading.layout(
+      BoxConstraints(maxWidth: maxLeadingW, maxHeight: constraints.maxHeight),
+      parentUsesSize: true,
+    );
+    final maxTrailingW = maxW.isFinite
+        ? math.max(0.0, maxW - leading.size.width - _gap)
+        : double.infinity;
+    trailing.layout(
+      BoxConstraints(maxWidth: maxTrailingW, maxHeight: constraints.maxHeight),
+      parentUsesSize: true,
+    );
+    final width = maxW.isFinite
+        ? maxW
+        : leading.size.width + _gap + trailing.size.width;
+    final height = math.max(leading.size.height, trailing.size.height);
+    final resolved = constraints.constrain(Size(width, height));
+    final leadingPd = leading.parentData! as _CappedLeadingParentData;
+    final trailingPd = trailing.parentData! as _CappedLeadingParentData;
+    final leadingY = (resolved.height - leading.size.height) / 2;
+    final trailingY = (resolved.height - trailing.size.height) / 2;
+    final effectiveGap = maxW.isFinite
+        ? math.min(
+            _gap,
+            math.max(0.0, resolved.width - leading.size.width - trailing.size.width),
+          )
+        : _gap;
+    if (_textDirection == TextDirection.rtl) {
+      leadingPd.offset = Offset(resolved.width - leading.size.width, leadingY);
+      trailingPd.offset = Offset(
+        resolved.width - leading.size.width - effectiveGap - trailing.size.width,
+        trailingY,
+      );
+    } else {
+      leadingPd.offset = Offset(0, leadingY);
+      trailingPd.offset = Offset(leading.size.width + effectiveGap, trailingY);
+    }
+    size = resolved;
+  }
+
+  @override
+  Size computeDryLayout(BoxConstraints constraints) {
+    final leading = firstChild!;
+    final trailing = (leading.parentData! as _CappedLeadingParentData).nextSibling!;
+    final maxW = constraints.maxWidth;
+    final leadingSize = leading.getDryLayout(
+      BoxConstraints(
+        maxWidth: _maxLeadingFor(maxW),
+        maxHeight: constraints.maxHeight,
+      ),
+    );
+    final maxTrailingW = maxW.isFinite
+        ? math.max(0.0, maxW - leadingSize.width - _gap)
+        : double.infinity;
+    final trailingSize = trailing.getDryLayout(
+      BoxConstraints(maxWidth: maxTrailingW, maxHeight: constraints.maxHeight),
+    );
+    final width = maxW.isFinite
+        ? maxW
+        : leadingSize.width + _gap + trailingSize.width;
+    return constraints.constrain(
+      Size(width, math.max(leadingSize.height, trailingSize.height)),
+    );
+  }
+
+  @override
+  double computeMinIntrinsicWidth(double height) {
+    final leading = firstChild!;
+    final trailing =
+        (leading.parentData! as _CappedLeadingParentData).nextSibling!;
+    return math.min(
+          leading.getMinIntrinsicWidth(height),
+          _leadingMaxWidth,
+        ) +
+        _gap +
+        trailing.getMinIntrinsicWidth(height);
+  }
+
+  @override
+  double computeMaxIntrinsicWidth(double height) {
+    final leading = firstChild!;
+    final trailing =
+        (leading.parentData! as _CappedLeadingParentData).nextSibling!;
+    return math.min(
+          leading.getMaxIntrinsicWidth(height),
+          _leadingMaxWidth,
+        ) +
+        _gap +
+        trailing.getMaxIntrinsicWidth(height);
+  }
+
+  @override
+  double computeMinIntrinsicHeight(double width) {
+    final leading = firstChild!;
+    final trailing =
+        (leading.parentData! as _CappedLeadingParentData).nextSibling!;
+    final maxL = _maxLeadingFor(width);
+    final maxT = width.isFinite ? math.max(0.0, width - maxL - _gap) : width;
+    return math.max(
+      leading.getMinIntrinsicHeight(maxL),
+      trailing.getMinIntrinsicHeight(maxT),
+    );
+  }
+
+  @override
+  double computeMaxIntrinsicHeight(double width) {
+    final leading = firstChild!;
+    final trailing =
+        (leading.parentData! as _CappedLeadingParentData).nextSibling!;
+    final maxL = _maxLeadingFor(width);
+    final maxT = width.isFinite ? math.max(0.0, width - maxL - _gap) : width;
+    return math.max(
+      leading.getMaxIntrinsicHeight(maxL),
+      trailing.getMaxIntrinsicHeight(maxT),
+    );
+  }
+
+  @override
+  void paint(PaintingContext context, Offset offset) =>
+      defaultPaint(context, offset);
+
+  @override
+  bool hitTestChildren(BoxHitTestResult result, {required Offset position}) =>
+      defaultHitTestChildren(result, position: position);
 }

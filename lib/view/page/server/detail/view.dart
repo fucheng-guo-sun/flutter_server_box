@@ -826,7 +826,7 @@ class _ServerDetailPageState extends ConsumerState<ServerDetailPage> {
             right: 0,
             bottom: 0,
             child: RepaintBoundary(
-              child: HideOnScroll(
+              child: SlideHideBar(
                 controller: _scrollCtrl,
                 child: BuiltFrom(
                   [srv.spi, targetOs, hasShellAccess, ...funcBtns],

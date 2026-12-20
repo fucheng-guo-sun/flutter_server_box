@@ -84,6 +84,11 @@ class ServerDetailInfoCard extends StatelessWidget {
     ];
   }
 
+  static final _brandCoreCountPattern = RegExp(
+    r'(?:^|\s)×\d+\b|\(\s*[x×]\s*\d+\s*\)|\(\d+t\)',
+    caseSensitive: false,
+  );
+
   /// Interleaved About + Hardware rows ordered cleanly for 2-column scanning:
   /// `(OS, Kernel)`, `(Hostname, Arch)`, `(CPU, Memory)`, `(Uptime, Transport)`,
   /// followed by remaining hardware/address entries.
@@ -115,11 +120,7 @@ class ServerDetailInfoCard extends StatelessWidget {
     final cores = ss.cpu.coresCount;
     final brand = ss.cpu.brandLabel;
     final brandHasCores =
-        brand != null &&
-        RegExp(
-          r'(?:^|\s)×\d+\b|\(\s*[x×]\s*\d+\s*\)|\(\d+t\)',
-          caseSensitive: false,
-        ).hasMatch(brand);
+        brand != null && _brandCoreCountPattern.hasMatch(brand);
     final cpuValue = [
       ?brand,
       if (cores > 0 && !brandHasCores) '(${cores}t)',

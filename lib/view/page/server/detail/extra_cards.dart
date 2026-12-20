@@ -106,19 +106,6 @@ extension on _ServerDetailPageState {
       if (blocks.isNotEmpty) '${blocks.length} drives',
     ].join(' · ');
     final hasStorageInline = inlinePlugins.any((p) => p.id == 'serverbox.storage');
-    final smart = hasStorageInline
-        ? readStorageSmartSummary(ref, srv.spi.id)
-        : null;
-    final smartVerdict = smart == null
-        ? null
-        : (
-            text: smart.badgeText(context.l10n),
-            tone: smart.failed > 0
-                ? ReadoutVerdict.bad
-                : smart.warning > 0
-                ? ReadoutVerdict.warn
-                : ReadoutVerdict.ok,
-          );
 
     void openBlockDevicesSheet() => _showClosableDetailDialog(
       title: l10n.blockDevices,
@@ -136,37 +123,68 @@ extension on _ServerDetailPageState {
       ),
     );
 
-    return _buildReadoutCard(
-      cardKey: 'storage',
-      icon: Icons.storage_outlined,
-      title: title,
-      meta: meta,
-      verdict: smartVerdict,
-      rows: [
-        for (final entry in flat)
-          DetailMountRow(
-            disk: entry.disk,
-            status: ss,
+    final rows = [
+      for (final entry in flat)
+        DetailMountRow(
+          disk: entry.disk,
+          status: ss,
+          style: _layoutStyle,
+          depth: entry.depth,
+        ),
+    ];
+    final extra = [
+      if (blocks.isNotEmpty)
+        DetailBlockDevicesTable(
+          devices: blocks,
+          style: _layoutStyle,
+          onTap: openBlockDevicesSheet,
+        ),
+    ];
+    final inlineFooter = inlinePlugins.isEmpty
+        ? null
+        : PluginInlineSlotGroup(
+            plugins: inlinePlugins,
+            serverId: srv.spi.id,
             style: _layoutStyle,
-            depth: entry.depth,
-          ),
-      ],
-      extra: [
-        if (blocks.isNotEmpty)
-          DetailBlockDevicesTable(
-            devices: blocks,
-            style: _layoutStyle,
-            onTap: openBlockDevicesSheet,
-          ),
-      ],
-      inlineFooter: inlinePlugins.isEmpty
-          ? null
-          : PluginInlineSlotGroup(
-              plugins: inlinePlugins,
-              serverId: srv.spi.id,
-              style: _layoutStyle,
-            ),
-      initiallyExpanded: _getInitExpand(flat.length, 6),
+          );
+    final initiallyExpanded = _getInitExpand(flat.length, 6);
+    if (!hasStorageInline) {
+      return _buildReadoutCard(
+        cardKey: 'storage',
+        icon: Icons.storage_outlined,
+        title: title,
+        meta: meta,
+        rows: rows,
+        extra: extra,
+        inlineFooter: inlineFooter,
+        initiallyExpanded: initiallyExpanded,
+      );
+    }
+    return Consumer(
+      builder: (ctx, cardRef, _) {
+        final smart = readStorageSmartSummary(cardRef, srv.spi.id);
+        final smartVerdict = smart == null
+            ? null
+            : (
+                text: smart.badgeText(ctx.l10n),
+                tone: smart.failed > 0
+                    ? ReadoutVerdict.bad
+                    : smart.warning > 0
+                    ? ReadoutVerdict.warn
+                    : ReadoutVerdict.ok,
+              );
+        return _buildReadoutCard(
+          cardKey: 'storage',
+          icon: Icons.storage_outlined,
+          title: title,
+          meta: meta,
+          verdict: smartVerdict,
+          rows: rows,
+          extra: extra,
+          inlineFooter: inlineFooter,
+          initiallyExpanded: initiallyExpanded,
+        );
+      },
     );
   }
 

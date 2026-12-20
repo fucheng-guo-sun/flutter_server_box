@@ -303,6 +303,17 @@ class _ServerPageState extends ConsumerState<ServerPage>
 
   final _scrollController = ScrollController();
 
+  final _gridItemCache = <(double, ServerListDensity, int), Map<String, ({Object sig, Widget widget})>>{};
+  ({
+    StatusLayoutStyle style,
+    ServerGridFocusKind gridFocus,
+    bool folded,
+    bool opensInPlace,
+    bool selecting,
+    String? menuId,
+    Set<String> selected,
+  })? _gridItemCacheGlobal;
+
   late final _heightCache = CardHeightCache(
     isMounted: () => mounted,
     onCommit: _commitPendingCardHeights,
@@ -906,81 +917,62 @@ class _ServerPageState extends ConsumerState<ServerPage>
       onOpen: _openRequestedServer,
       child: ListenableBuilder(
         listenable: Listenable.merge([_tag, _sortVersion]),
-        builder: (_, _) => Consumer(
-          builder: (_, ref, _) {
-            final sortOrder = ServerSortOrder.of(_tag.value);
-            final needsState = sortOrder.field.readsStatus;
-            final serverSortKeys = !needsState
-                ? const <String, double?>{}
-                : {
-                    for (final id in serverOrder)
-                      id: ref.watch(
-                        serverProvider(id).select(sortOrder.serverSortKey),
-                      ),
-                  };
-            final bmcSortKeys = !needsState
-                ? const <String, double?>{}
-                : {
-                    for (final target in standaloneBmcs)
-                      target.id: ref.watch(
-                        bmcSummaryProvider(
-                          target.id,
-                        ).select(sortOrder.bmcSortKey),
-                      ),
-                  };
-            if (sortOrder.field == ServerSortField.alert) {
-              // Watch page data alongside monitors so alert sorting updates
-              // when Uptimer incidents change without watching loading/configs.
-              ref.watch(uptimerProvider.select((s) => s.page));
-            }
+        builder: (_, _) {
+          final sortOrder = ServerSortOrder.of(_tag.value);
+          final needsState = sortOrder.field.readsStatus;
 
-            return ListenableBuilder(
-              listenable: Listenable.merge([_search, _globe, _kinds]),
-              builder: (_, _) {
-                final uptimerForAlert = sortOrder.field == ServerSortField.alert
-                    ? ref.read(uptimerProvider)
-                    : null;
-                final ordered = sortOrder.applyItems(
-                  rawItems,
-                  serverStateOf: (id) => ref.read(serverProvider(id)),
-                  bmcStateOf: (target) =>
-                      ref.read(bmcSummaryProvider(target.id)),
-                  serverKeyOf: needsState ? (id) => serverSortKeys[id] : null,
-                  bmcKeyOf: needsState
-                      ? (target) => bmcSortKeys[target.id]
-                      : null,
-                  uptimerHasAlertOf: uptimerForAlert == null
-                      ? null
-                      : (m) => uptimerForAlert.hasAlert(m.id),
-                );
-                final filtered = _filterItems(ordered);
-                _lastFiltered = filtered;
-                if (_heroId != null &&
-                    !filtered.any((i) => i.cardKey == _heroId)) {
-                  _resetMissingHero();
-                }
-                final openItem = openKey == null
+          return ListenableBuilder(
+            listenable: Listenable.merge([_search, _globe, _kinds]),
+            builder: (_, _) {
+              final uptimerForAlert = sortOrder.field == ServerSortField.alert
+                  ? ref.read(uptimerProvider)
+                  : null;
+              final ordered = sortOrder.applyItems(
+                rawItems,
+                serverStateOf: (id) => ref.read(serverProvider(id)),
+                bmcStateOf: (target) =>
+                    ref.read(bmcSummaryProvider(target.id)),
+                uptimerHasAlertOf: uptimerForAlert == null
                     ? null
-                    : filtered.firstWhereOrNull((i) => i.cardKey == openKey);
-                final hasServers = filtered.any((i) => i is ServerCardItem);
-                final globe = _globe.value && hasServers && openItem == null;
-                _publishImmersive(globe);
-                return _bound(
-                  _buildScaffold(
-                    _buildBodySmall(
-                      filtered: filtered,
-                      globe: globe,
-                      openItem: openItem,
-                    ),
-                    bare: globe,
-                    openItem: openItem,
+                    : (m) => uptimerForAlert.hasAlert(m.id),
+              );
+              final filtered = _filterItems(ordered);
+              _lastFiltered = filtered;
+              if (_heroId != null &&
+                  !filtered.any((i) => i.cardKey == _heroId)) {
+                _resetMissingHero();
+              }
+              final openItem = openKey == null
+                  ? null
+                  : filtered.firstWhereOrNull((i) => i.cardKey == openKey);
+              final hasServers = filtered.any((i) => i is ServerCardItem);
+              final globe = _globe.value && hasServers && openItem == null;
+              _publishImmersive(globe);
+              final body = _bound(
+                _buildScaffold(
+                  _buildBodySmall(
                     filtered: filtered,
+                    globe: globe,
+                    openItem: openItem,
                   ),
-                );
-              },
-            );
-          },
-        ),
+                  bare: globe,
+                  openItem: openItem,
+                  filtered: filtered,
+                ),
+              );
+              if (!needsState) return body;
+              return _SortOrderWatch(
+                sortOrder: sortOrder,
+                rawItems: rawItems,
+                serverOrder: serverOrder,
+                standaloneBmcs: standaloneBmcs,
+                orderedKeys: [for (final item in ordered) item.cardKey],
+                onOrderChanged: _sortVersion.notify,
+                child: body,
+              );
+            },
+          );
+        },
       ),
     );
   }
@@ -1112,4 +1104,78 @@ class _ServerPageState extends ConsumerState<ServerPage>
 
   @override
   bool get wantKeepAlive => true;
+}
+
+/// Watches per-server sort keys in isolation and only notifies the host page
+/// when the resulting ordered item keys actually change.
+class _SortOrderWatch extends ConsumerStatefulWidget {
+  const _SortOrderWatch({
+    required this.sortOrder,
+    required this.rawItems,
+    required this.serverOrder,
+    required this.standaloneBmcs,
+    required this.orderedKeys,
+    required this.onOrderChanged,
+    required this.child,
+  });
+
+  final ServerSortOrder sortOrder;
+  final List<StatusCardItem> rawItems;
+  final List<String> serverOrder;
+  final List<BmcTarget> standaloneBmcs;
+  final List<String> orderedKeys;
+  final VoidCallback onOrderChanged;
+  final Widget child;
+
+  @override
+  ConsumerState<_SortOrderWatch> createState() => _SortOrderWatchState();
+}
+
+class _SortOrderWatchState extends ConsumerState<_SortOrderWatch> {
+  bool _notifyScheduled = false;
+
+  void _scheduleNotify() {
+    if (_notifyScheduled) return;
+    _notifyScheduled = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _notifyScheduled = false;
+      if (mounted) widget.onOrderChanged();
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final sortOrder = widget.sortOrder;
+    final serverSortKeys = {
+      for (final id in widget.serverOrder)
+        id: ref.watch(serverProvider(id).select(sortOrder.serverSortKey)),
+    };
+    final bmcSortKeys = {
+      for (final target in widget.standaloneBmcs)
+        target.id: ref.watch(
+          bmcSummaryProvider(target.id).select(sortOrder.bmcSortKey),
+        ),
+    };
+    if (sortOrder.field == ServerSortField.alert) {
+      ref.watch(uptimerProvider.select((s) => s.page));
+    }
+    final uptimerForAlert = sortOrder.field == ServerSortField.alert
+        ? ref.read(uptimerProvider)
+        : null;
+    final ordered = sortOrder.applyItems(
+      widget.rawItems,
+      serverStateOf: (id) => ref.read(serverProvider(id)),
+      bmcStateOf: (target) => ref.read(bmcSummaryProvider(target.id)),
+      serverKeyOf: (id) => serverSortKeys[id],
+      bmcKeyOf: (target) => bmcSortKeys[target.id],
+      uptimerHasAlertOf: uptimerForAlert == null
+          ? null
+          : (m) => uptimerForAlert.hasAlert(m.id),
+    );
+    final nextKeys = [for (final item in ordered) item.cardKey];
+    if (!listEquals(nextKeys, widget.orderedKeys)) {
+      _scheduleNotify();
+    }
+    return widget.child;
+  }
 }

@@ -213,16 +213,16 @@ class MetricWindow {
   /// Snapshots mutable [StatusHistory] FIFOs into immutable lists so downstream
   /// painters and `BuiltFrom` keys observe every new poll sample.
   factory MetricWindow.live(StatusHistory h) => MetricWindow(
-    times: h.time.toList(growable: false),
-    cpu: h.cpu.toList(growable: false),
-    mem: h.mem.toList(growable: false),
-    swap: h.swap.toList(growable: false),
-    disk: h.disk.toList(growable: false),
-    diskRead: h.diskRead.toList(growable: false),
-    diskWrite: h.diskWrite.toList(growable: false),
-    netRx: h.netRx.toList(growable: false),
-    netTx: h.netTx.toList(growable: false),
-    temp: h.temp.toList(growable: false),
+    times: h.timeSnapshot,
+    cpu: h.cpuSnapshot,
+    mem: h.memSnapshot,
+    swap: h.swapSnapshot,
+    disk: h.diskSnapshot,
+    diskRead: h.diskReadSnapshot,
+    diskWrite: h.diskWriteSnapshot,
+    netRx: h.netRxSnapshot,
+    netTx: h.netTxSnapshot,
+    temp: h.tempSnapshot,
     tempsByDevice: {
       for (final e in h.tempsByDevice.entries)
         e.key: e.value.toList(growable: false),

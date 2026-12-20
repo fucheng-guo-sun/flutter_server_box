@@ -180,10 +180,10 @@ class ServerCard extends StatelessWidget {
             t: cross,
             fromHeight: _restingAltHeight(context, readings, fold.value),
             from: cross < 1 ? _restingAlternative(context, readings, fold) : null,
-            to: _full(context, arrival, fold, layoutStyle),
+            to: _full(context, arrival, fold, layoutStyle, readings),
             minToWidth: UIs.columnWidth,
           ),
-          false => _full(context, arrival, fold, layoutStyle),
+          false => _full(context, arrival, fold, layoutStyle, readings),
         },
       ),
     );
@@ -639,14 +639,13 @@ class ServerCard extends StatelessWidget {
     Animation<double> arrival,
     Animation<double> fold,
     StatusLayoutStyle layoutStyle,
+    ServerCardReadings? readings,
   ) {
     final t = openness;
     final notice = ServerNotice.onCard(srv, bmcPower: bmcPower);
     final hasContent = serverDetailHasContent(srv);
-    final hasBody = _hasBody;
     final stale = serverCardStaleSince(srv);
 
-    final readings = hasBody ? serverCardReadings(srv) : null;
     final focus = readings == null
         ? null
         : readings.all.firstWhereOrNull((m) => m.kind == promoted) ??

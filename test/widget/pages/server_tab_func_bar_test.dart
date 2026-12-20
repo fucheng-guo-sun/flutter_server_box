@@ -73,7 +73,7 @@ void main() {
     await tester.pump(const Duration(milliseconds: 500));
   }
 
-  testWidgets('renders ServerFuncBar with open animation opacity', (
+  testWidgets('floatingDock slides without wrapping BackdropFilter in Opacity', (
     tester,
   ) async {
     final spi = seedSshServer(id: 'fb-1', name: 'Web1', host: '198.51.100.10');
@@ -84,6 +84,35 @@ void main() {
     );
 
     await pumpBar(tester, state: state, openValue: 0.5);
+
+    expect(find.byType(ServerFuncBar), findsOneWidget);
+    expect(
+      find.ancestor(
+        of: find.byType(ServerFuncBar),
+        matching: find.byType(Opacity),
+      ),
+      findsNothing,
+    );
+    final translate = tester.widget<Transform>(
+      find.ancestor(
+        of: find.byType(ServerFuncBar),
+        matching: find.byType(Transform),
+      ).first,
+    );
+    expect(translate.transform.getTranslation().y, greaterThan(0));
+  });
+
+  testWidgets('topStrip renders with open animation opacity', (
+    tester,
+  ) async {
+    final spi = seedSshServer(id: 'fb-1-top', name: 'Web1', host: '198.51.100.11');
+    final state = ServerState(
+      spi: spi,
+      conn: ServerConn.finished,
+      status: InitStatus.status,
+    );
+
+    await pumpBar(tester, state: state, openValue: 0.5, topStrip: true);
 
     expect(find.byType(ServerFuncBar), findsOneWidget);
     final opacity = tester.widget<Opacity>(

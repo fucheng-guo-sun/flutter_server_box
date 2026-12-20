@@ -531,14 +531,21 @@ Widget buildHistoryLineChart(
     return UIs.placeholder;
   }
 
-  final peak = bars
-      .expand((b) => b.spots)
-      .map((e) => e.y)
-      .fold<double>(double.negativeInfinity, (a, b) => a > b ? a : b);
-  final trough = bars
-      .expand((b) => b.spots)
-      .map((e) => e.y)
-      .fold<double>(double.infinity, (a, b) => a < b ? a : b);
+  var peak = double.negativeInfinity;
+  var trough = double.infinity;
+  double? firstX;
+  var allSameX = true;
+  for (final bar in bars) {
+    for (final spot in bar.spots) {
+      if (spot.y > peak) peak = spot.y;
+      if (spot.y < trough) trough = spot.y;
+      if (firstX == null) {
+        firstX = spot.x;
+      } else if (spot.x != firstX) {
+        allSameX = false;
+      }
+    }
+  }
   final scale = niceAxis(
     trough: trough,
     peak: peak,
@@ -565,13 +572,9 @@ Widget buildHistoryLineChart(
   // which is drawn as a point. fl_chart puts everything on a zero-width axis
   // at its left edge, half outside the plot; the middle is where one point
   // with nothing on either side of it belongs.
-  if (minX == null || maxX == null) {
-    final xs = bars.expand((b) => b.spots).map((e) => e.x);
-    final at = xs.first;
-    if (xs.every((x) => x == at)) {
-      minX = at - 1;
-      maxX = at + 1;
-    }
+  if ((minX == null || maxX == null) && allSameX && firstX != null) {
+    minX = firstX - 1;
+    maxX = firstX + 1;
   }
 
   final chart = LineChart(

@@ -81,7 +81,9 @@ class StatusHistory {
   List<double?>? _memSnap;
   List<double?>? _swapSnap;
   List<double?>? _diskSnap;
+  List<double?>? _diskReadSnap;
   List<double?>? _diskWriteSnap;
+  List<double?>? _netRxSnap;
   List<double?>? _netTxSnap;
   List<double?>? _netTxCumulativeSnap;
   List<double?>? _tempSnap;
@@ -92,8 +94,12 @@ class StatusHistory {
   List<double?> get memSnapshot => _memSnap ??= mem.toList(growable: false);
   List<double?> get swapSnapshot => _swapSnap ??= swap.toList(growable: false);
   List<double?> get diskSnapshot => _diskSnap ??= disk.toList(growable: false);
+  List<double?> get diskReadSnapshot =>
+      _diskReadSnap ??= diskRead.toList(growable: false);
   List<double?> get diskWriteSnapshot =>
       _diskWriteSnap ??= diskWrite.toList(growable: false);
+  List<double?> get netRxSnapshot =>
+      _netRxSnap ??= netRx.toList(growable: false);
   List<double?> get netTxSnapshot =>
       _netTxSnap ??= netTx.toList(growable: false);
   List<double?> get tempSnapshot => _tempSnap ??= temp.toList(growable: false);
@@ -124,7 +130,9 @@ class StatusHistory {
     _memSnap = null;
     _swapSnap = null;
     _diskSnap = null;
+    _diskReadSnap = null;
     _diskWriteSnap = null;
+    _netRxSnap = null;
     _netTxSnap = null;
     _netTxCumulativeSnap = null;
     _tempSnap = null;

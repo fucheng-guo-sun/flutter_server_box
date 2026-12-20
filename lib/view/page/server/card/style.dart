@@ -305,13 +305,16 @@ class _MiniSparklinePainter extends CustomPainter {
     // Consecutive measured polls, each drawn on its own.
     final runs = <List<Offset>>[];
     var run = <Offset>[];
+    var minY = size.height;
     for (var i = 0; i < n; i++) {
       final v = _tail[i];
       if (v == null) {
         if (run.isNotEmpty) runs.add(run);
         run = <Offset>[];
       } else {
-        run.add(Offset(xFor(i), yFor(v)));
+        final y = yFor(v);
+        if (y < minY) minY = y;
+        run.add(Offset(xFor(i), y));
       }
     }
     if (run.isNotEmpty) runs.add(run);
@@ -322,42 +325,39 @@ class _MiniSparklinePainter extends CustomPainter {
       ..strokeWidth = strokeWidth
       ..strokeCap = StrokeCap.round
       ..strokeJoin = StrokeJoin.round;
-    final shader = fill
-        ? LinearGradient(
-            begin: Alignment.topCenter,
-            end: Alignment.bottomCenter,
-            colors: [
-              color.withValues(alpha: 0.20),
-              color.withValues(alpha: 0.0),
-            ],
-          ).createShader(
-            Rect.fromLTRB(
-              0,
-              runs.expand((r) => r).map((p) => p.dy).reduce(math.min),
-              size.width,
-              size.height,
-            ),
-          )
+    final fillPaint = fill
+        ? (Paint()
+            ..shader = LinearGradient(
+              begin: Alignment.topCenter,
+              end: Alignment.bottomCenter,
+              colors: [
+                color.withValues(alpha: 0.20),
+                color.withValues(alpha: 0.0),
+              ],
+            ).createShader(Rect.fromLTRB(0, minY, size.width, size.height)))
         : null;
+    Paint? dotPaint;
 
     for (final points in runs) {
       if (points.length == 1) {
-        canvas.drawCircle(points.first, 2.2, Paint()..color = color);
+        dotPaint ??= Paint()..color = color;
+        canvas.drawCircle(points.first, 2.2, dotPaint);
         continue;
       }
       final path = _monotoneCubicPath(points);
-      if (shader != null) {
+      if (fillPaint != null) {
         final area = Path.from(path)
           ..lineTo(points.last.dx, size.height)
           ..lineTo(points.first.dx, size.height)
           ..close();
-        canvas.drawPath(area, Paint()..shader = shader);
+        canvas.drawPath(area, fillPaint);
       }
       canvas.drawPath(path, stroke);
     }
 
     if (showEndDot && _tail.last != null) {
-      canvas.drawCircle(runs.last.last, 2.5, Paint()..color = color);
+      dotPaint ??= Paint()..color = color;
+      canvas.drawCircle(runs.last.last, 2.5, dotPaint);
     }
   }
 

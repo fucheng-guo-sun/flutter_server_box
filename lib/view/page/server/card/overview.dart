@@ -7,8 +7,10 @@ import 'package:server_box/core/extension/context/locale.dart';
 import 'package:server_box/core/route.dart';
 import 'package:server_box/core/route/dial_trace.dart';
 import 'package:server_box/core/route/dial_trace_exporter.dart';
+import 'package:server_box/data/model/app/tab.dart';
 import 'package:server_box/data/model/server/connection_stat.dart';
 import 'package:server_box/data/model/server/server.dart';
+import 'package:server_box/data/provider/app/session_requests.dart';
 import 'package:server_box/data/provider/server/all.dart';
 import 'package:server_box/data/provider/server/metric.dart';
 import 'package:server_box/data/provider/server/reading_fmt.dart';
@@ -90,6 +92,8 @@ class _ServerOverviewState extends ConsumerState<ServerOverview> {
       const Duration(seconds: 30),
       (_) {
         if (!mounted) return;
+        final tab = ref.read(currentHomeTabProvider);
+        if (tab != null && tab != AppTab.server) return;
         _redactedErrorCache.clear();
         setState(() {});
       },
@@ -133,6 +137,15 @@ class _ServerOverviewState extends ConsumerState<ServerOverview> {
   @override
   Widget build(BuildContext context) {
     if (widget.ids.isEmpty) return const SizedBox.shrink();
+    ref.listen<AppTab?>(currentHomeTabProvider, (prev, next) {
+      if (prev != null &&
+          prev != AppTab.server &&
+          next == AppTab.server &&
+          mounted) {
+        _redactedErrorCache.clear();
+        setState(() {});
+      }
+    });
     ref.listen(serversProvider, (_, _) => _redactedErrorCache.clear());
 
     final style = widget.style ?? StatusLayoutPref.current;

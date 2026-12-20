@@ -53,6 +53,7 @@ class MetricDevices {
     ServerState srv,
     ServerMetricKind kind, {
     MetricWindow? window,
+    bool computeSeries = true,
   }) {
     final ss = srv.status;
     final w = window ?? MetricWindow.live(ss.history);
@@ -121,10 +122,16 @@ class MetricDevices {
         final ns = ss.netSpeed;
         final live = window == null;
         double? total(BigInt? v) => v?.toDouble();
-        Map<String, List<double?>> added(Map<String, List<double?>> rates) => {
-          for (final MapEntry(:key, :value) in rates.entries)
-            key: cumulativeBytes(w.times, value),
-        };
+        // Skip cumulative integration when only interface names/defaults are
+        // needed (e.g. the device-count button), preserving raw rate maps so
+        // historical-only interfaces and `recorded(d)` checks stay exact.
+        Map<String, List<double?>> added(Map<String, List<double?>> rates) =>
+            !computeSeries
+            ? rates
+            : {
+                for (final MapEntry(:key, :value) in rates.entries)
+                  key: cumulativeBytes(w.times, value),
+              };
         return _net(
           ns,
           busy: (d) {

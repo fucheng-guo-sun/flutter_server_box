@@ -4,6 +4,7 @@ import 'dart:ui' show ImageFilter;
 
 import 'package:fl_lib/fl_lib.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/rendering.dart' show ScrollDirection;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:server_box/core/extension/context/locale.dart';
@@ -70,6 +71,109 @@ double topFuncStripHeightOf(BuildContext context) =>
 /// What a page keeps clear below its last card, so the bar is never over
 /// something that cannot be scrolled out from under it.
 const kFuncBarInset = kFuncBarHeight + 24;
+
+/// Slides a floating bar off-screen without wrapping it in `Opacity`,
+/// avoiding an extra full-size offscreen `saveLayer` around `BackdropFilter`
+/// surfaces during scroll hide/show transitions.
+class SlideHideBar extends StatefulWidget {
+  const SlideHideBar({
+    super.key,
+    required this.controller,
+    required this.child,
+    this.duration = Durations.short4,
+    this.curve = Curves.easeOutCubic,
+  }) : visible = null;
+
+  const SlideHideBar.driven({
+    super.key,
+    required ValueListenable<bool> this.visible,
+    required this.child,
+    this.duration = Durations.short4,
+    this.curve = Curves.easeOutCubic,
+  }) : controller = null;
+
+  final ScrollController? controller;
+  final ValueListenable<bool>? visible;
+  final Widget child;
+  final Duration duration;
+  final Curve curve;
+
+  @override
+  State<SlideHideBar> createState() => _SlideHideBarState();
+}
+
+class _SlideHideBarState extends State<SlideHideBar> {
+  bool _shown = true;
+
+  @override
+  void initState() {
+    super.initState();
+    _attach();
+  }
+
+  @override
+  void didUpdateWidget(covariant SlideHideBar oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.controller != widget.controller ||
+        oldWidget.visible != widget.visible) {
+      _detach(oldWidget);
+      _attach();
+    }
+  }
+
+  void _attach() {
+    if (widget.visible case final v?) {
+      _shown = v.value;
+      v.addListener(_onVisibleChanged);
+    } else if (widget.controller case final c?) {
+      _shown = true;
+      c.addListener(_onScroll);
+    }
+  }
+
+  void _detach(SlideHideBar old) {
+    old.visible?.removeListener(_onVisibleChanged);
+    old.controller?.removeListener(_onScroll);
+  }
+
+  void _onVisibleChanged() {
+    final next = widget.visible?.value ?? true;
+    if (next == _shown) return;
+    setState(() => _shown = next);
+  }
+
+  void _onScroll() {
+    final c = widget.controller;
+    if (c == null || !c.hasClients || c.positions.length != 1) return;
+    final pos = c.position;
+    final dir = pos.userScrollDirection;
+    final next = switch (dir) {
+      ScrollDirection.reverse => false,
+      ScrollDirection.forward => true,
+      ScrollDirection.idle => _shown,
+    };
+    final shown = next || pos.pixels <= pos.minScrollExtent;
+    if (shown == _shown) return;
+    setState(() => _shown = shown);
+  }
+
+  @override
+  void dispose() {
+    _detach(widget);
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final duration = context.motion(widget.duration);
+    return AnimatedSlide(
+      offset: _shown ? Offset.zero : const Offset(0, 1.5),
+      duration: duration,
+      curve: widget.curve,
+      child: IgnorePointer(ignoring: !_shown, child: widget.child),
+    );
+  }
+}
 
 /// The row of things that can be done to a server, either as a floating bottom
 /// pill (narrow/standalone routes) or a pinned horizontal pill strip (wide
@@ -152,6 +256,7 @@ class ServerFuncBar extends StatelessWidget {
                 spi: spi,
                 btns: btns,
                 floatingDock: true,
+                maxDockWidth: available,
                 targetOs: targetOs,
                 hasShellAccess: hasShellAccess,
               ),
@@ -180,6 +285,7 @@ class ServerFuncBtns extends StatefulWidget {
     required this.btns,
     this.topStrip = false,
     this.floatingDock = false,
+    this.maxDockWidth,
     this.targetOs,
     this.hasShellAccess = true,
   });
@@ -202,6 +308,10 @@ class ServerFuncBtns extends StatefulWidget {
   /// Renders the mobile floating frosted stadium dock with a detached circular
   /// plugins trigger whenever at least one runnable plugin is available.
   final bool floatingDock;
+
+  /// Precomputed outer width bound for the floating dock so [ServerFuncBar]
+  /// avoids nesting a second `LayoutBuilder`.
+  final double? maxDockWidth;
 
   /// Canonical target OS (`linux`, `macos`, `freebsd`, `windows`, `bsd`) used
   /// to filter OS-scoped plugin shortcuts. Null skips OS filtering.
@@ -446,33 +556,36 @@ class _ServerFuncBtnsState extends State<ServerFuncBtns>
         }
 
         final wantsDetached = hasLiveSlots && filteredPlugins.isNotEmpty;
-        return LayoutBuilder(
-          builder: (_, cons) {
-            final bounded = cons.maxWidth.isFinite;
-            final fitsOrb = !bounded || cons.maxWidth >= barHeight + 8;
-            final canDetach =
-                wantsDetached && (!bounded || cons.maxWidth >= barHeight * 2 + 8);
-            final mainCapsule = _FrostedDockSurface(
-              height: barHeight,
-              child: buildList(detachPluginTrigger: canDetach),
-            );
-            return BackdropGroup(
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  if (bounded) Flexible(child: mainCapsule) else mainCapsule,
-                  if (fitsOrb)
-                    _AnimatedDetachedPluginOrb(
-                      visible: canDetach,
-                      size: barHeight,
-                      plugins: filteredPlugins,
-                      buildButton: widget._buildDetachedPluginButton,
-                    ),
-                ],
-              ),
-            );
-          },
-        );
+        Widget buildDock(double? maxWidth) {
+          final bounded = maxWidth != null && maxWidth.isFinite;
+          final fitsOrb = !bounded || maxWidth >= barHeight + 8;
+          final canDetach =
+              wantsDetached && (!bounded || maxWidth >= barHeight * 2 + 8);
+          final mainCapsule = _FrostedDockSurface(
+            height: barHeight,
+            child: buildList(detachPluginTrigger: canDetach),
+          );
+          return BackdropGroup(
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (bounded) Flexible(child: mainCapsule) else mainCapsule,
+                if (fitsOrb)
+                  _AnimatedDetachedPluginOrb(
+                    visible: canDetach,
+                    size: barHeight,
+                    plugins: filteredPlugins,
+                    buildButton: widget._buildDetachedPluginButton,
+                  ),
+              ],
+            ),
+          );
+        }
+
+        if (widget.maxDockWidth case final maxWidth?) {
+          return buildDock(maxWidth);
+        }
+        return LayoutBuilder(builder: (_, cons) => buildDock(cons.maxWidth));
       },
     );
   }
@@ -798,7 +911,7 @@ class _FrostedDockSurface extends StatelessWidget {
         child: ClipRRect(
           borderRadius: radius,
           child: BackdropFilter.grouped(
-            filter: ImageFilter.blur(sigmaX: 12, sigmaY: 12),
+            filter: ImageFilter.blur(sigmaX: 8, sigmaY: 8),
             child: DecoratedBox(
               position: DecorationPosition.foreground,
               decoration: BoxDecoration(
@@ -841,82 +954,38 @@ extension ServerFuncBtnsBuild on ServerFuncBtns {
       final bg = context.isDark
           ? scheme.onSurface.withValues(alpha: 0.04)
           : scheme.surface;
-      final border = scheme.outlineVariant.withValues(alpha: 0.45);
-      final fg = scheme.onSurface;
+      final border = scheme.outlineVariant.withValues(
+        alpha: available ? 0.45 : 0.18,
+      );
+      final fg = available
+          ? scheme.onSurface
+          : scheme.onSurface.withValues(alpha: 0.4);
 
       final pill = Center(
-        child: AnimatedOpacity(
-          opacity: available ? 1 : 0.4,
-          duration: _kSlotDuration,
-          curve: Curves.easeOutCubic,
-          child: Material(
-            color: bg,
-            shape: RoundedRectangleBorder(
-              borderRadius: radius,
-              side: BorderSide(color: border, width: 0.9),
-            ),
-            clipBehavior: Clip.antiAlias,
-            child: InkWell(
-              borderRadius: radius,
-              onTap: onTap,
-              child: Padding(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 9.5,
-                  vertical: 4.5,
-                ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Icon(icon, size: 14, color: fg),
-                    const SizedBox(width: 5.5),
-                    Text(
-                      label,
-                      style: TextStyle(
-                        fontSize: 11.5,
-                        fontWeight: FontWeight.w500,
-                        color: fg,
-                      ),
-                      maxLines: 1,
-                      softWrap: false,
-                      overflow: TextOverflow.fade,
-                    ),
-                  ],
-                ),
-              ),
-            ),
+        child: Material(
+          color: bg,
+          shape: RoundedRectangleBorder(
+            borderRadius: radius,
+            side: BorderSide(color: border, width: 0.9),
           ),
-        ),
-      );
-      return reason == null ? pill : Tooltip(message: reason, child: pill);
-    }
-
-    final fg = scheme.onSurface;
-    final iconColor = scheme.onSurface.withValues(alpha: 0.84);
-
-    final item = AnimatedOpacity(
-      opacity: available ? 1 : 0.38,
-      duration: _kSlotDuration,
-      curve: Curves.easeOutCubic,
-      child: Material(
-        color: Colors.transparent,
-        shape: const StadiumBorder(),
-        clipBehavior: Clip.antiAlias,
-        child: InkWell(
-          customBorder: const StadiumBorder(),
-          onTap: onTap,
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 10),
-            child: Center(
+          clipBehavior: Clip.antiAlias,
+          child: InkWell(
+            borderRadius: radius,
+            onTap: onTap,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(
+                horizontal: 9.5,
+                vertical: 4.5,
+              ),
               child: Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  Icon(icon, size: 15.5, color: iconColor),
+                  Icon(icon, size: 14, color: fg),
                   const SizedBox(width: 5.5),
                   Text(
                     label,
                     style: TextStyle(
-                      fontSize: 12,
-                      height: 1.15,
+                      fontSize: 11.5,
                       fontWeight: FontWeight.w500,
                       color: fg,
                     ),
@@ -926,6 +995,48 @@ extension ServerFuncBtnsBuild on ServerFuncBtns {
                   ),
                 ],
               ),
+            ),
+          ),
+        ),
+      );
+      return reason == null ? pill : Tooltip(message: reason, child: pill);
+    }
+
+    final fg = available
+        ? scheme.onSurface
+        : scheme.onSurface.withValues(alpha: 0.38);
+    final iconColor = available
+        ? scheme.onSurface.withValues(alpha: 0.84)
+        : scheme.onSurface.withValues(alpha: 0.32);
+
+    final item = Material(
+      color: Colors.transparent,
+      shape: const StadiumBorder(),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        customBorder: const StadiumBorder(),
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 10),
+          child: Center(
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(icon, size: 15.5, color: iconColor),
+                const SizedBox(width: 5.5),
+                Text(
+                  label,
+                  style: TextStyle(
+                    fontSize: 12,
+                    height: 1.15,
+                    fontWeight: FontWeight.w500,
+                    color: fg,
+                  ),
+                  maxLines: 1,
+                  softWrap: false,
+                  overflow: TextOverflow.fade,
+                ),
+              ],
             ),
           ),
         ),

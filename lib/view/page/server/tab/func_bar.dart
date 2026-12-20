@@ -98,14 +98,14 @@ class ServerOpenFuncBar extends ConsumerWidget {
     // movement is over. With less motion asked for it fades where it is.
     final rise = context.reduceMotion
         ? 0.0
-        : (topStrip ? -kTopFuncStripHeight * 0.35 : kFuncBarHeight * 0.5);
+        : (topStrip
+              ? -kTopFuncStripHeight * 0.35
+              : kFuncBarHeight + MediaQuery.paddingOf(context).bottom + 16);
     return AnimatedBuilder(
       animation: open,
       child: RepaintBoundary(
-        child: HideOnScroll.driven(
+        child: SlideHideBar.driven(
           visible: topStrip ? _kAlwaysVisible : visible,
-          enterDelay: Duration.zero,
-          enterDuration: Duration.zero,
           child: ServerFuncBar(
             spi: spi,
             btns: btns,
@@ -120,15 +120,14 @@ class ServerOpenFuncBar extends ConsumerWidget {
       ),
       builder: (_, child) {
         final t = open.value;
-        // Keep identical layer structure from t < 1 to t == 1 so `ServerFuncBar`
-        // keeps its element identity across the whole open/close transition.
-        return Opacity(
-          opacity: t.clamp(0.0, 1.0),
-          child: Transform.translate(
-            offset: Offset(0, (1 - t) * rise),
-            child: child,
-          ),
+        final translated = Transform.translate(
+          offset: Offset(0, (1 - t) * rise),
+          child: IgnorePointer(ignoring: t <= 0.01, child: child),
         );
+        // Only apply Opacity to the solid topStrip; floatingDock carries a
+        // BackdropFilter and sliding it avoids a full-size offscreen saveLayer.
+        if (!topStrip) return translated;
+        return Opacity(opacity: t.clamp(0.0, 1.0), child: translated);
       },
     );
   }
