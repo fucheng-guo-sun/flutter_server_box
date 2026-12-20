@@ -1186,23 +1186,34 @@ jobs:
           step: restore
 
       # `test/unit/plugin/plugin_real_ffi_e2e_test.dart` runs the guest demo
-      # component for wasm32-wasip2; pin the toolchain, restore its cache, and
-      # pre-build it so cold compilation never eats the Dart test timeout.
-      - if: contains(matrix.files, 'plugin_real_ffi_e2e_test.dart')
-        uses: ./.github/actions/setup-rust-pinned
+      # component for wasm32-wasip2; keep RUSTUP_TOOLCHAIN scoped to the build
+      # step so native_toolchain_rust hooks (e.g. rage) still resolve their own
+      # rust-toolchain.toml during `flutter test`.
+      - name: Install pinned Rust for plugin E2E guest demo
+        id: plugin_rust
+        if: contains(matrix.files, 'plugin_real_ffi_e2e_test.dart')
+        shell: bash
+        run: |
+          v="$(tr -d '\r' < crates/sbm_ffi/rust-toolchain.toml | sed -n 's/^channel = "\(.*\)"$/\1/p')"
+          test -n "$v" || { echo "no channel in crates/sbm_ffi/rust-toolchain.toml" >&2; exit 1; }
+          rustup toolchain install "$v" --profile minimal --target wasm32-wasip2 --no-self-update
+          echo "version=$v" >> "$GITHUB_OUTPUT"
 
       - if: contains(matrix.files, 'plugin_real_ffi_e2e_test.dart')
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        env:
+          RUSTUP_TOOLCHAIN: ${{ steps.plugin_rust.outputs.version }}
         with:
-          key: plugin-e2e-guest
+          key: plugin-e2e-guest-${{ steps.plugin_rust.outputs.version }}
           workspaces: monitor/examples/plugin-native-demo -> ../../../target/app-guests
           save-if: ${{ github.ref == 'refs/heads/main' }}
 
       - name: Build plugin E2E guest demo for wasm32-wasip2
         if: contains(matrix.files, 'plugin_real_ffi_e2e_test.dart')
         shell: bash
+        env:
+          RUSTUP_TOOLCHAIN: ${{ steps.plugin_rust.outputs.version }}
         run: |
-          rustup target add wasm32-wasip2
           cargo build --release --locked --target wasm32-wasip2 \
             --manifest-path monitor/examples/plugin-native-demo/Cargo.toml \
             --target-dir target/app-guests
