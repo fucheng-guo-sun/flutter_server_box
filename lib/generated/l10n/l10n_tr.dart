@@ -7264,4 +7264,36 @@ class AppLocalizationsTr extends AppLocalizations {
 
   @override
   String get traceNodeLocal => 'Yerel';
+
+  @override
+  String get discoveryLocalNetworkDenied =>
+      'Ayarlar\'da Yerel Ağ erişimine izin verin ve tekrar deneyin.';
+
+  @override
+  String get dockIcon => 'Dock simgesi';
+
+  @override
+  String get dockIconShow => 'Göster';
+
+  @override
+  String get dockIconHideWhenClosed => 'Kapatınca gizle';
+
+  @override
+  String get dockIconHide => 'Gizle';
+
+  @override
+  String get dockIconTip =>
+      'Dock simgesini gizlemek uygulamayı ⌘Tab değiştiricisinden de kaldırır ve üst menü çubuğunu gizler. Menü çubuğu simgesinden açabilirsiniz.';
+
+  @override
+  String get appIcon => 'Uygulama simgesi';
+
+  @override
+  String get appIconClean => 'Sade';
+
+  @override
+  String get appIconPending => 'Uygulamadan çıkınca uygulanır';
+
+  @override
+  String get notificationPermission => 'Bildirim izni';
 }

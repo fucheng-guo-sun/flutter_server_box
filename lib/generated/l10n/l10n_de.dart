@@ -7365,4 +7365,36 @@ class AppLocalizationsDe extends AppLocalizations {
 
   @override
   String get traceNodeLocal => 'Lokal';
+
+  @override
+  String get discoveryLocalNetworkDenied =>
+      'Erlauben Sie den Zugriff auf das lokale Netzwerk in den Einstellungen und versuchen Sie es erneut.';
+
+  @override
+  String get dockIcon => 'Dock-Symbol';
+
+  @override
+  String get dockIconShow => 'Anzeigen';
+
+  @override
+  String get dockIconHideWhenClosed => 'Beim Schließen ausblenden';
+
+  @override
+  String get dockIconHide => 'Ausblenden';
+
+  @override
+  String get dockIconTip =>
+      'Beim Ausblenden des Dock-Symbols wird die App auch aus dem ⌘Tab-Umschalter entfernt und ihre Menüleiste oben ausgeblendet. Öffnen Sie sie über das Menüleisten-Symbol.';
+
+  @override
+  String get appIcon => 'App-Symbol';
+
+  @override
+  String get appIconClean => 'Schlicht';
+
+  @override
+  String get appIconPending => 'Wird beim Verlassen der App angewendet';
+
+  @override
+  String get notificationPermission => 'Benachrichtigungsberechtigung';
 }

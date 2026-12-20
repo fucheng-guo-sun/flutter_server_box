@@ -2,6 +2,9 @@ import Cocoa
 import FlutterMacOS
 
 class MainFlutterWindow: NSWindow {
+  private var pendingHideOnClose = false
+  private var exitFullScreenObserver: NSObjectProtocol?
+
   override func awakeFromNib() {
     let flutterViewController = FlutterViewController()
     // Installing the content view controller resizes the window, which is the
@@ -18,11 +21,40 @@ class MainFlutterWindow: NSWindow {
     RegisterGeneratedPlugins(registry: flutterViewController)
 
     super.awakeFromNib()
+
+    exitFullScreenObserver = NotificationCenter.default.addObserver(
+      forName: NSWindow.didExitFullScreenNotification,
+      object: self,
+      queue: .main
+    ) { [weak self] _ in
+      guard let self, self.pendingHideOnClose else { return }
+      self.pendingHideOnClose = false
+      if #available(macOS 10.15, *), TrayIcon.shared.shouldHideOnClose {
+        self.orderOut(nil)
+        TrayIcon.shared.syncActivationPolicy(windowVisible: false)
+      }
+    }
+  }
+
+  func cancelPendingHideOnClose() {
+    pendingHideOnClose = false
+  }
+
+  private func hideWindowOrExitFullScreen() {
+    if styleMask.contains(.fullScreen) {
+      pendingHideOnClose = true
+      toggleFullScreen(nil)
+      return
+    }
+    orderOut(nil)
+    if #available(macOS 10.15, *) {
+      TrayIcon.shared.syncActivationPolicy(windowVisible: false)
+    }
   }
 
   override func performClose(_ sender: Any?) {
     if #available(macOS 10.15, *), TrayIcon.shared.shouldHideOnClose {
-      orderOut(nil)
+      hideWindowOrExitFullScreen()
       return
     }
     super.performClose(sender)
@@ -30,9 +62,15 @@ class MainFlutterWindow: NSWindow {
 
   override func close() {
     if #available(macOS 10.15, *), TrayIcon.shared.shouldHideOnClose {
-      orderOut(nil)
+      hideWindowOrExitFullScreen()
       return
     }
     super.close()
+  }
+
+  deinit {
+    if let exitFullScreenObserver {
+      NotificationCenter.default.removeObserver(exitFullScreenObserver)
+    }
   }
 }

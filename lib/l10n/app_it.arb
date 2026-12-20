@@ -2045,5 +2045,15 @@
   "traceFailProxyDenial": "Proxy negato",
   "traceFailUserDecision": "Annullato",
   "traceFailConfig": "Errore di config.",
-  "traceNodeLocal": "Locale"
+  "traceNodeLocal": "Locale",
+  "discoveryLocalNetworkDenied": "Consenti l'accesso alla rete locale nelle Impostazioni e riprova.",
+  "dockIcon": "Icona nel Dock",
+  "dockIconShow": "Mostra",
+  "dockIconHideWhenClosed": "Nascondi alla chiusura",
+  "dockIconHide": "Nascondi",
+  "dockIconTip": "Nascondere l'icona nel Dock rimuove anche l'app dal selettore ⌘Tab e nasconde la barra dei menu superiore. Aprila dall'icona nella barra dei menu.",
+  "appIcon": "Icona dell'app",
+  "appIconClean": "Essenziale",
+  "appIconPending": "Si applica uscendo dall'app",
+  "notificationPermission": "Autorizzazione notifiche"
 }

@@ -226,10 +226,12 @@ argument or value), and `fs_*` tools record `fs` audit rows.
 | `fs_write` | `fs_write`, `fs_mkdir`, `fs_rename`, `fs_chmod`, `fs_remove` |
 | `exec` | `run_command` |
 | `process` | `kill_process` |
-| `container` | `container_action` |
+| `container` | `container_action` (lifecycle and image actions only; creating/running containers requires `run_command` with `exec`) |
 | `virt` | `virt_power` |
 | `stacks` | `stack_action` |
 | `power` | `power` |
+
+Where the Monitor account can reach a container runtime socket, starting existing privileged containers via `container_action` can still grant host-level privileges.
 
 #### Command rules and `config.toml` ceiling
 

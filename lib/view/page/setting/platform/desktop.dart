@@ -7,6 +7,7 @@ import 'package:server_box/core/service/desktop_startup.dart';
 import 'package:server_box/data/model/app/tray.dart';
 import 'package:server_box/data/store/stores.dart';
 import 'package:server_box/view/page/setting/group.dart';
+import 'package:server_box/view/page/setting/helpers.dart';
 import 'package:server_box/view/tray.dart';
 
 final _trayReadingsPickProvider = NotifierProvider.autoDispose
@@ -175,6 +176,43 @@ List<SettingsGroup> buildDesktopSettingsGroups(
         ),
         keywords: '${l10n.tray} ${l10n.trayKeepRunningTip} tray menu bar',
       ),
+      if (isMacOS)
+        SettingsRow(
+          l10n.dockIcon,
+          () => setting.dockIconMode.listenable().listenVal((raw) {
+            final current = DockIconMode.fromName(raw);
+            return responsiveSettingTile(
+              leading: Icon(
+                current == DockIconMode.show
+                    ? Icons.visibility_outlined
+                    : Icons.visibility_off_outlined,
+              ),
+              title: TipText(l10n.dockIcon, l10n.dockIconTip),
+              minTrailingWidth: 640,
+              control: SegmentedTabs<DockIconMode>(
+                trackColor: Theme.of(context).colorScheme.surfaceContainerHigh,
+                selected: current,
+                onSelected: (mode) => setting.dockIconMode.set(mode.name),
+                segments: [
+                  SegmentedTab(
+                    value: DockIconMode.show,
+                    label: l10n.dockIconShow,
+                  ),
+                  SegmentedTab(
+                    value: DockIconMode.hideWhenClosed,
+                    label: l10n.dockIconHideWhenClosed,
+                  ),
+                  SegmentedTab(
+                    value: DockIconMode.hide,
+                    label: l10n.dockIconHide,
+                  ),
+                ],
+              ),
+            );
+          }),
+          keywords:
+              '${l10n.tray} ${l10n.dockIcon} ${l10n.dockIconTip} dock menu bar',
+        ),
     ]),
     SettingsGroup(libL10n.view, [
       SettingsRow(

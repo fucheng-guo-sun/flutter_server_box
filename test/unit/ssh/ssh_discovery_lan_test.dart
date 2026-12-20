@@ -22,7 +22,10 @@ void main() {
       expect(discovery.credential, isNull);
       expect(
         LanSshDiscovery.isSupported,
-        Platform.isLinux || Platform.isMacOS,
+        Platform.isLinux ||
+            Platform.isMacOS ||
+            Platform.isAndroid ||
+            Platform.isIOS,
       );
     });
 
@@ -35,6 +38,63 @@ void main() {
           expect(part, matches(RegExp(r'^\d+\.\d+\.\d+\.\d+/(2[4-9]|30)$')));
         }
       }
+    });
+
+    test('classifies iOS local network denial errors conservatively', () {
+      expect(
+        LanSshDiscovery.isLocalNetworkError(
+          const SocketException('No route to host', osError: OSError('', 65)),
+        ),
+        isTrue,
+      );
+      expect(
+        LanSshDiscovery.isLocalNetworkError(
+          const SocketException('Operation not permitted', osError: OSError('', 1)),
+        ),
+        isTrue,
+      );
+      expect(
+        LanSshDiscovery.isLocalNetworkError(
+          const SocketException('Connection refused', osError: OSError('', 61)),
+        ),
+        isFalse,
+      );
+      expect(
+        LanSshDiscovery.shouldReportLocalNetworkDenied(
+          isIos: true,
+          total: 253,
+          found: 0,
+          denied: 253,
+        ),
+        isTrue,
+      );
+      expect(
+        LanSshDiscovery.shouldReportLocalNetworkDenied(
+          isIos: true,
+          total: 253,
+          found: 0,
+          denied: 12,
+        ),
+        isFalse,
+      );
+      expect(
+        LanSshDiscovery.shouldReportLocalNetworkDenied(
+          isIos: true,
+          total: 0,
+          found: 0,
+          denied: 0,
+        ),
+        isFalse,
+      );
+      expect(
+        LanSshDiscovery.shouldReportLocalNetworkDenied(
+          isIos: false,
+          total: 253,
+          found: 0,
+          denied: 253,
+        ),
+        isFalse,
+      );
     });
   });
 }

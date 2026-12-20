@@ -5,6 +5,7 @@ import 'dart:io';
 
 import 'package:fl_lib/fl_lib.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:server_box/core/chan.dart';
 import 'package:server_box/core/extension/context/locale.dart';
 import 'package:server_box/core/ssh_discovery/parse.dart';
 import 'package:server_box/core/ssh_discovery/ssh_discovery.dart';
@@ -20,8 +21,13 @@ final class LanSshDiscovery implements SshDiscovery {
   static const _maxConcurrency = 128;
   static const _hostEnumerationLimit = 4096;
 
-  /// The neighbour tables and interfaces are read with Linux and macOS tools.
-  static bool get isSupported => Platform.isLinux || Platform.isMacOS;
+  /// Linux and macOS read neighbour tables and mDNS; Android and iOS scan
+  /// subnets read via [MethodChans.localIpv4Cidrs].
+  static bool get isSupported =>
+      Platform.isLinux ||
+      Platform.isMacOS ||
+      Platform.isAndroid ||
+      Platform.isIOS;
 
   @override
   String get id => 'lan';
@@ -63,17 +69,32 @@ final class LanSshDiscovery implements SshDiscovery {
     }
     candidates.addAll(await mdns);
 
+    final selfIps = {for (final c in cidrs) c.ip};
     // Keep only addresses that may identify another reachable host.
     candidates.removeWhere(
       (a) =>
+          selfIps.contains(a) ||
           a.isLoopback ||
           a.isLinkLocal ||
-          a.address == '0.0.0.0' ||
+          (a.type == InternetAddressType.IPv4 && a.rawAddress[0] == 0) ||
           _isBroadcastOrMulticast(a),
     );
 
+    final candidateList = candidates.toList(growable: false);
     final scanner = _Scanner(timeout: _timeout, maxConcurrency: _maxConcurrency);
-    final results = await scanner.scan(candidates.toList(growable: false));
+    final scan = await scanner.scan(candidateList);
+    if (shouldReportLocalNetworkDenied(
+      isIos: Platform.isIOS,
+      total: candidateList.length,
+      found: scan.found.length,
+      denied: scan.denied,
+    )) {
+      throw SshDiscoveryException(
+        l10n.discoveryFailed,
+        tip: l10n.discoveryLocalNetworkDenied,
+      );
+    }
+    final results = scan.found;
     results.sort((a, b) => _compareAddr(a.addr, b.addr));
     final hosts = [
       for (final r in results)
@@ -90,6 +111,29 @@ final class LanSshDiscovery implements SshDiscovery {
     final scope = cidrs.where(_enumerated);
     return (hosts: hosts, scope: scope.isEmpty ? null : scope.join(', '));
   }
+
+  /// Darwin `errno` codes raised by `connect()` when iOS Local Network
+  /// privacy blocks the probe (or the permission prompt is still pending).
+  static const _iosLocalNetworkDeniedErrnos = {
+    1, // EPERM
+    13, // EACCES
+    50, // ENETDOWN
+    51, // ENETUNREACH
+    65, // EHOSTUNREACH
+  };
+
+  @visibleForTesting
+  static bool isLocalNetworkError(Object error) =>
+      error is SocketException &&
+      _iosLocalNetworkDeniedErrnos.contains(error.osError?.errorCode);
+
+  @visibleForTesting
+  static bool shouldReportLocalNetworkDenied({
+    required bool isIos,
+    required int total,
+    required int found,
+    required int denied,
+  }) => isIos && total > 0 && found == 0 && denied == total;
 
   /// Numeric, so `192.168.1.10` follows `192.168.1.9`.
   static int _compareAddr(InternetAddress a, InternetAddress b) {
@@ -166,6 +210,9 @@ final class LanSshDiscovery implements SshDiscovery {
   }
 
   static Future<List<DiscoveryCidr>> _localIPv4Cidrs() async {
+    if (Platform.isAndroid || Platform.isIOS) {
+      return DiscoveryParse.cidrsFromList(await MethodChans.localIpv4Cidrs());
+    }
     if (_isLinux) {
       final s = await _run('ip', ['-o', '-4', 'addr', 'show', 'scope', 'global']);
       return s == null ? const [] : DiscoveryParse.ipAddr(s);
@@ -253,17 +300,30 @@ class _Scanner {
   final int maxConcurrency;
   _Scanner({required this.timeout, required this.maxConcurrency});
 
-  Future<List<_ScanResult>> scan(List<InternetAddress> addrs) async {
+  Future<({List<_ScanResult> found, int denied})> scan(
+    List<InternetAddress> addrs,
+  ) async {
     final sem = _Semaphore(maxConcurrency);
-    final futures = <Future<_ScanResult?>>[];
+    final futures = <Future<({_ScanResult? result, bool denied})>>[];
     for (final a in addrs) {
       futures.add(_guarded(sem, () => _probeSsh(a)));
     }
     final out = await Future.wait(futures);
-    return out.whereType<_ScanResult>().toList();
+    final found = <_ScanResult>[];
+    var denied = 0;
+    for (final item in out) {
+      if (item.result case final r?) {
+        found.add(r);
+      } else if (item.denied) {
+        denied++;
+      }
+    }
+    return (found: found, denied: denied);
   }
 
-  Future<_ScanResult?> _probeSsh(InternetAddress ip) async {
+  Future<({_ScanResult? result, bool denied})> _probeSsh(
+    InternetAddress ip,
+  ) async {
     Socket? socket;
     StreamSubscription<List<int>>? sub;
     try {
@@ -291,10 +351,14 @@ class _Scanner {
         },
       );
       final banner = await c.future.timeout(timeout, onTimeout: () => null);
-      return _ScanResult(ip, banner);
-    } catch (_) {
-      // Most addresses of a subnet refuse or time out; that is the answer.
-      return null;
+      return (result: _ScanResult(ip, banner), denied: false);
+    } catch (e) {
+      // Most addresses of a subnet refuse or time out; track policy errors so
+      // an iOS Local Network block does not look like an empty subnet.
+      return (
+        result: null,
+        denied: LanSshDiscovery.isLocalNetworkError(e),
+      );
     } finally {
       await sub?.cancel();
       socket?.destroy();

@@ -4,6 +4,7 @@ import 'package:fl_lib/fl_lib.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:icons_plus/icons_plus.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:server_box/core/chan.dart';
 import 'package:server_box/core/extension/context/locale.dart';
 import 'package:server_box/data/model/app/motion.dart';
 import 'package:server_box/data/res/build_data.dart';
@@ -40,6 +41,196 @@ final class LocaleTile extends StatelessWidget {
       trailing: ListenBuilder(
         listenable: prop.listenable(),
         builder: () => Text(context.localeNativeName, style: UIs.text15),
+      ),
+    );
+  }
+}
+
+/// Inline launcher icon picker for iOS and Android.
+final class AppIconTile extends StatefulWidget {
+  const AppIconTile({
+    super.key,
+    @visibleForTesting this.loadIcon,
+    @visibleForTesting this.saveIcon,
+  });
+
+  final Future<AppIconStyle?> Function()? loadIcon;
+  final Future<AppIconSetResult> Function(AppIconStyle style)? saveIcon;
+
+  @override
+  State<AppIconTile> createState() => _AppIconTileState();
+}
+
+final class _AppIconTileState extends State<AppIconTile> {
+  AppIconStyle? _selected;
+  bool _loading = true;
+  bool _applying = false;
+
+  @override
+  void initState() {
+    super.initState();
+    unawaited(_loadCurrent());
+  }
+
+  Future<void> _loadCurrent() async {
+    final current = await (widget.loadIcon?.call() ?? MethodChans.getAppIcon());
+    if (!mounted) return;
+    setState(() {
+      _selected = current;
+      _loading = false;
+    });
+  }
+
+  Future<void> _select(AppIconStyle style) async {
+    if (_loading || _applying || style == _selected) return;
+    setState(() => _applying = true);
+    final outcome = await (widget.saveIcon?.call(style) ??
+        MethodChans.setAppIcon(style));
+    if (!mounted) return;
+    setState(() {
+      _applying = false;
+      if (outcome != AppIconSetResult.failed) {
+        _selected = style;
+      }
+    });
+    if (outcome == AppIconSetResult.failed) {
+      Toast.error(libL10n.fail);
+    } else if (outcome == AppIconSetResult.pending) {
+      Toast.info(l10n.appIconPending);
+    }
+  }
+
+  String _label(AppIconStyle style) => switch (style) {
+    AppIconStyle.clean => l10n.appIconClean,
+    AppIconStyle.pride => 'Pride',
+    AppIconStyle.berry => 'Berry',
+  };
+
+  Widget _preview(AppIconStyle style, bool isDark) {
+    final radius = BorderRadius.circular(14);
+    final Widget image = switch (style) {
+      // Matches android/app/src/main/res/values*/ic_launcher_background.xml.
+      AppIconStyle.clean => DecoratedBox(
+        decoration: BoxDecoration(
+          color: isDark ? const Color(0xFF181D2E) : const Color(0xFFF8F8FC),
+          borderRadius: radius,
+          border: Border.all(color: Hairline.color(context)),
+        ),
+        child: Padding(
+          padding: const EdgeInsets.all(6),
+          child: Image.asset('assets/app_icon.png', fit: BoxFit.contain),
+        ),
+      ),
+      AppIconStyle.pride => DecoratedBox(
+        decoration: BoxDecoration(
+          borderRadius: radius,
+          border: Border.all(color: Hairline.color(context)),
+        ),
+        child: ClipRRect(
+          borderRadius: radius,
+          child: Image.asset(
+            isDark
+                ? 'assets/app_icon_pride_dark.png'
+                : 'assets/app_icon_pride.png',
+            fit: BoxFit.cover,
+          ),
+        ),
+      ),
+      AppIconStyle.berry => ClipRRect(
+        borderRadius: radius,
+        child: Image.asset(
+          isDark
+              ? 'assets/app_icon_berry_dark.png'
+              : 'assets/app_icon_berry.png',
+          fit: BoxFit.cover,
+        ),
+      ),
+    };
+    return SizedBox(width: 56, height: 56, child: image);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final isDark = context.isDark;
+    const order = [
+      AppIconStyle.pride,
+      AppIconStyle.berry,
+      AppIconStyle.clean,
+    ];
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        ListTile(
+          leading: const Icon(Icons.apps_rounded),
+          title: Text(l10n.appIcon),
+          trailing: (_loading || _applying)
+              ? const SizedLoading(
+                  18,
+                  padding: 0,
+                  builder: SizedLoading.circularBuilder,
+                )
+              : null,
+        ),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+          child: Row(
+            children: [
+              for (var i = 0; i < order.length; i++) ...[
+                if (i > 0) const SizedBox(width: 8),
+                Expanded(child: _buildOption(order[i], cs, isDark)),
+              ],
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildOption(AppIconStyle style, ColorScheme cs, bool isDark) {
+    final active = style == _selected;
+    final radius = BorderRadius.circular(14);
+    return Semantics(
+      button: true,
+      selected: active,
+      enabled: !_loading && !_applying,
+      child: InkWell(
+        borderRadius: radius,
+        onTap: (_loading || _applying) ? null : () => _select(style),
+        child: AnimatedContainer(
+          duration: MediaQuery.disableAnimationsOf(context)
+              ? Duration.zero
+              : const Duration(milliseconds: 160),
+          padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 6),
+          decoration: BoxDecoration(
+            borderRadius: radius,
+            color: active
+                ? cs.primaryContainer.withValues(alpha: 0.45)
+                : Colors.transparent,
+            border: Border.all(
+              color: active ? cs.primary : Hairline.color(context),
+              width: active ? 1.8 : 1,
+            ),
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              _preview(style, isDark),
+              const SizedBox(height: 6),
+              Text(
+                _label(style),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: active
+                    ? UIs.text13.copyWith(
+                        color: cs.primary,
+                        fontWeight: FontWeight.w600,
+                      )
+                    : UIs.text13Grey,
+              ),
+            ],
+          ),
+        ),
       ),
     );
   }

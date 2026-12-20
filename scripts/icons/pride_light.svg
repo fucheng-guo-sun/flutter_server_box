@@ -1,0 +1,146 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <defs>
+    <filter id="drop" x="-30%" y="-30%" width="160%" height="180%">
+      <feDropShadow dx="0" dy="14" stdDeviation="16" flood-color="rgba(72,82,126,0.13)"/>
+      <feDropShadow dx="0" dy="4" stdDeviation="5" flood-color="rgba(72,82,126,0.06)"/>
+    </filter>
+    <filter id="dropSm" x="-50%" y="-50%" width="200%" height="220%">
+      <feDropShadow dx="0" dy="9" stdDeviation="9.5" flood-color="rgba(72,82,126,0.13)"/>
+      <feDropShadow dx="0" dy="2" stdDeviation="3" flood-color="rgba(72,82,126,0.06)"/>
+    </filter>
+
+
+    <linearGradient id="stemAO" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#283650" stop-opacity="0.22"/>
+      <stop offset="100%" stop-color="#283650" stop-opacity="0"/>
+    </linearGradient>
+
+
+    <linearGradient id="pillLip" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.38"/>
+      <stop offset="45%" stop-color="#FFFFFF" stop-opacity="0"/>
+    </linearGradient>
+  <linearGradient id="rackBlue" x1="0.1" y1="0" x2="0.9" y2="1">
+      <stop offset="0%" stop-color="#74D6FF"/>
+      <stop offset="50%" stop-color="#5BCEFA"/>
+      <stop offset="100%" stop-color="#3DB3E6"/>
+    </linearGradient>
+    <linearGradient id="rackPink" x1="0.1" y1="0" x2="0.9" y2="1">
+      <stop offset="0%" stop-color="#FFBDCA"/>
+      <stop offset="50%" stop-color="#F5A9B8"/>
+      <stop offset="100%" stop-color="#E38BA0"/>
+    </linearGradient>
+    <linearGradient id="rackCushionSoft" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.45"/>
+      <stop offset="48%" stop-color="#FFFFFF" stop-opacity="0.06"/>
+      <stop offset="100%" stop-color="#283650" stop-opacity="0.12"/>
+    </linearGradient>
+    <linearGradient id="whiteStandRim" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#FFFFFF"/>
+      <stop offset="65%" stop-color="#E8EEF5"/>
+      <stop offset="100%" stop-color="#CED8E6"/>
+    </linearGradient>
+    <linearGradient id="whiteStandFill" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#FFFFFF"/>
+      <stop offset="100%" stop-color="#F0F4FA"/>
+    </linearGradient>
+    <linearGradient id="whiteStem" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#DCE4EF"/>
+      <stop offset="50%" stop-color="#FFFFFF"/>
+      <stop offset="100%" stop-color="#D7E0EC"/>
+    </linearGradient>
+    <radialGradient id="pearlLed" cx="44%" cy="34%" r="62%">
+      <stop offset="0%" stop-color="#FFFFFF"/>
+      <stop offset="68%" stop-color="#F4F8FD"/>
+      <stop offset="100%" stop-color="#DDE6F2"/>
+    </radialGradient>
+    <radialGradient id="pearlHalo" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.42"/>
+      <stop offset="60%" stop-color="#FFFFFF" stop-opacity="0.10"/>
+      <stop offset="100%" stop-color="#FFFFFF" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="pillW" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#FFFFFF"/>
+      <stop offset="100%" stop-color="#E2EAF4"/>
+    </linearGradient>
+    <linearGradient id="pillMTFB" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#87DDFF"/>
+      <stop offset="100%" stop-color="#4BBEF2"/>
+    </linearGradient>
+    <linearGradient id="pillMTFP" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#FFC8D4"/>
+      <stop offset="100%" stop-color="#EE94A8"/>
+    </linearGradient>
+  </defs>
+
+  <rect x="0" y="0" width="1024" height="1024" fill="#F8F8FC"/>
+
+  <g transform="translate(512.0,506.360) scale(1.410098)">
+    <g filter="url(#drop)">
+      <rect x="-18" y="-69" width="36" height="36" fill="url(#whiteStem)"/>
+      <rect x="-18" y="-69" width="36" height="14" fill="url(#stemAO)"/>
+      <g fill="url(#whiteStandRim)">
+        <rect x="-18" y="111" width="36" height="69"/>
+        <rect x="-178" y="162" width="356" height="34" rx="17"/>
+        <circle cx="0" cy="179" r="44"/>
+      </g>
+      <g fill="url(#whiteStandFill)">
+        <rect x="-14.5" y="113" width="29" height="65"/>
+        <rect x="-174.5" y="165.5" width="349" height="27" rx="13.5"/>
+        <circle cx="0" cy="179" r="40.5"/>
+      </g>
+      <rect x="-18" y="111" width="36" height="16" fill="url(#stemAO)"/>
+    </g>
+
+    <!-- Balanced rounded pillow top rack (376x148, rx=54, h/w=0.394) -->
+    <g filter="url(#drop)">
+      <rect x="-188" y="-215" width="376" height="148" rx="54" fill="url(#rackBlue)"/>
+      <rect x="-184.5" y="-211.5" width="369" height="141" rx="50.5" fill="none" stroke="url(#rackCushionSoft)" stroke-width="7"/>
+      <circle cx="-108" cy="-141" r="56" fill="url(#pearlHalo)"/>
+      <circle cx="108" cy="-141" r="56" fill="url(#pearlHalo)"/>
+      <circle cx="-108" cy="-141" r="28" fill="url(#pearlLed)"/>
+      <circle cx="108" cy="-141" r="28" fill="url(#pearlLed)"/>
+    </g>
+
+    <!-- Balanced rounded pillow bottom rack (376x148, rx=54) -->
+    <g filter="url(#drop)">
+      <rect x="-188" y="-35" width="376" height="148" rx="54" fill="url(#rackPink)"/>
+      <rect x="-184.5" y="-31.5" width="369" height="141" rx="50.5" fill="none" stroke="url(#rackCushionSoft)" stroke-width="7"/>
+      <circle cx="-108" cy="39" r="56" fill="url(#pearlHalo)"/>
+      <circle cx="108" cy="39" r="56" fill="url(#pearlHalo)"/>
+      <circle cx="-108" cy="39" r="28" fill="url(#pearlLed)"/>
+      <circle cx="108" cy="39" r="28" fill="url(#pearlLed)"/>
+    </g>
+
+    <g filter="url(#dropSm)">
+      <g transform="translate(-250,-129) rotate(25)">
+        <rect x="-37" y="-16.5" width="74" height="33" rx="16.5" fill="url(#pillMTFB)"/>
+        <rect x="-35" y="-14.5" width="70" height="29" rx="14.5" fill="none" stroke="url(#pillLip)" stroke-width="2.5"/>
+      </g>
+      <g transform="translate(250,27) rotate(25)">
+        <rect x="-37" y="-16.5" width="74" height="33" rx="16.5" fill="url(#pillMTFB)"/>
+        <rect x="-35" y="-14.5" width="70" height="29" rx="14.5" fill="none" stroke="url(#pillLip)" stroke-width="2.5"/>
+      </g>
+    </g>
+    <g filter="url(#dropSm)">
+      <g transform="translate(-268,-51)">
+        <rect x="-36" y="-16" width="72" height="32" rx="16" fill="url(#pillW)"/>
+        <rect x="-34" y="-14" width="68" height="28" rx="14" fill="none" stroke="url(#pillLip)" stroke-width="2.5"/>
+      </g>
+      <g transform="translate(268,-51)">
+        <rect x="-36" y="-16" width="72" height="32" rx="16" fill="url(#pillW)"/>
+        <rect x="-34" y="-14" width="68" height="28" rx="14" fill="none" stroke="url(#pillLip)" stroke-width="2.5"/>
+      </g>
+    </g>
+    <g filter="url(#dropSm)">
+      <g transform="translate(-250,27) rotate(-25)">
+        <rect x="-37" y="-16.5" width="74" height="33" rx="16.5" fill="url(#pillMTFP)"/>
+        <rect x="-35" y="-14.5" width="70" height="29" rx="14.5" fill="none" stroke="url(#pillLip)" stroke-width="2.5"/>
+      </g>
+      <g transform="translate(250,-129) rotate(-25)">
+        <rect x="-37" y="-16.5" width="74" height="33" rx="16.5" fill="url(#pillMTFP)"/>
+        <rect x="-35" y="-14.5" width="70" height="29" rx="14.5" fill="none" stroke="url(#pillLip)" stroke-width="2.5"/>
+      </g>
+    </g>
+  </g>
+</svg>

@@ -22,16 +22,6 @@
          promoted (`TransferNotification`). A normal permission. -->
     <uses-permission android:name="android.permission.POST_PROMOTED_NOTIFICATIONS" />
 
-    <!-- Guards the in-process broadcast the notification's "Stop All" action
-         sends. `RECEIVER_NOT_EXPORTED` only exists from API 33, so on anything
-         older the dynamically registered receiver was reachable by any app on
-         the device — and its one action disconnects every SSH session. Signature
-         level, so only a build signed with this key can send it. -->
-    <permission
-        android:name="tech.lolli.toolbox.permission.INTERNAL_BROADCAST"
-        android:protectionLevel="signature" />
-    <uses-permission android:name="tech.lolli.toolbox.permission.INTERNAL_BROADCAST" />
-
     <!-- The database is encrypted with a random key held by Android's
          device-bound secure storage. Auto Backup can restore the database on
          another device without restoring that key, producing data the app can
@@ -63,6 +53,7 @@
         android:label="@string/app_name"
         android:name="${applicationName}"
         android:icon="@mipmap/ic_launcher"
+        android:roundIcon="@mipmap/ic_launcher_round"
         android:allowBackup="false"
         android:fullBackupContent="@xml/backup_rules"
         android:dataExtractionRules="@xml/data_extraction_rules"
@@ -86,10 +77,6 @@
                 android:name="io.flutter.embedding.android.NormalTheme"
                 android:resource="@style/NormalTheme"
             />
-            <intent-filter>
-                <action android:name="android.intent.action.MAIN" />
-                <category android:name="android.intent.category.LAUNCHER" />
-            </intent-filter>
             <!-- `serverbox://` links: see `AppLink` in
                  lib/data/model/app/app_link.dart. MainActivity holds the link
                  until the Dart side asks for it. By host, the hosts `AppLink`
@@ -135,6 +122,47 @@
                 hands back a URI this app is granted, which is the case that works.
             -->
         </activity>
+        <!-- Launcher icon aliases: only MAIN/LAUNCHER moves here so .MainActivity
+             stays enabled for deep links, widgets, shortcuts, and services. -->
+        <activity-alias
+            android:name=".MainActivityDefault"
+            android:enabled="true"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher"
+            android:label="@string/app_name"
+            android:roundIcon="@mipmap/ic_launcher_round"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name=".MainActivityPride"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_pride"
+            android:label="@string/app_name"
+            android:roundIcon="@mipmap/ic_launcher_pride_round"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name=".MainActivityBerry"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_berry"
+            android:label="@string/app_name"
+            android:roundIcon="@mipmap/ic_launcher_berry_round"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
         <!-- Don't delete the meta-data below.
              This is used by the Flutter tool to generate GeneratedPluginRegistrant.java -->
         <meta-data
@@ -144,7 +172,7 @@
         <activity
             android:name=".widget.WidgetConfigureActivity"
             android:exported="false"
-            android:theme="@android:style/Theme.Material.Light.Dialog">
+            android:theme="@style/WidgetConfigureTheme">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_CONFIGURE" />
             </intent-filter>
@@ -160,8 +188,6 @@
             android:label="@string/widget_label">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
-                <action android:name="tech.lolli.toolbox.UPDATE_WIDGET" />
-                <action android:name="miui.appwidget.action.APPWIDGET_UPDATE" />
             </intent-filter>
             <meta-data
                 android:name="android.appwidget.provider"
@@ -175,8 +201,6 @@
             android:label="@string/widget_small_label">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
-                <action android:name="tech.lolli.toolbox.UPDATE_WIDGET" />
-                <action android:name="miui.appwidget.action.APPWIDGET_UPDATE" />
             </intent-filter>
             <meta-data
                 android:name="android.appwidget.provider"
@@ -189,8 +213,6 @@
             android:label="@string/widget_medium_label">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
-                <action android:name="tech.lolli.toolbox.UPDATE_WIDGET" />
-                <action android:name="miui.appwidget.action.APPWIDGET_UPDATE" />
             </intent-filter>
             <meta-data
                 android:name="android.appwidget.provider"
@@ -214,6 +236,7 @@
              this app's own providers. -->
         <activity
             android:name=".incoming.IncomingActivity"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation|uiMode|density|locale|layoutDirection|fontScale|colorMode"
             android:exported="true"
             android:excludeFromRecents="true"
             android:noHistory="true"
@@ -279,6 +302,13 @@
                     android:path="/callback" />
             </intent-filter>
         </activity>
+        <receiver
+            android:name=".AppIconRepairReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
     </application>
     <!-- Required to query activities that can process text, see:
          https://developer.android.com/training/package-visibility?hl=en and

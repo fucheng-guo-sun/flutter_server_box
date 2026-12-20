@@ -13,6 +13,7 @@
     <string name="widget_configure_server">サーバー</string>
     <string name="widget_configure_metric">主な指標</string>
     <string name="widget_configure_save">保存</string>
+    <string name="widget_configure_open_app">ServerBox を開く</string>
     <string name="widget_configure_empty">ServerBox Monitor を設定したサーバーがありません。\nServerBox でサーバーを追加してから、ここに戻ってください。</string>
     <string name="widget_metric_cpu">CPU</string>
     <string name="widget_metric_memory">メモリ</string>
@@ -36,6 +37,8 @@
         <item quantity="other">%d 件のセッション</item>
     </plurals>
     <string name="channel_transfers">ファイル転送</string>
+    <string name="channel_sessions">アクティブなセッション</string>
+    <string name="channel_sessions_desc">SSH セッションと転送をバックグラウンドで維持します。</string>
     <string name="incoming_failed">共有されたファイルを受け取れませんでした</string>
     <string name="shortcut_server_gone">サーバーは削除されました</string>
     <string name="notification_disconnect_all">すべて切断</string>

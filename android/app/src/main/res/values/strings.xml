@@ -19,6 +19,7 @@
     <string name="widget_configure_server">Server</string>
     <string name="widget_configure_metric">Leading metric</string>
     <string name="widget_configure_save">Save</string>
+    <string name="widget_configure_open_app">Open ServerBox</string>
     <!--
         Shown when the app has not published any server with ServerBox Monitor enabled. The
         widget reads a list this app writes, so there is nothing to pick from
@@ -54,6 +55,8 @@
         <item quantity="other">%d sessions</item>
     </plurals>
     <string name="channel_transfers">File transfers</string>
+    <string name="channel_sessions">Active sessions</string>
+    <string name="channel_sessions_desc">Keeps SSH sessions and transfers alive in the background.</string>
     <string name="incoming_failed">Could not take in the shared files</string>
     <string name="shortcut_server_gone">Server removed</string>
     <!-- The sessions notification. -->

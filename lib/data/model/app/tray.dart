@@ -2,6 +2,25 @@ import 'package:material_ui/material_ui.dart' show ThemeMode;
 import 'package:server_box/data/model/server/server.dart';
 import 'package:server_box/data/model/server/status/net_speed.dart';
 
+/// When the macOS Dock icon, app switcher entry, and top menu bar are shown.
+enum DockIconMode {
+  /// Always keep the app in the Dock (`.regular` activation policy).
+  show,
+
+  /// Hide the Dock icon while the main window is closed/hidden to the menu bar,
+  /// restoring it when the window opens.
+  hideWhenClosed,
+
+  /// Always stay out of the Dock (`.accessory` activation policy).
+  hide;
+
+  static DockIconMode fromName(String? raw) => switch (raw) {
+    'hideWhenClosed' => hideWhenClosed,
+    'hide' => hide,
+    _ => show,
+  };
+}
+
 /// What one server looks like in the status menu.
 ///
 /// Described here and drawn natively — see `TrayService`. The three platforms

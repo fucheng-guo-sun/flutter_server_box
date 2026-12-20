@@ -35,9 +35,12 @@ class AppDelegate: FlutterAppDelegate {
   ) -> Bool {
     if !flag, let window = mainFlutterWindow {
       if #available(macOS 10.15, *) {
+        TrayIcon.shared.syncActivationPolicy(windowVisible: true)
         TrayIcon.shared.notifyOpen()
       }
-      window.makeKeyAndOrderFront(nil)
+      if !window.isMiniaturized {
+        window.makeKeyAndOrderFront(nil)
+      }
       NSApp.activate(ignoringOtherApps: true)
     }
     return true
@@ -57,6 +60,12 @@ class AppDelegate: FlutterAppDelegate {
   override func application(_ application: NSApplication, open urls: [URL]) {
     super.application(application, open: urls)
     IncomingShare.accept(urls)
+    if let window = mainFlutterWindow, !window.isVisible && !window.isMiniaturized {
+      if #available(macOS 10.15, *) {
+        TrayIcon.shared.syncActivationPolicy(windowVisible: true)
+        TrayIcon.shared.notifyOpen()
+      }
+    }
   }
 
   override func applicationDidFinishLaunching(_ notification: Notification) {

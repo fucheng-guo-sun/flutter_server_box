@@ -7006,4 +7006,35 @@ class AppLocalizationsKo extends AppLocalizations {
 
   @override
   String get traceNodeLocal => '로컬';
+
+  @override
+  String get discoveryLocalNetworkDenied => '설정에서 로컬 네트워크 접근을 허용한 후 다시 시도하세요.';
+
+  @override
+  String get dockIcon => 'Dock 아이콘';
+
+  @override
+  String get dockIconShow => '표시';
+
+  @override
+  String get dockIconHideWhenClosed => '닫을 때 숨김';
+
+  @override
+  String get dockIconHide => '숨김';
+
+  @override
+  String get dockIconTip =>
+      'Dock 아이콘을 숨기면 ⌘Tab 전환기에서도 제거되며 화면 상단 메뉴 막대도 숨겨집니다. 메뉴 막대 아이콘에서 열 수 있습니다.';
+
+  @override
+  String get appIcon => '앱 아이콘';
+
+  @override
+  String get appIconClean => '심플';
+
+  @override
+  String get appIconPending => '앱을 나가면 적용됩니다';
+
+  @override
+  String get notificationPermission => '알림 권한';
 }

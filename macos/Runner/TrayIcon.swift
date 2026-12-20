@@ -20,15 +20,25 @@ import FlutterMacOS
 /// Nothing here knows what a percentage is, which server is which, or what any
 /// of it means — it lays out strings and plots a series already scaled to 0…1.
 @available(macOS 10.15, *)
+enum DockIconMode: String {
+    case show
+    case hideWhenClosed
+    case hide
+}
+
+@available(macOS 10.15, *)
 final class TrayIcon: NSObject, NSMenuDelegate {
     static let shared = TrayIcon()
 
     private var statusItem: NSStatusItem?
     private var channel: FlutterMethodChannel?
+    private var windowObserver: NSObjectProtocol?
 
     /// Mirrors `Stores.setting.trayKeepRunning` on macOS so window close can be
     /// intercepted natively even when `nativeapi`'s close hook is bypassed.
     var keepRunning = false
+    /// Mirrors `Stores.setting.dockIconMode` on macOS.
+    var dockIconMode: DockIconMode = .show
     /// Set when quitting via the tray menu or `NSApplication.terminate(_:)`.
     var isQuitting = false
 
@@ -43,6 +53,21 @@ final class TrayIcon: NSObject, NSMenuDelegate {
 
     func attach(_ channel: FlutterMethodChannel) {
         self.channel = channel
+        if let windowObserver {
+            NotificationCenter.default.removeObserver(windowObserver)
+        }
+        windowObserver = NotificationCenter.default.addObserver(
+            forName: NSWindow.didBecomeMainNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] note in
+            guard let self,
+                  let win = note.object as? NSWindow,
+                  win === (NSApp.delegate as? AppDelegate)?.mainFlutterWindow else {
+                return
+            }
+            self.syncActivationPolicy(windowVisible: true)
+        }
         channel.setMethodCallHandler { [weak self] call, result in
             guard let self else {
                 result(nil)
@@ -62,9 +87,107 @@ final class TrayIcon: NSObject, NSMenuDelegate {
                     self.keepRunning = value
                 }
                 result(nil)
+            case "setDockIconMode":
+                if let raw = call.arguments as? String,
+                   let mode = DockIconMode(rawValue: raw) {
+                    self.dockIconMode = mode
+                    self.syncActivationPolicy()
+                }
+                result(nil)
+            case "syncDockIconPolicy":
+                self.syncActivationPolicy()
+                result(nil)
             default:
                 result(FlutterMethodNotImplemented)
             }
+        }
+    }
+
+    private var isMainWindowVisible: Bool {
+        guard let window = (NSApp.delegate as? AppDelegate)?.mainFlutterWindow else {
+            return false
+        }
+        // Keep minimized and Cmd+H hidden windows treated as visible so the
+        // Dock icon does not disappear while the user expects it there.
+        return window.isVisible || window.isMiniaturized || NSApp.isHidden
+    }
+
+    private func effectivePolicy(windowVisible: Bool) -> NSApplication.ActivationPolicy {
+        switch dockIconMode {
+        case .show:
+            return .regular
+        case .hideWhenClosed:
+            return windowVisible ? .regular : .accessory
+        case .hide:
+            return .accessory
+        }
+    }
+
+    private static func isRestorableAppWindow(_ window: NSWindow) -> Bool {
+        window.isVisible
+            && !window.isMiniaturized
+            && window.sheetParent == nil
+            && window.level == .normal
+            && window.className != "NSStatusBarWindow"
+    }
+
+    /// Reconciles `NSApp.activationPolicy()` with `dockIconMode` and window visibility.
+    func syncActivationPolicy(windowVisible: Bool? = nil) {
+        if windowVisible == true {
+            ((NSApp.delegate as? AppDelegate)?.mainFlutterWindow as? MainFlutterWindow)?
+                .cancelPendingHideOnClose()
+        }
+        let visible = windowVisible ?? isMainWindowVisible
+        let policy = effectivePolicy(windowVisible: visible)
+        // Create the menu bar item before dropping the Dock icon so the app is
+        // never briefly unreachable on startup (e.g. during the initial sync debounce).
+        if policy == .accessory { ensureItem() }
+        guard NSApp.activationPolicy() != policy else { return }
+        let wasActive = NSApp.isActive
+        let wasHidden = NSApp.isHidden
+        let visibleIds = NSApp.orderedWindows
+            .reversed()
+            .filter(Self.isRestorableAppWindow)
+            .map(\.windowNumber)
+        let visibleIdSet = Set(visibleIds)
+        let keyWindowNumber = (
+            NSApp.keyWindow
+            ?? NSApp.mainWindow
+            ?? (NSApp.delegate as? AppDelegate)?.mainFlutterWindow
+        )?.windowNumber
+        NSApp.setActivationPolicy(policy)
+        // Changing the policy lets WindowServer deactivate the app and push its
+        // windows behind the previous regular app. Restore ordering only for
+        // real app windows that were visible and remain visible.
+        if wasActive && !wasHidden && !visibleIds.isEmpty {
+            func restore() {
+                guard !self.isQuitting,
+                      !NSApp.isHidden,
+                      NSApp.activationPolicy() == policy else {
+                    return
+                }
+                let byNumber = Dictionary(
+                    uniqueKeysWithValues: NSApp.windows.map { ($0.windowNumber, $0) }
+                )
+                for number in visibleIds {
+                    guard let window = byNumber[number],
+                          window.isVisible,
+                          !window.isMiniaturized else {
+                        continue
+                    }
+                    window.orderFrontRegardless()
+                }
+                if let keyWindowNumber,
+                   visibleIdSet.contains(keyWindowNumber),
+                   let window = byNumber[keyWindowNumber],
+                   window.isVisible,
+                   !window.isMiniaturized {
+                    window.makeKeyAndOrderFront(nil)
+                }
+                NSApp.activate(ignoringOtherApps: true)
+            }
+            restore()
+            DispatchQueue.main.async(execute: restore)
         }
     }
 
@@ -179,11 +302,13 @@ final class TrayIcon: NSObject, NSMenuDelegate {
             NSApp.terminate(nil)
             return
         }
+        syncActivationPolicy(windowVisible: true)
         channel?.invokeMethod(method, arguments: nil)
     }
 
     @objc fileprivate func onServer(_ sender: NSMenuItem) {
         guard let id = sender.representedObject as? String else { return }
+        syncActivationPolicy(windowVisible: true)
         channel?.invokeMethod("server", arguments: id)
     }
 }

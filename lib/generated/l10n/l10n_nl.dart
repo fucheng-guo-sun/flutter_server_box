@@ -7335,4 +7335,36 @@ class AppLocalizationsNl extends AppLocalizations {
 
   @override
   String get traceNodeLocal => 'Lokaal';
+
+  @override
+  String get discoveryLocalNetworkDenied =>
+      'Sta toegang tot het lokale netwerk toe in Instellingen en probeer het opnieuw.';
+
+  @override
+  String get dockIcon => 'Dock-icoon';
+
+  @override
+  String get dockIconShow => 'Tonen';
+
+  @override
+  String get dockIconHideWhenClosed => 'Verbergen bij sluiten';
+
+  @override
+  String get dockIconHide => 'Verbergen';
+
+  @override
+  String get dockIconTip =>
+      'Het verbergen van het Dock-icoon verwijdert de app ook uit de ⌘Tab-wisselaar en verbergt de menubalk bovenaan. Open de app via het menubalkicoon.';
+
+  @override
+  String get appIcon => 'App-icoon';
+
+  @override
+  String get appIconClean => 'Eenvoudig';
+
+  @override
+  String get appIconPending => 'Wordt toegepast bij het verlaten van de app';
+
+  @override
+  String get notificationPermission => 'Meldingsmachtiging';
 }

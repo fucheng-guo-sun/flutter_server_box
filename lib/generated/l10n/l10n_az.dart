@@ -7265,4 +7265,36 @@ class AppLocalizationsAz extends AppLocalizations {
 
   @override
   String get traceNodeLocal => 'Yerli';
+
+  @override
+  String get discoveryLocalNetworkDenied =>
+      'Ayarlarda Yerli Şəbəkə girişinə icazə verin və yenidən cəhd edin.';
+
+  @override
+  String get dockIcon => 'Dock ikonu';
+
+  @override
+  String get dockIconShow => 'Göstər';
+
+  @override
+  String get dockIconHideWhenClosed => 'Bağlandıqda gizlət';
+
+  @override
+  String get dockIconHide => 'Gizlət';
+
+  @override
+  String get dockIconTip =>
+      'Dock ikonunu gizlətmək tətbiqi ⌘Tab keçidindən də çıxarır və ekranın yuxarısındakı menyu panelini gizlədir. Menyu paneli ikonundan açın.';
+
+  @override
+  String get appIcon => 'Tətbiq ikonu';
+
+  @override
+  String get appIconClean => 'Sadə';
+
+  @override
+  String get appIconPending => 'Tətbiqdən çıxdıqda tətbiq olunur';
+
+  @override
+  String get notificationPermission => 'Bildiriş icazəsi';
 }

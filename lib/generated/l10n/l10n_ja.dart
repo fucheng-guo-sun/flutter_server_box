@@ -7003,4 +7003,36 @@ class AppLocalizationsJa extends AppLocalizations {
 
   @override
   String get traceNodeLocal => 'ローカル';
+
+  @override
+  String get discoveryLocalNetworkDenied =>
+      '設定でローカルネットワークへのアクセスを許可してから、もう一度お試しください。';
+
+  @override
+  String get dockIcon => 'Dock アイコン';
+
+  @override
+  String get dockIconShow => '表示';
+
+  @override
+  String get dockIconHideWhenClosed => '閉じた時は非表示';
+
+  @override
+  String get dockIconHide => '非表示';
+
+  @override
+  String get dockIconTip =>
+      'Dock アイコンを非表示にすると、⌘Tab スイッチャーからも除外され、画面上部のメニューバーも非表示になります。メニューバーのアイコンから開けます。';
+
+  @override
+  String get appIcon => 'アプリアイコン';
+
+  @override
+  String get appIconClean => 'シンプル';
+
+  @override
+  String get appIconPending => 'アプリを離れると適用されます';
+
+  @override
+  String get notificationPermission => '通知権限';
 }

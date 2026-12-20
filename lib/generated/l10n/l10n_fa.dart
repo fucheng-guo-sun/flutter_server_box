@@ -7307,4 +7307,36 @@ class AppLocalizationsFa extends AppLocalizations {
 
   @override
   String get traceNodeLocal => 'محلی';
+
+  @override
+  String get discoveryLocalNetworkDenied =>
+      'دسترسی به شبکه محلی را در تنظیمات مجاز کنید و دوباره تلاش کنید.';
+
+  @override
+  String get dockIcon => 'آیکون Dock';
+
+  @override
+  String get dockIconShow => 'نمایش';
+
+  @override
+  String get dockIconHideWhenClosed => 'پنهان پس از بستن';
+
+  @override
+  String get dockIconHide => 'پنهان';
+
+  @override
+  String get dockIconTip =>
+      'پنهان کردن آیکون Dock برنامه را از سوئیچر ⌘Tab نیز حذف می‌کند و نوار منوی بالای صفحه را پنهان می‌سازد. آن را از آیکون نوار منو باز کنید.';
+
+  @override
+  String get appIcon => 'آیکون برنامه';
+
+  @override
+  String get appIconClean => 'ساده';
+
+  @override
+  String get appIconPending => 'هنگام خروج از برنامه اعمال می‌شود';
+
+  @override
+  String get notificationPermission => 'مجوز اعلان‌ها';
 }

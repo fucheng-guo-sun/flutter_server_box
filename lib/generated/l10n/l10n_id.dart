@@ -7258,4 +7258,36 @@ class AppLocalizationsId extends AppLocalizations {
 
   @override
   String get traceNodeLocal => 'Lokal';
+
+  @override
+  String get discoveryLocalNetworkDenied =>
+      'Izinkan akses Jaringan Lokal di Pengaturan, lalu coba lagi.';
+
+  @override
+  String get dockIcon => 'Ikon Dock';
+
+  @override
+  String get dockIconShow => 'Tampilkan';
+
+  @override
+  String get dockIconHideWhenClosed => 'Sembunyikan saat ditutup';
+
+  @override
+  String get dockIconHide => 'Sembunyikan';
+
+  @override
+  String get dockIconTip =>
+      'Menyembunyikan ikon Dock juga menghapus aplikasi dari pengalih ⌘Tab dan menyembunyikan bilah menu atasnya. Buka melalui ikon bilah menu.';
+
+  @override
+  String get appIcon => 'Ikon aplikasi';
+
+  @override
+  String get appIconClean => 'Polos';
+
+  @override
+  String get appIconPending => 'Berlaku saat meninggalkan aplikasi';
+
+  @override
+  String get notificationPermission => 'Izin notifikasi';
 }

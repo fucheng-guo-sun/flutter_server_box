@@ -2045,5 +2045,15 @@
   "traceFailProxyDenial": "代理拒绝",
   "traceFailUserDecision": "已取消",
   "traceFailConfig": "配置错误",
-  "traceNodeLocal": "本地"
+  "traceNodeLocal": "本地",
+  "discoveryLocalNetworkDenied": "请在系统设置中允许访问本地网络后重试。",
+  "dockIcon": "Dock 图标",
+  "dockIconShow": "显示",
+  "dockIconHideWhenClosed": "关闭后隐藏",
+  "dockIconHide": "隐藏",
+  "dockIconTip": "隐藏 Dock 图标会同时从 ⌘Tab 切换器中移除应用并隐藏屏幕顶部菜单栏。请通过菜单栏图标打开。",
+  "appIcon": "应用图标",
+  "appIconClean": "简约",
+  "appIconPending": "离开应用后生效",
+  "notificationPermission": "通知权限"
 }

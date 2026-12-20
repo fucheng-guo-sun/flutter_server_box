@@ -1,12 +1,33 @@
 import 'dart:convert';
 
 import 'package:fl_lib/fl_lib.dart';
+import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:flutter/painting.dart';
 import 'package:flutter/services.dart';
 import 'package:server_box/core/utils/drop_zones.dart';
 import 'package:server_box/data/res/misc.dart';
 import 'package:server_box/data/store/stores.dart';
 import 'package:xterm_plus/xterm_plus.dart' show CustomTextEditState;
+
+enum AppIconSetResult { failed, applied, pending }
+
+/// Alternate launcher icon styles supported on iOS and Android.
+enum AppIconStyle {
+  clean,
+  pride,
+  berry;
+
+  String get id => name;
+
+  static AppIconStyle? tryFromId(String? id) {
+    for (final style in values) {
+      if (style.id == id) return style;
+    }
+    return null;
+  }
+
+  static AppIconStyle get platformDefault => AppIconStyle.clean;
+}
 
 abstract final class MethodChans {
   static const _channel = MethodChannel('${Miscs.pkgName}/main_chan');
@@ -101,11 +122,41 @@ abstract final class MethodChans {
   /// server absent from [payload] has its stored token dropped as well.
   static Future<bool> publishWidgetServers(String payload) async {
     if (!isIOS && !isMacOS && !isAndroid) return false;
-    final ack = await _channel.invokeMethod<bool>(
-      'publishWidgetServers',
-      payload,
-    );
-    return ack == true;
+    return publishWidgetServersOn(_channel, payload);
+  }
+
+  @visibleForTesting
+  static Future<bool> publishWidgetServersOn(
+    MethodChannel channel,
+    String payload,
+  ) async {
+    try {
+      final ack = await channel.invokeMethod<bool>(
+        'publishWidgetServers',
+        payload,
+      );
+      return ack == true;
+    } on PlatformException catch (e, s) {
+      if (e.code == 'WIDGET_REFRESH') {
+        if (e.details == true) {
+          Loggers.app.warning(
+            'Widget servers saved, refresh broadcast failed',
+            e,
+            s,
+          );
+          return true;
+        }
+        if (e.details == false) {
+          Loggers.app.warning(
+            'Widget servers partly saved, refresh broadcast failed',
+            e,
+            s,
+          );
+          return false;
+        }
+      }
+      rethrow;
+    }
   }
 
   /// Which servers the native side currently holds a widget token for, and
@@ -493,6 +544,21 @@ abstract final class MethodChans {
     }
   }
 
+  /// Active non-loopback IPv4 interface CIDRs (`"ip/prefix"`), read natively
+  /// because `dart:io`'s `NetworkInterface` omits subnet masks.
+  static Future<List<String>> localIpv4Cidrs() async {
+    if (!isAndroid && !isIOS) return const [];
+    try {
+      final raw = await _channel
+          .invokeListMethod<String>('localIpv4Cidrs')
+          .timeout(const Duration(seconds: 3));
+      return raw ?? const [];
+    } catch (e, s) {
+      Loggers.app.warning('Failed to read local IPv4 CIDRs', e, s);
+      return const [];
+    }
+  }
+
   /// Sets the per-app language, and records what the system then holds as
   /// `agreed`.
   static Future<void> setAppLocale(String tag) => _invokeVoid(
@@ -501,6 +567,42 @@ abstract final class MethodChans {
     args: tag,
     label: 'Failed to set the app locale',
   );
+
+  /// Active launcher icon style on iOS and Android, or `null` when the
+  /// platform reports an unrecognized legacy icon id or the lookup fails.
+  static Future<AppIconStyle?> getAppIcon() async {
+    if (!isIOS && !isAndroid) return AppIconStyle.platformDefault;
+    return getAppIconOn(_channel);
+  }
+
+  @visibleForTesting
+  static Future<AppIconStyle?> getAppIconOn(MethodChannel channel) async {
+    try {
+      final raw = await channel.invokeMethod<String>('getAppIcon');
+      return AppIconStyle.tryFromId(raw);
+    } catch (e, s) {
+      Loggers.app.warning('Failed to read app icon', e, s);
+      return null;
+    }
+  }
+
+  /// Switches the launcher icon on iOS and Android.
+  ///
+  /// Returns [AppIconSetResult.pending] when Android queues the switch for the
+  /// next `onStop`, [AppIconSetResult.applied] when it is already active or
+  /// applied immediately, and [AppIconSetResult.failed] on error.
+  static Future<AppIconSetResult> setAppIcon(AppIconStyle style) async {
+    if (!isIOS && !isAndroid) return AppIconSetResult.failed;
+    try {
+      final status = await _channel.invokeMethod<String>('setAppIcon', style.id);
+      return status == 'queued'
+          ? AppIconSetResult.pending
+          : AppIconSetResult.applied;
+    } catch (e, s) {
+      Loggers.app.warning('Failed to set app icon', e, s);
+      return AppIconSetResult.failed;
+    }
+  }
 
   /// Its own channel, deliberately.
   ///
@@ -606,6 +708,13 @@ abstract final class MethodChans {
         // Asked before a drop from another app is copied in: see [DropZones].
         case 'acceptsDrop':
           return DropZones.accepting;
+        // Asked after `performOperation` so unconsumed Android copies are discarded.
+        case 'takeDropConsumed':
+          final raw = call.arguments;
+          final paths = raw is List
+              ? raw.whereType<String>().toList(growable: false)
+              : const <String>[];
+          return DropZones.takeConsumed(paths);
         // Android asks for the permission asynchronously, so the call that
         // triggered the prompt has already been refused by the time the user
         // answers it. This is the only edge that says the answer was yes, and

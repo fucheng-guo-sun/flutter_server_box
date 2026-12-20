@@ -12,6 +12,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:server_box/core/extension/context/locale.dart';
+import 'package:server_box/core/extension/context/route.dart';
 import 'package:server_box/core/monitor/exec.dart';
 import 'package:server_box/core/monitor/terminal.dart';
 import 'package:server_box/core/route/spi_route_query.dart';
@@ -50,6 +51,7 @@ import 'package:server_box/data/terminal/tmux/tmux_control_shell_session.dart';
 import 'package:server_box/data/terminal/tmux/tmux_ids.dart';
 import 'package:server_box/data/terminal/virtual_key_support.dart';
 import 'package:server_box/src/rust/api/files.dart';
+import 'package:server_box/view/agent/screen.dart';
 import 'package:server_box/view/page/agent/activity.dart';
 import 'package:server_box/view/page/agent/view.dart';
 import 'package:server_box/view/page/file/server_file.dart';
@@ -1687,17 +1689,12 @@ class SSHPageState extends ConsumerState<SSHPage>
 
   /// Whether this is the terminal the user is looking at right now.
   ///
-  /// Two questions for a session in a tab, not one. `visibleListenable`
-  /// answers which of the terminal tabs is selected, and says nothing about
-  /// whether the terminal page is the one the home page is showing — so a
-  /// shell left open in it went on answering yes from the servers tab, and
-  /// coming back from the background raised the keyboard over whatever the
-  /// user was actually reading.
+  /// Checks the full enclosing navigator chain via [RouteVisibilityX.isOnScreen]
+  /// (so a pushed `SettingsPage`, dialog, or sibling tab/pane blocks focus)
+  /// alongside the tab's own selection state.
   bool get _isVisibleSessionPage {
-    if (widget.args.notFromTab) {
-      final route = ModalRoute.of(context);
-      return route?.isCurrent ?? true;
-    }
+    if (!context.isOnScreen) return false;
+    if (widget.args.notFromTab) return true;
     if (widget.args.visibleListenable?.value != true) return false;
     return ref.read(currentHomeTabProvider) == widget.args.homeTab;
   }
@@ -1723,9 +1720,15 @@ class SSHPageState extends ConsumerState<SSHPage>
         _visibilityListener != null) {
       return;
     }
-    void listener() {
+    var syncScheduled = false;
+    bool? lastVisible;
+    void syncVisibility() {
+      syncScheduled = false;
       if (!mounted) return;
-      if (_isVisibleSessionPage) {
+      final visible = _isVisibleSessionPage;
+      if (visible == lastVisible) return;
+      lastVisible = visible;
+      if (visible) {
         _programStatusSeen();
         TermSessionManager.setActive(_sessionId, hasTerminal: true);
         if (_sess.moshLinkStatus.value?.isStale == true) {
@@ -1740,8 +1743,18 @@ class SSHPageState extends ConsumerState<SSHPage>
       }
     }
 
+    // Defer until after the frame so enclosing `BackScope` widgets and route
+    // stacks have settled for the new home-tab, session, or Settings state.
+    void listener() {
+      if (!mounted || syncScheduled) return;
+      syncScheduled = true;
+      WidgetsBinding.instance.addPostFrameCallback((_) => syncVisibility());
+      WidgetsBinding.instance.ensureVisualUpdate();
+    }
+
     _visibilityListener = listener;
     visibleListenable.addListener(listener);
+    AgentScreen.pageRouteChanges.addListener(listener);
     // The other half of the same question. Leaving the terminal page takes
     // this shell off screen exactly as selecting another tab within it does,
     // and nothing was telling the session manager so — which left the Live
@@ -1757,6 +1770,9 @@ class SSHPageState extends ConsumerState<SSHPage>
     final listener = _visibilityListener;
     if (visibleListenable != null && listener != null) {
       visibleListenable.removeListener(listener);
+    }
+    if (listener != null) {
+      AgentScreen.pageRouteChanges.removeListener(listener);
     }
     _visibilityListener = null;
   }

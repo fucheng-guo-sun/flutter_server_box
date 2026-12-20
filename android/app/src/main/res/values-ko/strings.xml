@@ -13,6 +13,7 @@
     <string name="widget_configure_server">서버</string>
     <string name="widget_configure_metric">주요 지표</string>
     <string name="widget_configure_save">저장</string>
+    <string name="widget_configure_open_app">ServerBox 열기</string>
     <string name="widget_configure_empty">ServerBox Monitor를 설정한 서버가 아직 없습니다.\nServerBox에서 서버를 추가한 뒤 여기로 돌아오세요.</string>
     <string name="widget_metric_cpu">CPU</string>
     <string name="widget_metric_memory">메모리</string>
@@ -36,6 +37,8 @@
         <item quantity="other">세션 %d개</item>
     </plurals>
     <string name="channel_transfers">파일 전송</string>
+    <string name="channel_sessions">활성 세션</string>
+    <string name="channel_sessions_desc">백그라운드에서 SSH 세션과 전송을 유지합니다.</string>
     <string name="incoming_failed">공유된 파일을 받을 수 없습니다</string>
     <string name="shortcut_server_gone">서버가 삭제됨</string>
     <string name="notification_disconnect_all">모두 연결 해제</string>

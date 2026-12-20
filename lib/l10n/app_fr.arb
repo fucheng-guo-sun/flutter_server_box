@@ -2045,5 +2045,15 @@
   "traceFailProxyDenial": "Proxy refusé",
   "traceFailUserDecision": "Annulé",
   "traceFailConfig": "Erreur de config.",
-  "traceNodeLocal": "Local"
+  "traceNodeLocal": "Local",
+  "discoveryLocalNetworkDenied": "Autorisez l'accès au réseau local dans les réglages, puis réessayez.",
+  "dockIcon": "Icône du Dock",
+  "dockIconShow": "Afficher",
+  "dockIconHideWhenClosed": "Masquer fenêtre fermée",
+  "dockIconHide": "Masquer",
+  "dockIconTip": "Masquer l'icône du Dock retire également l'app du sélecteur ⌘Tab et masque sa barre de menus supérieure. Ouvrez-la depuis l'icône de la barre des menus.",
+  "appIcon": "Icône de l'app",
+  "appIconClean": "Épurée",
+  "appIconPending": "S'applique en quittant l'app",
+  "notificationPermission": "Autorisation de notification"
 }

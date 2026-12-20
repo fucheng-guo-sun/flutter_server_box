@@ -12412,6 +12412,66 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Local'**
   String get traceNodeLocal;
+
+  /// Tip shown on iOS when LAN discovery fails because Local Network access is denied or pending.
+  ///
+  /// In en, this message translates to:
+  /// **'Allow Local Network access in Settings, then try again.'**
+  String get discoveryLocalNetworkDenied;
+
+  /// macOS setting label for controlling Dock icon visibility.
+  ///
+  /// In en, this message translates to:
+  /// **'Dock icon'**
+  String get dockIcon;
+
+  /// Dock icon mode: always show.
+  ///
+  /// In en, this message translates to:
+  /// **'Show'**
+  String get dockIconShow;
+
+  /// Dock icon mode: hide while the main window is closed to the menu bar.
+  ///
+  /// In en, this message translates to:
+  /// **'Hide when closed'**
+  String get dockIconHideWhenClosed;
+
+  /// Dock icon mode: always hide.
+  ///
+  /// In en, this message translates to:
+  /// **'Hide'**
+  String get dockIconHide;
+
+  /// Help text for the macOS Dock icon visibility setting.
+  ///
+  /// In en, this message translates to:
+  /// **'Hiding the Dock icon also removes the app from the ⌘Tab switcher and hides its top menu bar. Open it from the menu bar icon.'**
+  String get dockIconTip;
+
+  /// Setting label for choosing the launcher app icon.
+  ///
+  /// In en, this message translates to:
+  /// **'App icon'**
+  String get appIcon;
+
+  /// Launcher icon style: borderless minimal subject.
+  ///
+  /// In en, this message translates to:
+  /// **'Clean'**
+  String get appIconClean;
+
+  /// Toast on Android indicating the icon swap is deferred until leaving the app.
+  ///
+  /// In en, this message translates to:
+  /// **'Updates when you leave the app'**
+  String get appIconPending;
+
+  /// Settings row title to grant Android notification permission for background running.
+  ///
+  /// In en, this message translates to:
+  /// **'Notification permission'**
+  String get notificationPermission;
 }
 
 class _AppLocalizationsDelegate

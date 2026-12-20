@@ -13,6 +13,7 @@
     <string name="widget_configure_server">Сервер</string>
     <string name="widget_configure_metric">Основний показник</string>
     <string name="widget_configure_save">Зберегти</string>
+    <string name="widget_configure_open_app">Відкрити ServerBox</string>
     <string name="widget_configure_empty">Поки немає сервера, налаштованого для ServerBox Monitor.\nДодайте сервер у ServerBox і поверніться сюди.</string>
     <string name="widget_metric_cpu">ЦП</string>
     <string name="widget_metric_memory">Пам\'ять</string>
@@ -39,6 +40,8 @@
         <item quantity="other">%d сеансу</item>
     </plurals>
     <string name="channel_transfers">Передавання файлів</string>
+    <string name="channel_sessions">Активні сеанси</string>
+    <string name="channel_sessions_desc">Підтримує SSH-сеанси та передавання файлів у фоновому режимі.</string>
     <string name="incoming_failed">Не вдалося прийняти файли</string>
     <string name="shortcut_server_gone">Сервер видалено</string>
     <string name="notification_disconnect_all">Відключити всі</string>

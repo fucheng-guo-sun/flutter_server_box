@@ -2045,5 +2045,15 @@
   "traceFailProxyDenial": "Proxy abgelehnt",
   "traceFailUserDecision": "Abgebrochen",
   "traceFailConfig": "Konfigurationsfehler",
-  "traceNodeLocal": "Lokal"
+  "traceNodeLocal": "Lokal",
+  "discoveryLocalNetworkDenied": "Erlauben Sie den Zugriff auf das lokale Netzwerk in den Einstellungen und versuchen Sie es erneut.",
+  "dockIcon": "Dock-Symbol",
+  "dockIconShow": "Anzeigen",
+  "dockIconHideWhenClosed": "Beim Schließen ausblenden",
+  "dockIconHide": "Ausblenden",
+  "dockIconTip": "Beim Ausblenden des Dock-Symbols wird die App auch aus dem ⌘Tab-Umschalter entfernt und ihre Menüleiste oben ausgeblendet. Öffnen Sie sie über das Menüleisten-Symbol.",
+  "appIcon": "App-Symbol",
+  "appIconClean": "Schlicht",
+  "appIconPending": "Wird beim Verlassen der App angewendet",
+  "notificationPermission": "Benachrichtigungsberechtigung"
 }

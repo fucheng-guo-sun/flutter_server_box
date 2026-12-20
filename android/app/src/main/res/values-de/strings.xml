@@ -13,6 +13,7 @@
     <string name="widget_configure_server">Server</string>
     <string name="widget_configure_metric">Führender Messwert</string>
     <string name="widget_configure_save">Sichern</string>
+    <string name="widget_configure_open_app">ServerBox öffnen</string>
     <string name="widget_configure_empty">Noch kein Server mit Monitor eingerichtet. Füge in ServerBox einen Server hinzu und kehre dann hierher zurück.</string>
     <string name="widget_metric_cpu">CPU</string>
     <string name="widget_metric_memory">Speicher</string>
@@ -37,6 +38,8 @@
         <item quantity="other">%d Sitzungen</item>
     </plurals>
     <string name="channel_transfers">Dateiübertragungen</string>
+    <string name="channel_sessions">Aktive Sitzungen</string>
+    <string name="channel_sessions_desc">Hält SSH-Sitzungen und Übertragungen im Hintergrund aktiv.</string>
     <string name="incoming_failed">Geteilte Dateien konnten nicht übernommen werden</string>
     <string name="shortcut_server_gone">Server entfernt</string>
     <string name="notification_disconnect_all">Alle trennen</string>

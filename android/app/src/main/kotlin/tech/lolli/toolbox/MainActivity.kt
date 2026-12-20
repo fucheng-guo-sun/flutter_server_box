@@ -8,9 +8,7 @@ import android.os.Build
 import android.os.Bundle
 import android.view.WindowManager
 import android.Manifest
-import android.content.BroadcastReceiver
 import android.content.Context
-import android.content.IntentFilter
 import androidx.annotation.RequiresApi
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
@@ -22,6 +20,10 @@ import android.view.Menu
 import android.view.View
 import android.widget.Toast
 import java.io.File
+import java.net.Inet4Address
+import java.net.NetworkInterface
+import java.util.concurrent.Executors
+import java.util.concurrent.RejectedExecutionException
 import tech.lolli.toolbox.incoming.DropListener
 import tech.lolli.toolbox.incoming.IncomingActivity
 import tech.lolli.toolbox.incoming.IncomingFiles
@@ -32,10 +34,6 @@ import tech.lolli.toolbox.widget.WidgetStore
 
 class MainActivity: FlutterFragmentActivity() {
     private lateinit var channel: MethodChannel
-    private val ACTION_UPDATE_SESSIONS = "tech.lolli.toolbox.ACTION_UPDATE_SESSIONS"
-    private val ACTION_STOP_ALL_CONNECTIONS = "tech.lolli.toolbox.STOP_ALL_CONNECTIONS"
-    private val INTERNAL_BROADCAST_PERMISSION = "tech.lolli.toolbox.permission.INTERNAL_BROADCAST"
-    private var stopAllReceiver: BroadcastReceiver? = null
     private var disableImpeller = false
     private var ownsFlutterEngine = false
     private var notificationPermissionRequestInFlight = false
@@ -92,8 +90,22 @@ class MainActivity: FlutterFragmentActivity() {
          */
         const val MAX_TOMBSTONE_BYTES = 8 * 1024 * 1024
 
+        /**
+         * The most text trace this will carry across the method channel.
+         *
+         * ANR thread dumps run to hundreds of kilobytes; capping them avoids
+         * unbounded allocations while still preserving the useful head of the dump.
+         */
+        const val MAX_TEXT_TRACE_BYTES = 1 * 1024 * 1024
+
         /** Matches `AppLink.scheme` and the VIEW filter in the manifest. */
         const val LINK_SCHEME = "serverbox"
+
+        /**
+         * Process-wide FIFO queue for widget publish/state calls so activity
+         * recreation cannot let an older publish commit after a newer one.
+         */
+        private val widgetExecutor = Executors.newSingleThreadExecutor()
     }
 
     /**
@@ -147,7 +159,36 @@ class MainActivity: FlutterFragmentActivity() {
     /// the foreground does not clear the flag before the lock screen is up.
     private var privacyLocked = false
     private var isForeground = false
-    private val shortcutExecutor = java.util.concurrent.Executors.newSingleThreadExecutor()
+    private val shortcutExecutor = Executors.newSingleThreadExecutor()
+    private val backgroundExecutor = Executors.newFixedThreadPool(2)
+
+    private fun runWidget(onRejected: () -> Unit, task: () -> Unit) {
+        try {
+            widgetExecutor.execute(task)
+        } catch (_: RejectedExecutionException) {
+            onRejected()
+        }
+    }
+
+    private fun runBackground(task: () -> Unit) {
+        try {
+            backgroundExecutor.execute(task)
+        } catch (_: RejectedExecutionException) {
+            // Activity is shutting down.
+        }
+    }
+
+    private fun runAppIcon(task: () -> Unit) {
+        AppIconManager.runSerialized(task)
+    }
+
+    private fun runOnUiThreadIfAlive(action: () -> Unit) {
+        runOnUiThread {
+            if (!isDestroyed && !isFinishing) {
+                action()
+            }
+        }
+    }
 
     /** `bgRun`, as Dart last said: whether `onPause` starts the keep-alive. */
     private var keepAliveInBackground = false
@@ -176,6 +217,16 @@ class MainActivity: FlutterFragmentActivity() {
         if (::channel.isInitialized) channel.invokeMethod("activityPaused", null)
     }
 
+    override fun onStart() {
+        super.onStart()
+        AppIconManager.onActivityStarted()
+    }
+
+    override fun onStop() {
+        super.onStop()
+        AppIconManager.onActivityStopped(this, isChangingConfigurations)
+    }
+
     /**
      * Enters the foreground here, while the activity is still visible: the
      * request Dart makes on `activityPaused` can arrive after `onStop`, when
@@ -186,8 +237,8 @@ class MainActivity: FlutterFragmentActivity() {
         if (ForegroundServicePolicy.isStartRestricted(isForeground = false, startBlock = ForegroundService.startBlock)) return
         try {
             val intent = Intent(this, ForegroundService::class.java)
-                .setAction(ACTION_UPDATE_SESSIONS)
-                .putExtra(ForegroundService.EXTRA_FOREGROUND_START, true)
+                .setAction(ForegroundService.actionUpdateSessions(packageName))
+                .putExtra(ForegroundService.extraForegroundStart(packageName), true)
                 .putExtra("payload", """{"sessions":[],"keepAlive":true}""")
             ContextCompat.startForegroundService(this, intent)
         } catch (e: Exception) {
@@ -231,30 +282,52 @@ class MainActivity: FlutterFragmentActivity() {
                         pendingLink = null
                     }
                     // What `IncomingActivity` took in from another app.
-                    "takeIncoming" -> result.success(IncomingInbox.take())
+                    "takeIncoming" -> {
+                        val next = IncomingInbox.take()
+                        result.success(next)
+                        if (next != null && IncomingInbox.hasPending()) {
+                            window.decorView.post {
+                                if (!isDestroyed && !isFinishing) {
+                                    try {
+                                        linkChannel?.invokeMethod("opened", null)
+                                    } catch (e: RuntimeException) {
+                                        android.util.Log.w("MainActivity", "Failed to nudge incoming queue", e)
+                                    }
+                                }
+                            }
+                        }
+                    }
                     "discardIncoming" -> {
-                        val dirs = (method.arguments as? List<*>).orEmpty()
+                        val paths = (method.arguments as? List<*>).orEmpty()
                             .filterIsInstance<String>()
-                            .mapNotNull { File(it).parentFile }
-                            .toSet()
-                        Thread { dirs.forEach { IncomingFiles.discardBatch(applicationContext, it) } }.start()
+                            .filter(String::isNotBlank)
+                        IncomingFiles.discardPathsAsync(applicationContext, paths)
                         result.success(null)
                     }
                     "setShortcuts" -> {
                         // Binder calls to the shortcut service, off the UI
                         // thread; one at a time, so the last list wins.
-                        val json = method.arguments as String
-                        shortcutExecutor.execute {
-                            val error = try {
-                                AppShortcuts.publish(applicationContext, json)
-                                null
-                            } catch (e: Exception) {
-                                e.message ?: e.toString()
+                        val json = method.arguments as? String
+                        if (json == null) {
+                            result.error("INVALID_ARGS", "Expected String", null)
+                            return@setMethodCallHandler
+                        }
+                        val appContext = applicationContext
+                        try {
+                            shortcutExecutor.execute {
+                                val error = try {
+                                    AppShortcuts.publish(appContext, json)
+                                    null
+                                } catch (e: Exception) {
+                                    e.message ?: e.toString()
+                                }
+                                runOnUiThreadIfAlive {
+                                    if (error == null) result.success(null)
+                                    else result.error("SHORTCUTS", error, null)
+                                }
                             }
-                            runOnUiThread {
-                                if (error == null) result.success(null)
-                                else result.error("SHORTCUTS", error, null)
-                            }
+                        } catch (_: RejectedExecutionException) {
+                            // Dropped only during shutdown; the engine is destroyed with this Activity.
                         }
                     }
                     "pinShortcut" -> {
@@ -276,7 +349,47 @@ class MainActivity: FlutterFragmentActivity() {
                     "appLocale" -> result.success(AppLocale.read(this))
                     "setAppLocale" -> {
                         AppLocale.set(this, method.arguments as? String ?: "")
+                        val appContext = applicationContext
+                        runBackground { HomeWidget.publishPreviews(appContext) }
                         result.success(null)
+                    }
+                    "getAppIcon" -> {
+                        val appContext = applicationContext
+                        runAppIcon {
+                            val current = try {
+                                AppIconManager.getCurrent(appContext)
+                            } catch (e: Exception) {
+                                runOnUiThreadIfAlive {
+                                    result.error("APP_ICON", e.message ?: e.toString(), null)
+                                }
+                                return@runAppIcon
+                            }
+                            runOnUiThreadIfAlive { result.success(current) }
+                        }
+                    }
+                    "setAppIcon" -> {
+                        val id = method.arguments as? String
+                        if (id == null || !AppIconManager.isValidId(id)) {
+                            result.error("INVALID_ARGS", "Unknown app icon id: $id", null)
+                            return@setMethodCallHandler
+                        }
+                        val appContext = applicationContext
+                        runAppIcon {
+                            val outcome = try {
+                                AppIconManager.queue(appContext, id) to null
+                            } catch (e: Exception) {
+                                null to (e.message ?: e.toString())
+                            }
+                            runOnUiThreadIfAlive {
+                                val (status, error) = outcome
+                                when {
+                                    error != null -> result.error("APP_ICON", error, null)
+                                    status == AppIconManager.QueueResult.QUEUED -> result.success("queued")
+                                    status == AppIconManager.QueueResult.CLEARED -> result.success("applied")
+                                    else -> result.error("INVALID_ARGS", "Unknown app icon id: $id", null)
+                                }
+                            }
+                        }
                     }
                     "updateTransfers" -> {
                         try {
@@ -287,8 +400,17 @@ class MainActivity: FlutterFragmentActivity() {
                         }
                     }
                     "setKeyboardShortcuts" -> {
-                        keyboardShortcuts = KeyboardShortcuts.parse(method.arguments as String)
-                        result.success(null)
+                        val json = method.arguments as? String
+                        if (json == null) {
+                            result.error("INVALID_ARGS", "Expected String", null)
+                            return@setMethodCallHandler
+                        }
+                        try {
+                            keyboardShortcuts = KeyboardShortcuts.parse(json)
+                            result.success(null)
+                        } catch (e: Exception) {
+                            result.error("KEYBOARD_SHORTCUTS", e.message, null)
+                        }
                     }
                     "sendToBackground" -> {
                         moveTaskToBack(true)
@@ -311,10 +433,11 @@ class MainActivity: FlutterFragmentActivity() {
                         // awaits this before the first frame. Reading it inline
                         // would stall the UI thread on a device that has just
                         // been shown to be struggling.
-                        Thread {
-                            val info = lastExitInfo()
-                            runOnUiThread { result.success(info) }
-                        }.start()
+                        val appContext = applicationContext
+                        runBackground {
+                            val info = lastExitInfo(appContext)
+                            runOnUiThreadIfAlive { result.success(info) }
+                        }
                     }
                     // Whether this app may post notifications at all. Without
                     // it there is no foreground service, and without that the
@@ -359,7 +482,7 @@ class MainActivity: FlutterFragmentActivity() {
                             // that start reaches onStartCommand, leaving Android's
                             // foreground-service obligation outstanding.
                             val serviceIntent = Intent(this@MainActivity, ForegroundService::class.java).apply {
-                                action = ForegroundService.ACTION_STOP_SERVICE
+                                action = ForegroundService.actionStopService(packageName)
                             }
                             startService(serviceIntent)
                             result.success(null)
@@ -378,22 +501,80 @@ class MainActivity: FlutterFragmentActivity() {
                             result.success(false)
                             return@setMethodCallHandler
                         }
-                        val persisted = WidgetStore.publish(applicationContext, payload)
-                        // Every placed widget of either size, not just one: a
-                        // republish can change a name, an address or a
-                        // credential, and which widget was pointed at which
-                        // server is not known here.
-                        HomeWidget.broadcastUpdate(applicationContext)
-                        result.success(persisted)
+                        val appContext = applicationContext
+                        runWidget(
+                            onRejected = {
+                                result.error("WIDGET_UNAVAILABLE", "Widget worker unavailable", null)
+                            },
+                        ) {
+                            val persisted = try {
+                                WidgetStore.publish(appContext, payload)
+                            } catch (e: Exception) {
+                                runOnUiThreadIfAlive {
+                                    result.error("WIDGET_PUBLISH", e.message ?: e.toString(), null)
+                                }
+                                return@runWidget
+                            }
+                            // Every placed widget of any size: a republish can
+                            // change a name, an address or a credential, and
+                            // which widget points at which server is not known here.
+                            try {
+                                HomeWidget.broadcastUpdate(appContext)
+                            } catch (e: Exception) {
+                                android.util.Log.w(
+                                    "MainActivity",
+                                    "Widget refresh broadcast failed after publish: ${e.message}",
+                                )
+                                runOnUiThreadIfAlive {
+                                    result.error("WIDGET_REFRESH", e.message ?: e.toString(), persisted)
+                                }
+                                return@runWidget
+                            }
+                            runOnUiThreadIfAlive { result.success(persisted) }
+                        }
                     }
                     "widgetTokenState" -> {
-                        result.success(WidgetStore.tokenState(applicationContext))
+                        val appContext = applicationContext
+                        runWidget(
+                            onRejected = {
+                                result.error("WIDGET_UNAVAILABLE", "Widget worker unavailable", null)
+                            },
+                        ) {
+                            try {
+                                val state = WidgetStore.tokenState(appContext)
+                                runOnUiThreadIfAlive { result.success(state) }
+                            } catch (e: Exception) {
+                                runOnUiThreadIfAlive {
+                                    result.error("WIDGET_TOKEN_STATE", e.message ?: e.toString(), null)
+                                }
+                            }
+                        }
                     }
                     "setKeepAliveInBackground" -> {
                         keepAliveInBackground = method.arguments as? Boolean ?: false
                         result.success(null)
                     }
+                    "localIpv4Cidrs" -> {
+                        try {
+                            backgroundExecutor.execute {
+                                val cidrs = readLocalIpv4Cidrs()
+                                runOnUiThread {
+                                    try {
+                                        result.success(cidrs)
+                                    } catch (_: RuntimeException) {
+                                    }
+                                }
+                            }
+                        } catch (_: RejectedExecutionException) {
+                            result.success(emptyList<String>())
+                        }
+                    }
                     "updateSessions" -> {
+                        val payload = method.arguments as? String
+                        if (payload == null) {
+                            result.error("INVALID_ARGS", "Expected String", null)
+                            return@setMethodCallHandler
+                        }
                         try {
                             requestNotificationPermissionOnce()
                             if (!notificationsAllowed()) {
@@ -417,10 +598,10 @@ class MainActivity: FlutterFragmentActivity() {
                                 ForegroundService.clearBackgroundStartBlock()
                             }
                             val serviceIntent = Intent(this@MainActivity, ForegroundService::class.java)
-                            serviceIntent.action = ACTION_UPDATE_SESSIONS
-                            serviceIntent.putExtra("payload", method.arguments as String)
+                            serviceIntent.action = ForegroundService.actionUpdateSessions(packageName)
+                            serviceIntent.putExtra("payload", payload)
                             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !ForegroundService.isRunning) {
-                                serviceIntent.putExtra(ForegroundService.EXTRA_FOREGROUND_START, true)
+                                serviceIntent.putExtra(ForegroundService.extraForegroundStart(packageName), true)
                                 startForegroundService(serviceIntent)
                             } else {
                                 startService(serviceIntent)
@@ -452,11 +633,26 @@ class MainActivity: FlutterFragmentActivity() {
             this,
             binaryMessenger,
             accepts = { answer ->
-                channel.invokeMethod("acceptsDrop", null, object : MethodChannel.Result {
-                    override fun success(result: Any?) = answer(result == true)
-                    override fun error(code: String, message: String?, details: Any?) = answer(false)
-                    override fun notImplemented() = answer(false)
-                })
+                try {
+                    channel.invokeMethod("acceptsDrop", null, object : MethodChannel.Result {
+                        override fun success(result: Any?) = answer(result == true)
+                        override fun error(code: String, message: String?, details: Any?) = answer(false)
+                        override fun notImplemented() = answer(false)
+                    })
+                } catch (_: RuntimeException) {
+                    answer(false)
+                }
+            },
+            confirmConsumed = { paths, answer ->
+                try {
+                    channel.invokeMethod("takeDropConsumed", paths, object : MethodChannel.Result {
+                        override fun success(result: Any?) = answer(result == true)
+                        override fun error(code: String, message: String?, details: Any?) = answer(false)
+                        override fun notImplemented() = answer(false)
+                    })
+                } catch (_: RuntimeException) {
+                    answer(false)
+                }
             },
             onFailed = { incomingFailed() },
         )
@@ -465,19 +661,26 @@ class MainActivity: FlutterFragmentActivity() {
             acceptLink(intent)
             acceptIncoming(intent)
         }
-        Thread {
-            IncomingFiles.purgeStale(applicationContext)
-            HomeWidget.publishPreviews(applicationContext)
-        }.start()
+        val appContext = applicationContext
+        runBackground {
+            IncomingFiles.purgeStale(appContext)
+            HomeWidget.publishPreviews(appContext)
+        }
+        runAppIcon {
+            try {
+                AppIconManager.ensureActiveAlias(appContext)
+            } catch (e: Exception) {
+                android.util.Log.w("MainActivity", "Failed to ensure active app icon: ${e.message}")
+            }
+        }
 
-        // Register broadcast receiver for stop all connections
-        setupStopAllReceiver()
+        setupStopAllHandler()
     }
 
     private fun requestNotificationPermissionOnce() {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return
 
-        if (notificationsAllowed()) return
+        if (ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED) return
         if (notificationPermissionRequestInFlight) return
 
         val permissionPrefs = getSharedPreferences(
@@ -508,12 +711,37 @@ class MainActivity: FlutterFragmentActivity() {
         }
     }
 
-    private fun notificationsAllowed(): Boolean {
-        return if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
-            true
-        } else {
-            ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
+    private fun notificationsAllowed(): Boolean = AppNotifications.areAllowed(this)
+
+    private fun readLocalIpv4Cidrs(): List<String> {
+        val out = ArrayList<String>()
+        val ifaces = try {
+            NetworkInterface.getNetworkInterfaces()
+        } catch (e: Exception) {
+            android.util.Log.w("MainActivity", "Failed to list local IPv4 CIDRs: ${e.message}")
+            return emptyList()
+        } ?: return emptyList()
+        while (ifaces.hasMoreElements()) {
+            val iface = try {
+                ifaces.nextElement()
+            } catch (_: Exception) {
+                continue
+            }
+            try {
+                if (!iface.isUp || iface.isLoopback || iface.isPointToPoint) continue
+                val addrs = iface.interfaceAddresses ?: continue
+                for (item in addrs) {
+                    val addr = item.address as? Inet4Address ?: continue
+                    if (addr.isAnyLocalAddress || addr.isLoopbackAddress || addr.isLinkLocalAddress) continue
+                    val prefix = item.networkPrefixLength.toInt()
+                    val host = addr.hostAddress ?: continue
+                    if (prefix in 1..30) out.add("$host/$prefix")
+                }
+            } catch (e: Exception) {
+                android.util.Log.w("MainActivity", "Skipping interface ${iface.name}: ${e.message}")
+            }
         }
+        return out
     }
 
     /**
@@ -540,13 +768,13 @@ class MainActivity: FlutterFragmentActivity() {
      * decoded on the Dart side, which is where they can be tested against a
      * fixture without a device.
      */
-    private fun lastExitInfo(): Map<String, Any?>? {
+    private fun lastExitInfo(context: Context): Map<String, Any?>? {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return null
         return try {
-            val am = getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
+            val am = context.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager ?: return null
             // One record: the caller compares timestamps to decide whether it
             // has seen this one, and anything older it has seen already.
-            val info = am.getHistoricalProcessExitReasons(packageName, 0, 1)
+            val info = am.getHistoricalProcessExitReasons(context.packageName, 0, 1)
                 .firstOrNull() ?: return null
             mapOf(
                 "reason" to exitReasonName(info.reason),
@@ -587,7 +815,11 @@ class MainActivity: FlutterFragmentActivity() {
         return try {
             // Kept in a global circular buffer, so another app's crash can
             // evict it and this is null often enough to be normal.
-            info.traceInputStream?.bufferedReader()?.use { it.readText() }
+            info.traceInputStream?.use {
+                ExitTraceReader.readBoundedText(it, MAX_TEXT_TRACE_BYTES) {
+                    android.util.Log.w("MainActivity", "textTrace over ${MAX_TEXT_TRACE_BYTES}B, truncated")
+                }
+            }
         } catch (e: Exception) {
             // Logged rather than swallowed: a null here is indistinguishable
             // from the ordinary evicted-trace case, so without this a trace
@@ -624,7 +856,11 @@ class MainActivity: FlutterFragmentActivity() {
             // above any real one; hitting it means something is wrong, and a
             // truncated protobuf is refused by the parser rather than
             // half-read.
-            stream.use { readBounded(it, MAX_TOMBSTONE_BYTES) }
+            stream.use {
+                ExitTraceReader.readBoundedBytes(it, MAX_TOMBSTONE_BYTES) {
+                    android.util.Log.w("MainActivity", "tombstone over ${MAX_TOMBSTONE_BYTES}B, dropped")
+                }
+            }
         } catch (e: Exception) {
             // Same reason as [textTrace]: the caller cannot tell a read that
             // failed from a tombstone that was evicted, and a native crash
@@ -644,28 +880,6 @@ class MainActivity: FlutterFragmentActivity() {
     private fun hasTombstone(info: ApplicationExitInfo): Boolean =
         info.reason == ApplicationExitInfo.REASON_CRASH_NATIVE &&
             Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
-
-    /**
-     * Everything the stream has, or null if there is more than [limit] of it.
-     *
-     * Null rather than the first [limit] bytes: a truncated protobuf is not a
-     * shorter tombstone, it is one the parser has to refuse, so handing one
-     * over would only move the failure.
-     */
-    private fun readBounded(stream: java.io.InputStream, limit: Int): ByteArray? {
-        val out = java.io.ByteArrayOutputStream()
-        val buf = ByteArray(16 * 1024)
-        while (true) {
-            val n = stream.read(buf)
-            if (n < 0) break
-            if (out.size() + n > limit) {
-                android.util.Log.w("MainActivity", "tombstone over ${limit}B, dropped")
-                return null
-            }
-            out.write(buf, 0, n)
-        }
-        return if (out.size() == 0) null else out.toByteArray()
-    }
 
     /**
      * The reason as a name rather than an int, because the int is a platform
@@ -701,6 +915,7 @@ class MainActivity: FlutterFragmentActivity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        setIntent(intent)
         acceptLink(intent)
         acceptIncoming(intent)
     }
@@ -711,7 +926,9 @@ class MainActivity: FlutterFragmentActivity() {
     }
 
     private fun incomingFailed() {
-        Toast.makeText(this, R.string.incoming_failed, Toast.LENGTH_LONG).show()
+        if (!isFinishing && !isDestroyed) {
+            Toast.makeText(this, R.string.incoming_failed, Toast.LENGTH_LONG).show()
+        }
     }
 
     /** A new intent only: see [launchIntentIsStale] for the one that is not. */
@@ -723,10 +940,10 @@ class MainActivity: FlutterFragmentActivity() {
         linkChannel?.invokeMethod("opened", null)
     }
 
-    private fun setupStopAllReceiver() {
-        stopAllReceiver = object : BroadcastReceiver() {
-            override fun onReceive(context: Context?, intent: Intent?) {
-                if (intent?.action == ACTION_STOP_ALL_CONNECTIONS && ::channel.isInitialized) {
+    private fun setupStopAllHandler() {
+        ForegroundService.registerStopAllHandler(this) {
+            runOnUiThreadIfAlive {
+                if (::channel.isInitialized) {
                     try {
                         channel.invokeMethod("stopAllConnections", null)
                     } catch (e: Exception) {
@@ -735,22 +952,6 @@ class MainActivity: FlutterFragmentActivity() {
                 }
             }
         }
-        val filter = IntentFilter(ACTION_STOP_ALL_CONNECTIONS)
-        // Both guards at once, on every version. `RECEIVER_NOT_EXPORTED` is
-        // what API 33+ requires and is ignored below it; the signature-level
-        // permission is what restricts the sender on the versions that have no
-        // flag. Either alone would leave an action whose whole job is to
-        // disconnect every SSH session reachable by other apps on some range of
-        // devices. `ContextCompat` picks the right platform call, which is also
-        // what lets lint see the flag -- it does not follow an SDK_INT branch.
-        ContextCompat.registerReceiver(
-            this,
-            stopAllReceiver,
-            filter,
-            INTERNAL_BROADCAST_PERMISSION,
-            null,
-            ContextCompat.RECEIVER_NOT_EXPORTED,
-        )
     }
 
     override fun onRequestPermissionsResult(
@@ -800,15 +1001,10 @@ class MainActivity: FlutterFragmentActivity() {
     }
 
     override fun onDestroy() {
-        super.onDestroy()
+        dropListener?.dispose()
+        ForegroundService.unregisterStopAllHandler(this)
         shortcutExecutor.shutdown()
-        stopAllReceiver?.let {
-            try {
-                unregisterReceiver(it)
-            } catch (e: Exception) {
-                android.util.Log.e("MainActivity", "Failed to unregister receiver: ${e.message}")
-            }
-            stopAllReceiver = null
-        }
+        backgroundExecutor.shutdown()
+        super.onDestroy()
     }
 }

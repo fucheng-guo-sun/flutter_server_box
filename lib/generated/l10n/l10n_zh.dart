@@ -6899,6 +6899,37 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get traceNodeLocal => '本地';
+
+  @override
+  String get discoveryLocalNetworkDenied => '请在系统设置中允许访问本地网络后重试。';
+
+  @override
+  String get dockIcon => 'Dock 图标';
+
+  @override
+  String get dockIconShow => '显示';
+
+  @override
+  String get dockIconHideWhenClosed => '关闭后隐藏';
+
+  @override
+  String get dockIconHide => '隐藏';
+
+  @override
+  String get dockIconTip =>
+      '隐藏 Dock 图标会同时从 ⌘Tab 切换器中移除应用并隐藏屏幕顶部菜单栏。请通过菜单栏图标打开。';
+
+  @override
+  String get appIcon => '应用图标';
+
+  @override
+  String get appIconClean => '简约';
+
+  @override
+  String get appIconPending => '离开应用后生效';
+
+  @override
+  String get notificationPermission => '通知权限';
 }
 
 /// The translations for Chinese, as used in Taiwan (`zh_TW`).
@@ -13801,4 +13832,35 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
 
   @override
   String get traceNodeLocal => '本機';
+
+  @override
+  String get discoveryLocalNetworkDenied => '請在系統設定中允許存取區域網路後重試。';
+
+  @override
+  String get dockIcon => 'Dock 圖示';
+
+  @override
+  String get dockIconShow => '顯示';
+
+  @override
+  String get dockIconHideWhenClosed => '關閉後隱藏';
+
+  @override
+  String get dockIconHide => '隱藏';
+
+  @override
+  String get dockIconTip =>
+      '隱藏 Dock 圖示會同時從 ⌘Tab 切換器中移除應用程式並隱藏螢幕頂端選單列。請透過選單列圖示開啟。';
+
+  @override
+  String get appIcon => '應用程式圖示';
+
+  @override
+  String get appIconClean => '簡約';
+
+  @override
+  String get appIconPending => '離開應用程式後生效';
+
+  @override
+  String get notificationPermission => '通知權限';
 }

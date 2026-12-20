@@ -13,6 +13,7 @@
     <string name="widget_configure_server">服务器</string>
     <string name="widget_configure_metric">主要指标</string>
     <string name="widget_configure_save">保存</string>
+    <string name="widget_configure_open_app">打开 ServerBox</string>
     <string name="widget_configure_empty">还没有配置启用 Monitor 的服务器。\n请先在 ServerBox 中添加服务器，再返回此处。</string>
     <string name="widget_metric_cpu">CPU</string>
     <string name="widget_metric_memory">内存</string>
@@ -36,6 +37,8 @@
         <item quantity="other">%d 个会话</item>
     </plurals>
     <string name="channel_transfers">文件传输</string>
+    <string name="channel_sessions">活动会话</string>
+    <string name="channel_sessions_desc">在后台保持 SSH 会话和文件传输运行。</string>
     <string name="incoming_failed">无法接收分享的文件</string>
     <string name="shortcut_server_gone">服务器已删除</string>
     <string name="notification_disconnect_all">全部断开</string>

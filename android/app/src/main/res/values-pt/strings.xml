@@ -13,6 +13,7 @@
     <string name="widget_configure_server">Servidor</string>
     <string name="widget_configure_metric">Métrica principal</string>
     <string name="widget_configure_save">Guardar</string>
+    <string name="widget_configure_open_app">Abrir ServerBox</string>
     <string name="widget_configure_empty">O ServerBox Monitor ainda não está configurado em nenhum servidor.\nAdicione um servidor no ServerBox e volte aqui.</string>
     <string name="widget_metric_cpu">CPU</string>
     <string name="widget_metric_memory">Memória</string>
@@ -37,6 +38,8 @@
         <item quantity="other">%d sessões</item>
     </plurals>
     <string name="channel_transfers">Transferências de arquivos</string>
+    <string name="channel_sessions">Sessões ativas</string>
+    <string name="channel_sessions_desc">Mantém sessões SSH e transferências ativas em segundo plano.</string>
     <string name="incoming_failed">Não foi possível receber os arquivos compartilhados</string>
     <string name="shortcut_server_gone">Servidor removido</string>
     <string name="notification_disconnect_all">Desconectar tudo</string>

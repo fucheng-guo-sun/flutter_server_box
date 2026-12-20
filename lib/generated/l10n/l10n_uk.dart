@@ -7324,4 +7324,36 @@ class AppLocalizationsUk extends AppLocalizations {
 
   @override
   String get traceNodeLocal => 'Локальний';
+
+  @override
+  String get discoveryLocalNetworkDenied =>
+      'Дозвольте доступ до локальної мережі в налаштуваннях і повторіть спробу.';
+
+  @override
+  String get dockIcon => 'Значок у Dock';
+
+  @override
+  String get dockIconShow => 'Показувати';
+
+  @override
+  String get dockIconHideWhenClosed => 'Приховувати після закриття';
+
+  @override
+  String get dockIconHide => 'Приховувати';
+
+  @override
+  String get dockIconTip =>
+      'Приховування значка у Dock також прибирає застосунок із перемикача ⌘Tab і ховає його верхнє меню. Відкривайте його через значок у рядку меню.';
+
+  @override
+  String get appIcon => 'Іконка застосунку';
+
+  @override
+  String get appIconClean => 'Мінімальна';
+
+  @override
+  String get appIconPending => 'Застосується після виходу із застосунку';
+
+  @override
+  String get notificationPermission => 'Дозвіл на сповіщення';
 }

@@ -13,6 +13,7 @@
     <string name="widget_configure_server">Server</string>
     <string name="widget_configure_metric">Belangrijkste meting</string>
     <string name="widget_configure_save">Bewaren</string>
+    <string name="widget_configure_open_app">ServerBox openen</string>
     <string name="widget_configure_empty">Je hebt ServerBox Monitor nog niet ingesteld op een server.\nVoeg een server toe in ServerBox en kom daarna terug.</string>
     <string name="widget_metric_cpu">CPU</string>
     <string name="widget_metric_memory">Geheugen</string>
@@ -37,6 +38,8 @@
         <item quantity="other">%d sessies</item>
     </plurals>
     <string name="channel_transfers">Bestandsoverdrachten</string>
+    <string name="channel_sessions">Actieve sessies</string>
+    <string name="channel_sessions_desc">Houdt SSH-sessies en overdrachten actief op de achtergrond.</string>
     <string name="incoming_failed">Gedeelde bestanden konden niet worden ontvangen</string>
     <string name="shortcut_server_gone">Server verwijderd</string>
     <string name="notification_disconnect_all">Alles verbreken</string>

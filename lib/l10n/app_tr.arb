@@ -2045,5 +2045,15 @@
   "traceFailProxyDenial": "Proxy reddetti",
   "traceFailUserDecision": "İptal edildi",
   "traceFailConfig": "Yapılandırma hatası",
-  "traceNodeLocal": "Yerel"
+  "traceNodeLocal": "Yerel",
+  "discoveryLocalNetworkDenied": "Ayarlar'da Yerel Ağ erişimine izin verin ve tekrar deneyin.",
+  "dockIcon": "Dock simgesi",
+  "dockIconShow": "Göster",
+  "dockIconHideWhenClosed": "Kapatınca gizle",
+  "dockIconHide": "Gizle",
+  "dockIconTip": "Dock simgesini gizlemek uygulamayı ⌘Tab değiştiricisinden de kaldırır ve üst menü çubuğunu gizler. Menü çubuğu simgesinden açabilirsiniz.",
+  "appIcon": "Uygulama simgesi",
+  "appIconClean": "Sade",
+  "appIconPending": "Uygulamadan çıkınca uygulanır",
+  "notificationPermission": "Bildirim izni"
 }

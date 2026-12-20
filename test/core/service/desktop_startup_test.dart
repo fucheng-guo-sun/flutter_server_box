@@ -5,6 +5,7 @@ import 'dart:typed_data';
 import 'package:dbus/dbus.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:server_box/core/service/desktop_startup.dart';
+import 'package:server_box/data/model/app/tray.dart';
 import 'package:server_box/data/res/misc.dart';
 import 'package:server_box/data/store/setting.dart';
 
@@ -551,9 +552,21 @@ void main() {
   });
 
   group('DesktopStartup settings & native client', () {
-    test('launchAtLogin and startMinimized are device-local keys', () {
+    test('desktop startup settings are device-local keys', () {
       expect(SettingStore.deviceLocalKeys, contains('launchAtLogin'));
       expect(SettingStore.deviceLocalKeys, contains('startMinimized'));
+      expect(SettingStore.deviceLocalKeys, contains('dockIconMode'));
+    });
+
+    test('DockIconMode.fromName parses known values and falls back to show', () {
+      expect(DockIconMode.fromName('show'), DockIconMode.show);
+      expect(
+        DockIconMode.fromName('hideWhenClosed'),
+        DockIconMode.hideWhenClosed,
+      );
+      expect(DockIconMode.fromName('hide'), DockIconMode.hide);
+      expect(DockIconMode.fromName(null), DockIconMode.show);
+      expect(DockIconMode.fromName('unknown'), DockIconMode.show);
     });
 
     test('getLaunchAtLogin and setLaunchAtLogin delegate and dispose client', () async {

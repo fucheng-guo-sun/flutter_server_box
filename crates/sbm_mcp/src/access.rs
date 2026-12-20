@@ -27,7 +27,11 @@ pub enum Scope {
     FsWrite,
     /// Running shell commands (`run_command`), subject to [`CommandPolicy`].
     Exec,
-    /// Managing containers and images (`container_action`).
+    /// Managing containers and images (`container_action`: lifecycle and image
+    /// actions; creating/running containers goes through `run_command` under
+    /// [`Scope::Exec`]). Where the account can reach a container runtime
+    /// socket, starting existing privileged containers can still grant
+    /// host-level privileges.
     Container,
     /// Controlling virtual machines and LXC containers (`virt_power`).
     Virt,
