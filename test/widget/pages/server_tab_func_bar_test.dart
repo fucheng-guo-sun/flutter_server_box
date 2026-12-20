@@ -165,26 +165,61 @@ void main() {
     expect(find.text('192.168.1.9'), findsOneWidget);
   });
 
-  testWidgets('topStrip does not emphasize the first available button', (
-    tester,
-  ) async {
-    final spi = seedSshServer(id: 'fb-4', name: 'Node', host: '10.0.0.9');
-    final state = ServerState(
-      spi: spi,
-      conn: ServerConn.finished,
-      status: InitStatus.status,
-    );
+  for (final topStrip in [true, false]) {
+    testWidgets(
+      '${topStrip ? "topStrip" : "floatingDock"} does not emphasize the first available button',
+      (tester) async {
+        final spi = seedSshServer(
+          id: 'fb-4-$topStrip',
+          name: 'Node',
+          host: '10.0.0.9',
+        );
+        final state = ServerState(
+          spi: spi,
+          conn: ServerConn.finished,
+          status: InitStatus.status,
+        );
 
-    await pumpBar(tester, state: state, topStrip: true);
+        await pumpBar(tester, state: state, topStrip: topStrip);
 
-    final termTextFinder = find.descendant(
-      of: find.byType(ServerFuncBar),
-      matching: find.text(ServerFuncBtn.terminal.toStr),
+        final termTextFinder = find.descendant(
+          of: find.byType(ServerFuncBar),
+          matching: find.text(ServerFuncBtn.terminal.toStr),
+        );
+        expect(termTextFinder, findsOneWidget);
+        final termText = tester.widget<Text>(termTextFinder);
+        final scheme = Theme.of(tester.element(termTextFinder)).colorScheme;
+        expect(termText.style?.fontWeight, FontWeight.w500);
+        expect(termText.style?.color, scheme.onSurface);
+        if (!topStrip) {
+          final termRowFinder = find.ancestor(
+            of: termTextFinder,
+            matching: find.byType(Row),
+          ).first;
+          final tileMaterial = tester.widget<Material>(
+            find.ancestor(
+              of: termTextFinder,
+              matching: find.byType(Material),
+            ).first,
+          );
+          expect(tileMaterial.color, Colors.transparent);
+          expect(tileMaterial.shape, const StadiumBorder());
+          final tilePadding = tester.widget<Padding>(
+            find.ancestor(
+              of: termRowFinder,
+              matching: find.byType(Padding),
+            ).first,
+          );
+          expect(tilePadding.padding, const EdgeInsets.symmetric(horizontal: 10));
+          final termIcon = tester.widget<Icon>(
+            find.descendant(
+              of: termRowFinder,
+              matching: find.byIcon(ServerFuncBtn.terminal.icon),
+            ),
+          );
+          expect(termIcon.color, scheme.onSurface.withValues(alpha: 0.84));
+        }
+      },
     );
-    expect(termTextFinder, findsOneWidget);
-    final termText = tester.widget<Text>(termTextFinder);
-    final scheme = Theme.of(tester.element(termTextFinder)).colorScheme;
-    expect(termText.style?.fontWeight, FontWeight.w500);
-    expect(termText.style?.color, scheme.onSurface);
-  });
+  }
 }

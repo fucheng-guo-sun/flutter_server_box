@@ -363,11 +363,6 @@ class _ServerFuncBtnsState extends State<ServerFuncBtns>
     // Faded at whichever end it is scrolling past, the way the settings tabs
     // are: a button cut in half by the bar's edge reads as the last one, and
     // this row is the only way to reach half of what a server can do.
-    final primaryBtn = widget.topStrip
-        ? null
-        : _slots
-              .firstWhereOrNull((s) => !s.leaving && s.entry.available)
-              ?.btn;
     final gap = widget.topStrip ? 7.0 : _kGap;
 
     return Consumer(
@@ -427,7 +422,6 @@ class _ServerFuncBtnsState extends State<ServerFuncBtns>
                             context,
                             slot.entry,
                             ref,
-                            emphasized: slot.btn == primaryBtn,
                           ),
                         ),
                       ),
@@ -839,7 +833,6 @@ extension ServerFuncBtnsBuild on ServerFuncBtns {
     required String label,
     required VoidCallback onTap,
     bool available = true,
-    bool emphasized = false,
     String? reason,
   }) {
     final scheme = Theme.of(context).colorScheme;
@@ -897,30 +890,22 @@ extension ServerFuncBtnsBuild on ServerFuncBtns {
       return reason == null ? pill : Tooltip(message: reason, child: pill);
     }
 
-    final dark = context.isDark;
-    final fg = emphasized ? scheme.primary : scheme.onSurface;
-    final iconColor = emphasized
-        ? scheme.primary
-        : scheme.onSurface.withValues(alpha: 0.84);
-    final fillColor = emphasized
-        ? scheme.primary.withValues(alpha: dark ? 0.20 : 0.13)
-        : Colors.transparent;
+    final fg = scheme.onSurface;
+    final iconColor = scheme.onSurface.withValues(alpha: 0.84);
 
     final item = AnimatedOpacity(
       opacity: available ? 1 : 0.38,
       duration: _kSlotDuration,
       curve: Curves.easeOutCubic,
       child: Material(
-        color: fillColor,
+        color: Colors.transparent,
         shape: const StadiumBorder(),
         clipBehavior: Clip.antiAlias,
         child: InkWell(
           customBorder: const StadiumBorder(),
           onTap: onTap,
           child: Padding(
-            padding: EdgeInsets.symmetric(
-              horizontal: emphasized ? 12 : 10,
-            ),
+            padding: const EdgeInsets.symmetric(horizontal: 10),
             child: Center(
               child: Row(
                 mainAxisSize: MainAxisSize.min,
@@ -932,9 +917,7 @@ extension ServerFuncBtnsBuild on ServerFuncBtns {
                     style: TextStyle(
                       fontSize: 12,
                       height: 1.15,
-                      fontWeight: emphasized
-                          ? FontWeight.w600
-                          : FontWeight.w500,
+                      fontWeight: FontWeight.w500,
                       color: fg,
                     ),
                     maxLines: 1,
@@ -979,9 +962,8 @@ extension ServerFuncBtnsBuild on ServerFuncBtns {
   Widget _buildItem(
     BuildContext context,
     ServerFuncEntry entry,
-    WidgetRef ref, {
-    bool emphasized = false,
-  }) {
+    WidgetRef ref,
+  ) {
     final e = entry.btn;
     // An entry this connection cannot serve stays on the row, dimmed and at
     // the end of it, and says so when tapped. Dropped, it left a row whose
@@ -999,7 +981,6 @@ extension ServerFuncBtnsBuild on ServerFuncBtns {
       icon: e.icon,
       label: e.toStr,
       available: available,
-      emphasized: emphasized,
       reason: reason,
       onTap: reason == null
           ? () => runServerFunc(e, spi, context, ref)
