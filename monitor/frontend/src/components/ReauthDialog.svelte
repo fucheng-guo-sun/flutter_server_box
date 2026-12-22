@@ -36,10 +36,12 @@
     busy = false
   }
 
-  // A fresh field each time it opens: a password kept from the last change
-  // would be a password sitting in memory for no reason.
+  // A fresh field on every open and an immediate wipe + generation bump on any
+  // external close (e.g. switching servers while a request is in flight): a
+  // password kept in memory or a stale rejection must never leak across prompts.
   $effect(() => {
-    if (open) reset()
+    void open
+    reset()
   })
 
   /// Cancel and the close button: the typed password goes with the dialog.

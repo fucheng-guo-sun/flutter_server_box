@@ -494,6 +494,19 @@ void main() {
       expect((sink.errors.single.error as NativeExitError).status, '6');
       expect('${sink.errors.single.trace}', 'second crash stack');
     });
+
+    test('a hang delivered in a later batch does not attach to an earlier stackless crash', () {
+      report.applyDiagnostics([
+        {'kind': 'crash', 'appVersion': '1538', 'signal': 11},
+      ]);
+      report.applyDiagnostics([
+        {'kind': 'hang', 'appVersion': '1538', 'callStack': 'later hang stack'},
+      ]);
+
+      expect(report.lastExit?['reason'], 'metrickit crash');
+      expect(report.lastExit?['signal'], '11');
+      expect(report.lastExitTrace, isNull);
+    });
   });
 
   test('a record with no usable timestamp is ignored rather than throwing', () {

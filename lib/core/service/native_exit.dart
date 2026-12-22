@@ -85,6 +85,14 @@ final class NativeExitReport {
   /// and reported within one launch is read straight back from here.
   ({Object error, StackTrace? trace})? _pending;
 
+  /// In-flight persistence write from [_holdCrash], awaited by [discardPending]
+  /// so a rapid collect -> discard cannot leave a stale value behind.
+  Future<void>? _pendingWrite;
+
+  /// True while [discardPending] is clearing storage, preventing a concurrent
+  /// [reportPending] call from reading the record being discarded.
+  var _discarding = false;
+
   /// The trace is deliberately not kept here. A decoded tombstone runs to tens
   /// of kilobytes and `SharedPreferences` is the wrong place for it; the run
   /// that produced it already wrote it to the log file, which is what a manual
@@ -92,16 +100,18 @@ final class NativeExitReport {
   /// held it — so a later launch cannot file it under a release it did not
   /// come from.
   void _holdCrash(String reason, Object? status, String? trace) {
+    _discarding = false;
     _pending = (
       error: NativeExitError(reason, status: status),
       trace: trace == null || trace.isEmpty ? null : StackTrace.fromString(trace),
     );
-    unawaited(
-      PrefStore.shared.set(
-        _pendingKey,
-        '$reason\u0000${status ?? ''}\u0000${BuildData.build}',
-      ),
-    );
+    final payload = '$reason\u0000${status ?? ''}\u0000${BuildData.build}';
+    late final Future<void> write;
+    write = PrefStore.shared.set(_pendingKey, payload).then<void>((_) {}).whenComplete(() {
+      if (identical(_pendingWrite, write)) _pendingWrite = null;
+    });
+    _pendingWrite = write;
+    unawaited(write);
   }
 
   /// The previous run's native stack or ANR trace, when the platform had one.
@@ -174,8 +184,11 @@ final class NativeExitReport {
           'appVersion': '${record['appVersion'] ?? '-'}',
         };
         crashTrace = trace;
-      } else {
-        lastExit ??= {
+      } else if (lastExit == null) {
+        // Pair [lastExit] and [lastExitTrace] from the same record so a hang's
+        // call stack is never attached to a stackless crash from an earlier
+        // batch.
+        lastExit = {
           'reason': 'metrickit $kind',
           if (record['signal'] != null) 'signal': '${record['signal']}',
           if (record['exceptionType'] != null)
@@ -184,7 +197,7 @@ final class NativeExitReport {
             'terminationReason': '${record['terminationReason']}',
           'appVersion': '${record['appVersion'] ?? '-'}',
         };
-        if (trace != null && lastExitTrace == null) lastExitTrace = trace;
+        lastExitTrace = trace;
       }
 
       Diag.crumb(
@@ -251,6 +264,7 @@ final class NativeExitReport {
         'status': '${info['status'] ?? '-'}',
         'importance': '${info['importance'] ?? '-'}',
       };
+      lastExitTrace = null;
 
       Diag.crumb(
         DiagCategory.lifecycle,
@@ -309,6 +323,7 @@ final class NativeExitReport {
   /// level that does not upload never calls this, so the record stays held and
   /// dies with the process — which is the same thing as not reporting it.
   void reportPending() {
+    if (_discarding) return;
     final pending = _pending ?? _readPersisted();
     if (pending == null) return;
     _pending = null;
@@ -323,8 +338,18 @@ final class NativeExitReport {
   /// back for.
   Future<void> discardPending() async {
     _pending = null;
-    if (PrefStore.shared.get<String>(_pendingKey) != null) {
-      await PrefStore.shared.remove(_pendingKey);
+    _discarding = true;
+    try {
+      final pendingWrite = _pendingWrite;
+      if (pendingWrite != null) {
+        await pendingWrite.catchError((_) {});
+      }
+      if (!_discarding) return;
+      if (PrefStore.shared.get<String>(_pendingKey) != null) {
+        await PrefStore.shared.remove(_pendingKey);
+      }
+    } finally {
+      _discarding = false;
     }
   }
 

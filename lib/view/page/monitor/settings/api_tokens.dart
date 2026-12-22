@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:fl_lib/fl_lib.dart';
 import 'package:fl_pi_llm_ui/fl_pi_llm_ui.dart' show llmL10n;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -297,8 +299,8 @@ extension on _MonitorApiTokensPageState {
     final notifier = ref.read(_apiTokensProvider(key).notifier);
     final saved = await _askPolicy(
       context,
-      ref,
       current,
+      isActive: () => _isSameKey(key),
       onSubmit: (edited) async {
         final saved = await notifier.run(
           (client) => client.saveMcpPolicy(
@@ -320,16 +322,23 @@ extension on _MonitorApiTokensPageState {
   Future<void> _create() async {
     final key = _key;
     final notifier = ref.read(_apiTokensProvider(key).notifier);
+    var handled = false;
+    Future<void> revealAndReload(String secret) async {
+      if (handled || !_isSameKey(key)) return;
+      handled = true;
+      await _showToken(context, secret);
+      if (!_isSameKey(key)) return;
+      await notifier.load();
+    }
+
     final secret = await _askAndMintToken(
       context,
-      ref,
       notifier.run,
       isActive: () => _isSameKey(key),
+      onLateCreated: (value) => unawaited(revealAndReload(value)),
     );
-    if (secret == null || !_isSameKey(key)) return;
-    await _showToken(context, secret);
-    if (!_isSameKey(key)) return;
-    await notifier.load();
+    if (secret == null) return;
+    await revealAndReload(secret);
   }
 
   Future<void> _editToken(MonitorApiToken token) async {
@@ -337,8 +346,8 @@ extension on _MonitorApiTokensPageState {
     final notifier = ref.read(_apiTokensProvider(key).notifier);
     final saved = await _askEditToken(
       context,
-      ref,
       token,
+      isActive: () => _isSameKey(key),
       onSubmit: (edited) async {
         await notifier.run(
           (client) => client.updateApiToken(
@@ -526,6 +535,14 @@ final class _EditedPolicy {
   const _EditedPolicy(this.scopes, this.commands, this.password);
 }
 
+/// Whether the sheet owning [ctx] is still open and current (not dismissing).
+///
+/// Checking `isCurrent` in addition to `mounted` prevents popping the
+/// underlying page if the user dismissed the sheet while a request was in
+/// flight (during the exit animation `mounted` stays true).
+bool _isSheetOpen(BuildContext? ctx) =>
+    ctx != null && ctx.mounted && (ModalRoute.of(ctx)?.isCurrent ?? false);
+
 /// An error shown inside the sheet that owns the form it belongs to: the
 /// fields and what was typed stay where they are for another try.
 final class _SheetErrorText extends StatelessWidget {
@@ -553,8 +570,8 @@ final class _SheetErrorText extends StatelessWidget {
 
 Future<MonitorMcpPolicy?> _askPolicy(
   BuildContext context,
-  WidgetRef ref,
   MonitorMcpPolicy initial, {
+  required bool Function() isActive,
   required Future<MonitorMcpPolicy> Function(_EditedPolicy edited) onSubmit,
 }) async {
   final configScopes = {...initial.configScopes};
@@ -571,16 +588,18 @@ Future<MonitorMcpPolicy?> _askPolicy(
   );
   final passwordCtrl = TextEditingController();
   final error = ValueNotifier<String?>(null);
-  var submitting = false;
+  final submitting = ValueNotifier<bool>(false);
   BuildContext? sheetContext;
+  WidgetRef? sheetWidgetRef;
 
   return context.showSheet<MonitorMcpPolicy>(
     title: l10n.monitorMcpGlobalPolicy,
     child: DisposeWith(
-      notifiers: [denyCtrl, allowCtrl, passwordCtrl, error],
+      notifiers: [denyCtrl, allowCtrl, passwordCtrl, error, submitting],
       child: Consumer(
         builder: (innerContext, sheetRef, _) {
           sheetContext = innerContext;
+          sheetWidgetRef = sheetRef;
           final perm = sheetRef.watch(_permFieldsProvider(permKey));
           final permNotifier = sheetRef.read(
             _permFieldsProvider(permKey).notifier,
@@ -616,38 +635,48 @@ Future<MonitorMcpPolicy?> _askPolicy(
     ),
     actions: [
       Btn.cancel(),
-      Btn.ok(
-        onTap: () async {
-          if (submitting) return;
-          if (passwordCtrl.text.isEmpty) {
-            Toast.show(l10n.monitorMcpPasswordRequired);
-            return;
-          }
-          final perm = ref.read(_permFieldsProvider(permKey));
-          final edited = _EditedPolicy(
-            _orderedScopes(perm.scopes),
-            MonitorMcpCommandPolicy(
-              mode: perm.mode,
-              allow: _parseLines(allowCtrl.text),
-              deny: _parseLines(denyCtrl.text),
-            ),
-            passwordCtrl.text,
-          );
-          submitting = true;
-          error.value = null;
-          try {
-            final saved = await onSubmit(edited);
-            final ctx = sheetContext;
-            if (ctx != null && ctx.mounted) ctx.popSheet(saved);
-          } catch (e) {
-            final ctx = sheetContext;
-            if (ctx != null && ctx.mounted) {
-              error.value = monitorTokenErrText(e);
-            }
-          } finally {
-            submitting = false;
-          }
-        },
+      ValueListenableBuilder<bool>(
+        valueListenable: submitting,
+        builder: (_, busy, _) => Btn.ok(
+          onTap: busy
+              ? null
+              : () async {
+                  final sRef = sheetWidgetRef;
+                  if (submitting.value || sRef == null || !isActive()) return;
+                  if (passwordCtrl.text.isEmpty) {
+                    error.value = l10n.monitorMcpPasswordRequired;
+                    return;
+                  }
+                  final perm = sRef.read(_permFieldsProvider(permKey));
+                  final edited = _EditedPolicy(
+                    _orderedScopes(perm.scopes),
+                    MonitorMcpCommandPolicy(
+                      mode: perm.mode,
+                      allow: _parseLines(allowCtrl.text),
+                      deny: _parseLines(denyCtrl.text),
+                    ),
+                    passwordCtrl.text,
+                  );
+                  submitting.value = true;
+                  error.value = null;
+                  try {
+                    final saved = await onSubmit(edited);
+                    if (_isSheetOpen(sheetContext)) {
+                      sheetContext!.popSheet(saved);
+                    }
+                  } catch (e) {
+                    final msg = monitorTokenErrText(e);
+                    if (_isSheetOpen(sheetContext)) {
+                      error.value = msg;
+                    } else if (isActive()) {
+                      Toast.show(msg);
+                    }
+                  } finally {
+                    final ctx = sheetContext;
+                    if (ctx != null && ctx.mounted) submitting.value = false;
+                  }
+                },
+        ),
       ),
     ],
   );
@@ -655,29 +684,40 @@ Future<MonitorMcpPolicy?> _askPolicy(
 
 Future<String?> _askAndMintToken(
   BuildContext context,
-  WidgetRef ref,
   Future<T> Function<T>(Future<T> Function(MonitorHttpClient client)) run, {
   required bool Function() isActive,
+  required ValueChanged<String> onLateCreated,
 }) async {
   final nameCtrl = TextEditingController();
   final daysCtrl = TextEditingController(text: '90');
   final passwordCtrl = TextEditingController();
   final denyCtrl = TextEditingController();
   final allowCtrl = TextEditingController();
+  final error = ValueNotifier<String?>(null);
+  final submitting = ValueNotifier<bool>(false);
   final permKey = _PermFieldsKey(
     initialScopes: {...MonitorApiToken.allScopes},
     initialMode: MonitorMcpCommandPolicy.modeAllowAll,
   );
-  var submitting = false;
   BuildContext? sheetContext;
+  WidgetRef? sheetWidgetRef;
 
   return context.showSheet<String>(
     title: l10n.monitorMcpNewToken,
     child: DisposeWith(
-      notifiers: [nameCtrl, daysCtrl, passwordCtrl, denyCtrl, allowCtrl],
+      notifiers: [
+        nameCtrl,
+        daysCtrl,
+        passwordCtrl,
+        denyCtrl,
+        allowCtrl,
+        error,
+        submitting,
+      ],
       child: Consumer(
         builder: (innerContext, sheetRef, _) {
           sheetContext = innerContext;
+          sheetWidgetRef = sheetRef;
           final perm = sheetRef.watch(_permFieldsProvider(permKey));
           final permNotifier = sheetRef.read(
             _permFieldsProvider(permKey).notifier,
@@ -685,6 +725,7 @@ Future<String?> _askAndMintToken(
           return SingleChildScrollView(
             child: Column(
               mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 Input(
                   controller: nameCtrl,
@@ -715,6 +756,7 @@ Future<String?> _askAndMintToken(
                   denyCtrl: denyCtrl,
                   allowCtrl: allowCtrl,
                 ),
+                _SheetErrorText(error),
               ],
             ),
           );
@@ -723,55 +765,69 @@ Future<String?> _askAndMintToken(
     ),
     actions: [
       Btn.cancel(),
-      Btn.ok(
-        onTap: () async {
-          if (submitting || !isActive()) return;
-          final perm = ref.read(_permFieldsProvider(permKey));
-          final trimmed = nameCtrl.text.trim();
-          final life = int.tryParse(daysCtrl.text.trim());
-          if (trimmed.isEmpty) {
-            Toast.show(l10n.monitorMcpNameRequired);
-            return;
-          }
-          if (perm.scopes.isEmpty) {
-            Toast.show(l10n.monitorMcpScopesRequired);
-            return;
-          }
-          if (life == null || life < 1 || life > 3650) {
-            Toast.show('${libL10n.invalid}: ${l10n.monitorMcpDays}');
-            return;
-          }
-          if (passwordCtrl.text.isEmpty) {
-            Toast.show(l10n.monitorMcpPasswordRequired);
-            return;
-          }
-          submitting = true;
-          try {
-            final created = await run(
-              (client) => client.createApiToken(
-                name: trimmed,
-                password: passwordCtrl.text,
-                scopes: _orderedScopes(perm.scopes),
-                commands: MonitorMcpCommandPolicy(
-                  mode: perm.mode,
-                  allow: _parseLines(allowCtrl.text),
-                  deny: _parseLines(denyCtrl.text),
-                ),
-                days: life,
-              ),
-            );
-            final ctx = sheetContext;
-            if (ctx != null && ctx.mounted) {
-              ctx.popSheet(created.value);
-            }
-          } catch (e) {
-            if (sheetContext?.mounted == true) {
-              Toast.show(monitorTokenErrText(e));
-            }
-          } finally {
-            submitting = false;
-          }
-        },
+      ValueListenableBuilder<bool>(
+        valueListenable: submitting,
+        builder: (_, busy, _) => Btn.ok(
+          onTap: busy
+              ? null
+              : () async {
+                  final sRef = sheetWidgetRef;
+                  if (submitting.value || sRef == null || !isActive()) return;
+                  final perm = sRef.read(_permFieldsProvider(permKey));
+                  final trimmed = nameCtrl.text.trim();
+                  final life = int.tryParse(daysCtrl.text.trim());
+                  if (trimmed.isEmpty) {
+                    error.value = l10n.monitorMcpNameRequired;
+                    return;
+                  }
+                  if (perm.scopes.isEmpty) {
+                    error.value = l10n.monitorMcpScopesRequired;
+                    return;
+                  }
+                  if (life == null || life < 1 || life > 3650) {
+                    error.value = '${libL10n.invalid}: ${l10n.monitorMcpDays}';
+                    return;
+                  }
+                  if (passwordCtrl.text.isEmpty) {
+                    error.value = l10n.monitorMcpPasswordRequired;
+                    return;
+                  }
+                  submitting.value = true;
+                  error.value = null;
+                  try {
+                    final created = await run(
+                      (client) => client.createApiToken(
+                        name: trimmed,
+                        password: passwordCtrl.text,
+                        scopes: _orderedScopes(perm.scopes),
+                        commands: MonitorMcpCommandPolicy(
+                          mode: perm.mode,
+                          allow: _parseLines(allowCtrl.text),
+                          deny: _parseLines(denyCtrl.text),
+                        ),
+                        days: life,
+                      ),
+                    );
+                    if (_isSheetOpen(sheetContext)) {
+                      sheetContext!.popSheet(created.value);
+                    } else {
+                      // Sheet was dismissed before the mint finished: still
+                      // reveal the one-time token and reload the list.
+                      onLateCreated(created.value);
+                    }
+                  } catch (e) {
+                    final msg = monitorTokenErrText(e);
+                    if (_isSheetOpen(sheetContext)) {
+                      error.value = msg;
+                    } else if (isActive()) {
+                      Toast.show(msg);
+                    }
+                  } finally {
+                    final ctx = sheetContext;
+                    if (ctx != null && ctx.mounted) submitting.value = false;
+                  }
+                },
+        ),
       ),
     ],
   );
@@ -788,8 +844,8 @@ final class _EditedToken {
 
 Future<bool?> _askEditToken(
   BuildContext context,
-  WidgetRef ref,
   MonitorApiToken token, {
+  required bool Function() isActive,
   required Future<void> Function(_EditedToken edited) onSubmit,
 }) async {
   final nameCtrl = TextEditingController(text: token.name);
@@ -799,20 +855,29 @@ Future<bool?> _askEditToken(
   );
   final passwordCtrl = TextEditingController();
   final error = ValueNotifier<String?>(null);
+  final submitting = ValueNotifier<bool>(false);
   final permKey = _PermFieldsKey(
     initialScopes: {...token.scopes},
     initialMode: token.commands.mode,
   );
-  var submitting = false;
   BuildContext? sheetContext;
+  WidgetRef? sheetWidgetRef;
 
   return context.showSheet<bool>(
     title: token.name,
     child: DisposeWith(
-      notifiers: [nameCtrl, denyCtrl, allowCtrl, passwordCtrl, error],
+      notifiers: [
+        nameCtrl,
+        denyCtrl,
+        allowCtrl,
+        passwordCtrl,
+        error,
+        submitting,
+      ],
       child: Consumer(
         builder: (innerContext, sheetRef, _) {
           sheetContext = innerContext;
+          sheetWidgetRef = sheetRef;
           final perm = sheetRef.watch(_permFieldsProvider(permKey));
           final permNotifier = sheetRef.read(
             _permFieldsProvider(permKey).notifier,
@@ -820,6 +885,7 @@ Future<bool?> _askEditToken(
           return SingleChildScrollView(
             child: Column(
               mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 Input(
                   controller: nameCtrl,
@@ -852,48 +918,58 @@ Future<bool?> _askEditToken(
     ),
     actions: [
       Btn.cancel(),
-      Btn.ok(
-        onTap: () async {
-          if (submitting) return;
-          final perm = ref.read(_permFieldsProvider(permKey));
-          final trimmed = nameCtrl.text.trim();
-          if (trimmed.isEmpty) {
-            Toast.show(l10n.monitorMcpNameRequired);
-            return;
-          }
-          if (perm.scopes.isEmpty) {
-            Toast.show(l10n.monitorMcpScopesRequired);
-            return;
-          }
-          if (passwordCtrl.text.isEmpty) {
-            Toast.show(l10n.monitorMcpPasswordRequired);
-            return;
-          }
-          final edited = _EditedToken(
-            trimmed,
-            _orderedScopes(perm.scopes),
-            MonitorMcpCommandPolicy(
-              mode: perm.mode,
-              allow: _parseLines(allowCtrl.text),
-              deny: _parseLines(denyCtrl.text),
-            ),
-            passwordCtrl.text,
-          );
-          submitting = true;
-          error.value = null;
-          try {
-            await onSubmit(edited);
-            final ctx = sheetContext;
-            if (ctx != null && ctx.mounted) ctx.popSheet(true);
-          } catch (e) {
-            final ctx = sheetContext;
-            if (ctx != null && ctx.mounted) {
-              error.value = monitorTokenErrText(e);
-            }
-          } finally {
-            submitting = false;
-          }
-        },
+      ValueListenableBuilder<bool>(
+        valueListenable: submitting,
+        builder: (_, busy, _) => Btn.ok(
+          onTap: busy
+              ? null
+              : () async {
+                  final sRef = sheetWidgetRef;
+                  if (submitting.value || sRef == null || !isActive()) return;
+                  final perm = sRef.read(_permFieldsProvider(permKey));
+                  final trimmed = nameCtrl.text.trim();
+                  if (trimmed.isEmpty) {
+                    error.value = l10n.monitorMcpNameRequired;
+                    return;
+                  }
+                  if (perm.scopes.isEmpty) {
+                    error.value = l10n.monitorMcpScopesRequired;
+                    return;
+                  }
+                  if (passwordCtrl.text.isEmpty) {
+                    error.value = l10n.monitorMcpPasswordRequired;
+                    return;
+                  }
+                  final edited = _EditedToken(
+                    trimmed,
+                    _orderedScopes(perm.scopes),
+                    MonitorMcpCommandPolicy(
+                      mode: perm.mode,
+                      allow: _parseLines(allowCtrl.text),
+                      deny: _parseLines(denyCtrl.text),
+                    ),
+                    passwordCtrl.text,
+                  );
+                  submitting.value = true;
+                  error.value = null;
+                  try {
+                    await onSubmit(edited);
+                    if (_isSheetOpen(sheetContext)) {
+                      sheetContext!.popSheet(true);
+                    }
+                  } catch (e) {
+                    final msg = monitorTokenErrText(e);
+                    if (_isSheetOpen(sheetContext)) {
+                      error.value = msg;
+                    } else if (isActive()) {
+                      Toast.show(msg);
+                    }
+                  } finally {
+                    final ctx = sheetContext;
+                    if (ctx != null && ctx.mounted) submitting.value = false;
+                  }
+                },
+        ),
       ),
     ],
   );

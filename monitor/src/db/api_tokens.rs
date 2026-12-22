@@ -150,7 +150,45 @@ pub async fn load_policy(pool: &SqlitePool) -> Result<McpPolicy> {
     })
 }
 
-/// Replaces the stored global MCP policy.
+/// Result of a password-version-gated token update.
+#[derive(Debug)]
+pub enum TokenUpdate {
+    Updated(Token),
+    NotFound,
+    StalePassword,
+}
+
+/// Replaces the stored global MCP policy only if the account's
+/// `password_changed_ms` still matches [password_changed_ms], so a concurrent
+/// password change invalidates an in-flight re-authenticated save.
+pub async fn store_policy_for_password_version(
+    pool: &SqlitePool,
+    password_changed_ms: i64,
+    policy: &McpPolicy,
+) -> Result<bool> {
+    let done = sqlx::query(
+        "INSERT INTO mcp_policy (id, disabled_scopes, command_mode, command_allow, command_deny, updated_at) \
+         SELECT 1, ?, ?, ?, ?, CURRENT_TIMESTAMP \
+         FROM (SELECT password_changed_ms FROM users ORDER BY id LIMIT 1) \
+         WHERE password_changed_ms = ? \
+         ON CONFLICT(id) DO UPDATE SET \
+           disabled_scopes = excluded.disabled_scopes, \
+           command_mode = excluded.command_mode, \
+           command_allow = excluded.command_allow, \
+           command_deny = excluded.command_deny, \
+           updated_at = CURRENT_TIMESTAMP",
+    )
+    .bind(disabled_scopes_value(&policy.scopes))
+    .bind(policy.commands.mode.as_str())
+    .bind(serde_json::to_string(&policy.commands.allow).expect("vec serializes"))
+    .bind(serde_json::to_string(&policy.commands.deny).expect("vec serializes"))
+    .bind(password_changed_ms)
+    .execute(pool)
+    .await?;
+    Ok(done.rows_affected() == 1)
+}
+
+#[cfg(test)]
 pub async fn store_policy(pool: &SqlitePool, policy: &McpPolicy) -> Result<()> {
     sqlx::query(
         "INSERT INTO mcp_policy (id, disabled_scopes, command_mode, command_allow, command_deny, updated_at) \
@@ -231,7 +269,49 @@ pub async fn create(
     Ok(done.last_insert_rowid())
 }
 
-/// Updates an existing token's name, scopes and command rules.
+/// Updates an existing token's name, scopes and command rules only if the
+/// account's `password_changed_ms` still matches [password_changed_ms].
+/// The updated row comes back from the same statement.
+pub async fn update_for_password_version(
+    pool: &SqlitePool,
+    password_changed_ms: i64,
+    id: i64,
+    name: &str,
+    scopes: &[Scope],
+    commands: &CommandPolicy,
+) -> Result<TokenUpdate> {
+    let row = sqlx::query(
+        "UPDATE api_tokens SET name = ?, scopes = ?, command_mode = ?, command_allow = ?, command_deny = ? \
+         WHERE id = ? \
+           AND EXISTS (SELECT 1 FROM (SELECT password_changed_ms FROM users ORDER BY id LIMIT 1) \
+                       WHERE password_changed_ms = ?) \
+         RETURNING id, name, scopes, command_mode, command_allow, command_deny, \
+                   created_at, expires_at, (expires_at <= CURRENT_TIMESTAMP) AS expired, \
+                   last_used_at, last_used_ip",
+    )
+    .bind(name)
+    .bind(scopes_value(scopes))
+    .bind(commands.mode.as_str())
+    .bind(serde_json::to_string(&commands.allow).expect("vec serializes"))
+    .bind(serde_json::to_string(&commands.deny).expect("vec serializes"))
+    .bind(id)
+    .bind(password_changed_ms)
+    .fetch_optional(pool)
+    .await?;
+    if let Some(row) = row {
+        return Ok(TokenUpdate::Updated(row_token(&row)));
+    }
+    let current_version: Option<i64> =
+        sqlx::query_scalar("SELECT password_changed_ms FROM users ORDER BY id LIMIT 1")
+            .fetch_optional(pool)
+            .await?;
+    if current_version != Some(password_changed_ms) {
+        return Ok(TokenUpdate::StalePassword);
+    }
+    Ok(TokenUpdate::NotFound)
+}
+
+#[cfg(test)]
 pub async fn update(
     pool: &SqlitePool,
     id: i64,
@@ -420,5 +500,90 @@ mod tests {
 
         assert!(revoke(&pool, found.id).await.unwrap());
         assert!(!revoke(&pool, found.id).await.unwrap());
+    }
+
+    #[tokio::test]
+    async fn password_version_gates_policy_and_token_updates() {
+        let pool = pool().await;
+        sqlx::query("INSERT INTO users (password_hash, password_changed_ms) VALUES ('h', 100)")
+            .execute(&pool)
+            .await
+            .unwrap();
+        let token = create_for_password_version(
+            &pool,
+            100,
+            "ci",
+            &hash("sbt_v1"),
+            &[Scope::Read],
+            &CommandPolicy::default(),
+            "9999-12-31 00:00:00",
+        )
+        .await
+        .unwrap()
+        .expect("minted at version 100");
+
+        let narrowed = McpPolicy {
+            scopes: vec![Scope::Read],
+            commands: CommandPolicy::default(),
+        };
+        assert!(!store_policy_for_password_version(&pool, 99, &narrowed).await.unwrap());
+        assert_eq!(load_policy(&pool).await.unwrap(), McpPolicy::default());
+        assert!(store_policy_for_password_version(&pool, 100, &narrowed).await.unwrap());
+        assert_eq!(load_policy(&pool).await.unwrap(), narrowed);
+
+        // Existing row: stale version must not overwrite, matching version updates via ON CONFLICT.
+        let widened = McpPolicy {
+            scopes: vec![Scope::Read, Scope::Exec],
+            commands: CommandPolicy::default(),
+        };
+        assert!(!store_policy_for_password_version(&pool, 99, &widened).await.unwrap());
+        assert_eq!(load_policy(&pool).await.unwrap(), narrowed);
+        assert!(store_policy_for_password_version(&pool, 100, &widened).await.unwrap());
+        assert_eq!(load_policy(&pool).await.unwrap(), widened);
+
+        assert!(matches!(
+            update_for_password_version(
+                &pool,
+                99,
+                token.id,
+                "ci-wide",
+                Scope::MONITOR,
+                &CommandPolicy::default(),
+            )
+            .await
+            .unwrap(),
+            TokenUpdate::StalePassword
+        ));
+        assert_eq!(get(&pool, token.id).await.unwrap().unwrap().name, "ci");
+
+        assert!(matches!(
+            update_for_password_version(
+                &pool,
+                100,
+                9999,
+                "missing",
+                &[Scope::Read],
+                &CommandPolicy::default(),
+            )
+            .await
+            .unwrap(),
+            TokenUpdate::NotFound
+        ));
+
+        let TokenUpdate::Updated(updated) = update_for_password_version(
+            &pool,
+            100,
+            token.id,
+            "ci-updated",
+            &[Scope::Read, Scope::Exec],
+            &CommandPolicy::default(),
+        )
+        .await
+        .unwrap()
+        else {
+            panic!("expected token update at matching password version");
+        };
+        assert_eq!(updated.name, "ci-updated");
+        assert_eq!(updated.scopes, vec![Scope::Read, Scope::Exec]);
     }
 }

@@ -21,7 +21,7 @@
   } from '../../../lib/api'
   import { DATE_TIME, fmtDate } from '../../../lib/format'
   import { useScope } from '../../../lib/scope.svelte'
-  import { servers, type ServerEntry } from '../../../lib/servers.svelte'
+  import { servers } from '../../../lib/servers.svelte'
   import ReauthDialog from '../../../components/ReauthDialog.svelte'
   import SettingsPage from './SettingsPage.svelte'
 
@@ -120,9 +120,8 @@
   let globalDeny = $state('')
   let savingPolicy = $state(false)
   let savedPolicy = $state(false)
-  /// What the password dialog is for: a policy save or a token update.
-  let asking = $state<null | { run: (password: string) => Promise<void> }>(null)
-  let askingMint = $state(false)
+  /// What the password dialog is for: minting a token, saving policy, or updating a token.
+  let asking = $state<null | { message?: string; run: (password: string) => Promise<void> }>(null)
 
   // New token form (defaults to full permissions)
   let name = $state('')
@@ -132,7 +131,7 @@
   let newMode = $state<McpCommandMode>('allow_all')
   let newAllow = $state('')
   let newDeny = $state('')
-  let mintTarget = $state<ServerEntry | undefined>(undefined)
+  let minting = $state(false)
   let created = $state<CreatedApiToken | null>(null)
   let tokenCopied = $state(false)
 
@@ -183,10 +182,9 @@
     void servers.authenticated
     tokens = []
     policy = null
-    askingMint = false
-    mintTarget = undefined
     savingPolicy = false
     savingToken = false
+    minting = false
     asking = null
     created = null
     editingId = null
@@ -197,8 +195,9 @@
   /// Runs [change] behind the password dialog. A wrong password (or throttle)
   /// keeps the dialog open to retry; a refusal of the change itself is said on
   /// the page.
-  function behindPassword(change: (password: string) => Promise<void>) {
+  function behindPassword(change: (password: string) => Promise<void>, message?: string) {
     asking = {
+      message,
       run: async (password) => {
         try {
           await change(password)
@@ -239,36 +238,38 @@
   }
 
   function openMint() {
-    mintTarget = servers.current ? { ...servers.current } : undefined
-    askingMint = true
-  }
-
-  async function mint(password: string) {
-    const entry = mintTarget
+    if (minting || !name.trim() || newScopes.length === 0 || !daysValid) return
+    const entry = servers.current ? { ...servers.current } : undefined
     const serverId = entry?.id ?? servers.currentId
-    if (!entry || scope.stale(serverId)) return
-    const res = await api.createApiToken(
-      {
-        name: name.trim(),
-        password,
-        scopes: newScopes,
-        commands: { mode: newMode, allow: lines(newAllow), deny: lines(newDeny) },
-        days,
-      },
-      entry,
-    )
-    if (scope.stale(serverId)) return
-    created = res
-    tokenCopied = false
-    name = ''
-    newScopes = [...ALL_API_TOKEN_SCOPES]
-    newMode = 'allow_all'
-    newAllow = ''
-    newDeny = ''
-    newPermsOpen = false
-    askingMint = false
-    mintTarget = undefined
-    await load()
+    const body = {
+      name: name.trim(),
+      scopes: [...newScopes],
+      commands: { mode: newMode, allow: lines(newAllow), deny: lines(newDeny) },
+      days,
+    }
+    behindPassword(async (password) => {
+      if (!entry || scope.stale(serverId)) return
+      minting = true
+      error = null
+      try {
+        const res = await api.createApiToken({ ...body, password }, entry)
+        if (scope.stale(serverId)) return
+        created = res
+        tokenCopied = false
+        name = ''
+        newScopes = [...ALL_API_TOKEN_SCOPES]
+        newMode = 'allow_all'
+        newAllow = ''
+        newDeny = ''
+        newPermsOpen = false
+        await load()
+      } catch (e) {
+        if (scope.stale(serverId)) return
+        throw e
+      } finally {
+        if (!scope.stale(serverId)) minting = false
+      }
+    }, get(LL).mcpCreate())
   }
 
   function startEdit(token: ApiToken) {
@@ -497,8 +498,12 @@
           <Button
             size="sm"
             variant="primary"
-            disabled={!name.trim() || newScopes.length === 0 || !daysValid}
-            onclick={openMint}>{$LL.mcpCreate()}</Button>
+            disabled={minting || !name.trim() || newScopes.length === 0 || !daysValid}
+            onclick={openMint}
+          >
+            {#if minting}<Spinner size={14} />{/if}
+            {$LL.mcpCreate()}
+          </Button>
         </div>
       </Row>
       {#if newPermsOpen}
@@ -535,19 +540,13 @@
     </Group>
 
     <ReauthDialog
-      open={asking !== null || askingMint}
-      message={askingMint ? $LL.mcpCreate() : undefined}
+      open={asking !== null}
+      message={asking?.message}
       onconfirm={async (password) => {
-        if (askingMint) await mint(password)
-        else await asking?.run(password)
+        await asking?.run(password)
       }}
       onclose={() => {
-        if (askingMint) {
-          askingMint = false
-          mintTarget = undefined
-        } else {
-          asking = null
-        }
+        asking = null
       }}
     />
   {/if}
