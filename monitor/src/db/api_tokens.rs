@@ -174,6 +174,7 @@ pub async fn store_policy(pool: &SqlitePool, policy: &McpPolicy) -> Result<()> {
 /// Stores a token's hash and its per-token policy, gated on the account's
 /// `password_changed_ms` still matching [password_changed_ms] so a password
 /// change committing concurrently cannot leave a newly minted token behind.
+/// The row comes back from the insert itself, in the same statement.
 pub async fn create_for_password_version(
     pool: &SqlitePool,
     password_changed_ms: i64,
@@ -182,12 +183,15 @@ pub async fn create_for_password_version(
     scopes: &[Scope],
     commands: &CommandPolicy,
     expires_at: &str,
-) -> Result<Option<i64>> {
-    let done = sqlx::query(
+) -> Result<Option<Token>> {
+    let row = sqlx::query(
         "INSERT INTO api_tokens (name, token_hash, scopes, command_mode, command_allow, command_deny, expires_at) \
          SELECT ?, ?, ?, ?, ?, ?, ? \
          FROM (SELECT password_changed_ms FROM users ORDER BY id LIMIT 1) \
-         WHERE password_changed_ms = ?",
+         WHERE password_changed_ms = ? \
+         RETURNING id, name, scopes, command_mode, command_allow, command_deny, \
+                   created_at, expires_at, (expires_at <= CURRENT_TIMESTAMP) AS expired, \
+                   last_used_at, last_used_ip",
     )
     .bind(name)
     .bind(token_hash)
@@ -197,9 +201,9 @@ pub async fn create_for_password_version(
     .bind(serde_json::to_string(&commands.deny).expect("vec serializes"))
     .bind(expires_at)
     .bind(password_changed_ms)
-    .execute(pool)
+    .fetch_optional(pool)
     .await?;
-    Ok((done.rows_affected() == 1).then(|| done.last_insert_rowid()))
+    Ok(row.as_ref().map(row_token))
 }
 
 #[cfg(test)]

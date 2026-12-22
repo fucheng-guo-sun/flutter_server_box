@@ -24,10 +24,15 @@
 /// are served by standalone Wasm plugins (`serverbox.sensors`, `serverbox.storage`,
 /// `serverbox.gpu`, `serverbox.battery`) with isolated per-plugin SQLite stores instead of
 /// `/metrics` fields or `metrics_gpu`.
-pub const PROTOCOL: u32 = 4;
+/// 5: changing an API token (`PUT /api-tokens/{id}`) or the global MCP policy
+/// requires the account password (`current_password`) again.
+pub const PROTOCOL: u32 = 5;
 
 /// The oldest client the agent still answers; older ones get `426`.
-pub const MIN_CLIENT_PROTOCOL: u32 = 4;
+///
+/// Raised to 5 with [`PROTOCOL`]: a client allowed the old shape could change
+/// a token or the global policy without the password.
+pub const MIN_CLIENT_PROTOCOL: u32 = 5;
 
 /// The oldest agent the app still reads. An agent at 1 granted files,
 /// relays and listeners apart from the shell, which this client no longer

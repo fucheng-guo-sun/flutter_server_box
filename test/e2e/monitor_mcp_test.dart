@@ -120,6 +120,7 @@ Future<void> main() async {
         name: '$runTag-ro',
         scopes: const [MonitorApiToken.scopeRead],
         commands: const MonitorMcpCommandPolicy(mode: MonitorMcpCommandPolicy.modeAllowlist),
+        password: pwd,
       );
       expect(updated.name, '$runTag-ro');
       expect(updated.scopes, [MonitorApiToken.scopeRead]);
@@ -147,6 +148,7 @@ Future<void> main() async {
           mode: MonitorMcpCommandPolicy.modeAllowAll,
           deny: ['rm -rf *'],
         ),
+        password: pwd,
       );
       expect(narrowedGlobal.scopes, [MonitorApiToken.scopeRead]);
       expect(narrowedGlobal.commands.deny, ['rm -rf *']);
@@ -154,6 +156,7 @@ Future<void> main() async {
       final restoredGlobal = await client.saveMcpPolicy(
         scopes: origPolicy.scopes,
         commands: origPolicy.commands,
+        password: pwd,
       );
       expect(restoredGlobal.scopes, origPolicy.scopes);
 
@@ -183,7 +186,7 @@ Future<void> main() async {
       );
     } finally {
       try {
-        await client.saveMcpPolicy(scopes: origPolicy.scopes, commands: origPolicy.commands);
+        await client.saveMcpPolicy(scopes: origPolicy.scopes, commands: origPolicy.commands, password: pwd);
       } finally {
         if (createdId != null) {
           await client.revokeApiToken(createdId);

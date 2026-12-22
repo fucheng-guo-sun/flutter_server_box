@@ -1027,6 +1027,7 @@ export const api = {
       name: string
       scopes: ApiTokenScope[]
       commands: McpCommandPolicy
+      current_password: string
     },
     entry = servers.current,
   ) =>
@@ -1038,7 +1039,7 @@ export const api = {
     requestFor<void>(entry, `/api-tokens/${id}`, { method: 'DELETE' }),
   getMcpPolicy: (entry = servers.current) => requestFor<McpPolicy>(entry, '/api-tokens/policy', {}),
   saveMcpPolicy: (
-    body: { scopes: ApiTokenScope[]; commands: McpCommandPolicy },
+    body: { scopes: ApiTokenScope[]; commands: McpCommandPolicy; current_password: string },
     entry = servers.current,
   ) =>
     requestFor<McpPolicy>(entry, '/api-tokens/policy', {

@@ -313,6 +313,7 @@ test('Settings → MCP access mints, restricts and revokes a live MCP token', as
       await globalGroup.getByLabel('Deny').fill('uname *')
       await globalGroup.getByLabel('Allow').fill('echo *')
       await globalGroup.getByRole('button', { name: 'Save', exact: true }).click()
+      await reauth(page, env.SBM_E2E_PANEL_PASSWORD!)
       await expect(globalGroup.getByText('Saved', { exact: true })).toBeVisible()
 
       const listRes = await mcpRpc(request, mintedToken, { jsonrpc: '2.0', id: 3, method: 'tools/list' })
@@ -342,6 +343,7 @@ test('Settings → MCP access mints, restricts and revokes a live MCP token', as
       await globalGroup.getByRole('tab', { name: 'Allow all' }).click()
       await globalGroup.getByLabel('Deny').fill('')
       await globalGroup.getByRole('button', { name: 'Save', exact: true }).click()
+      await reauth(page, env.SBM_E2E_PANEL_PASSWORD!)
       await expect(globalGroup.getByText('Saved', { exact: true })).toBeVisible()
     })
 
@@ -367,6 +369,7 @@ test('Settings → MCP access mints, restricts and revokes a live MCP token', as
         await setCheck(page, editor, label, false)
       }
       await editor.getByRole('button', { name: 'Save', exact: true }).click()
+      await reauth(page, env.SBM_E2E_PANEL_PASSWORD!)
       await expect(tokenRow).toContainText('Readings · Last used:')
 
       const narrowedList = await mcpRpc(request, mintedToken, { jsonrpc: '2.0', id: 4, method: 'tools/list' })
@@ -411,7 +414,11 @@ test('Settings → MCP access mints, restricts and revokes a live MCP token', as
     } finally {
       await request.put('/api/v1/api-tokens/policy', {
         headers: adminHeaders,
-        data: { scopes: origPolicy.scopes, commands: origPolicy.commands },
+        data: {
+          scopes: origPolicy.scopes,
+          commands: origPolicy.commands,
+          current_password: env.SBM_E2E_PANEL_PASSWORD,
+        },
       })
       const tokensRes = await request.get('/api/v1/api-tokens', { headers: adminHeaders })
       if (tokensRes.ok()) {

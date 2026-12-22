@@ -240,6 +240,7 @@ async fn global_policy_and_token_permissions_intersect_live() {
         Some(json!({
             "scopes": ["read", "fs_read", "exec", "process"],
             "commands": { "mode": "allow_all", "allow": [], "deny": ["rm *"] },
+            "current_password": common::PASSWORD,
         })),
     )
     .await;
@@ -274,6 +275,7 @@ async fn global_policy_and_token_permissions_intersect_live() {
             "name": "claude-narrow",
             "scopes": ["read", "exec"],
             "commands": { "mode": "allowlist", "allow": ["echo *"], "deny": [] },
+            "current_password": common::PASSWORD,
         })),
     )
     .await;
@@ -338,7 +340,7 @@ async fn config_toml_ceiling_bounds_every_token() {
         &srv,
         Method::PUT,
         "/api/v1/api-tokens/policy",
-        Some(json!({ "scopes": [] })),
+        Some(json!({ "scopes": [], "current_password": common::PASSWORD })),
     )
     .await;
     assert_eq!(status, 200);
@@ -718,6 +720,65 @@ async fn calls_are_audited_and_run_command_records_its_programs() {
     let detail = rows[1].3.as_deref().unwrap();
     assert!(detail.starts_with("tool run_command: echo (22 bytes, blake3 "), "{detail}");
     assert!(!detail.contains("first"), "{detail}");
+}
+
+#[ntex::test]
+async fn changing_tokens_or_the_global_policy_requires_the_password() {
+    let (srv, _) = server().await;
+    let (id, _) = mint(&srv, "claude", &["read"]).await;
+    let (_, tokens_before) = panel(&srv, Method::GET, "/api/v1/api-tokens", None).await;
+    let (_, policy_before) = panel(&srv, Method::GET, "/api/v1/api-tokens/policy", None).await;
+
+    for body in [
+        json!({ "name": "claude", "scopes": ["read", "exec"], "commands": { "mode": "allow_all" } }),
+        json!({
+            "name": "claude", "scopes": ["read", "exec"], "commands": { "mode": "allow_all" },
+            "current_password": "wrong",
+        }),
+    ] {
+        let (status, answer) = panel(&srv, Method::PUT, &format!("/api/v1/api-tokens/{id}"), Some(body)).await;
+        assert_eq!((status, answer["error"].as_str()), (403, Some("reauth")));
+    }
+    let (_, tokens_after) = panel(&srv, Method::GET, "/api/v1/api-tokens", None).await;
+    assert_eq!(tokens_after, tokens_before, "a refused update changed the token");
+
+    for body in [
+        json!({ "scopes": ["read"], "commands": { "mode": "allow_all" } }),
+        json!({ "scopes": ["read"], "commands": { "mode": "allow_all" }, "current_password": "wrong" }),
+    ] {
+        let (status, answer) = panel(&srv, Method::PUT, "/api/v1/api-tokens/policy", Some(body)).await;
+        assert_eq!((status, answer["error"].as_str()), (403, Some("reauth")));
+    }
+    let (_, policy_after) = panel(&srv, Method::GET, "/api/v1/api-tokens/policy", None).await;
+    assert_eq!(policy_after, policy_before, "a refused save changed the global policy");
+}
+
+#[ntex::test]
+async fn a_malformed_body_is_not_reported_as_too_large() {
+    let (srv, _) = server().await;
+    let (_, token) = mint(&srv, "claude", &["read"]).await;
+    let mut stream = TcpStream::connect(srv.addr()).await.unwrap();
+    let raw = format!(
+        "POST /api/v1/mcp HTTP/1.1\r\n\
+         Host: {}\r\n\
+         Authorization: Bearer {}\r\n\
+         Accept: application/json, text/event-stream\r\n\
+         Content-Type: application/json\r\n\
+         Content-Length: nope\r\n\
+         Connection: close\r\n\r\n",
+        srv.addr(),
+        token,
+    );
+    stream.write_all(raw.as_bytes()).await.unwrap();
+    let mut status_line = String::new();
+    tokio::time::timeout(
+        std::time::Duration::from_secs(5),
+        BufReader::new(&mut stream).read_line(&mut status_line),
+    )
+    .await
+    .expect("server did not answer within 5s")
+    .unwrap();
+    assert!(status_line.starts_with("HTTP/1.1 400 "), "expected 400, got: {status_line}");
 }
 
 #[ntex::test]

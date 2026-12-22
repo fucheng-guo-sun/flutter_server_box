@@ -1277,6 +1277,7 @@ class MonitorHttpClient {
   Future<MonitorMcpPolicy> saveMcpPolicy({
     required List<String> scopes,
     required MonitorMcpCommandPolicy commands,
+    required String password,
   }) {
     return _authed(() async {
       final json = await _object(
@@ -1284,6 +1285,7 @@ class MonitorHttpClient {
         put: {
           'scopes': scopes,
           'commands': commands.toJson(),
+          'current_password': password,
         },
       );
       return MonitorMcpPolicy.fromJson(json);
@@ -1328,6 +1330,7 @@ class MonitorHttpClient {
     required String name,
     required List<String> scopes,
     required MonitorMcpCommandPolicy commands,
+    required String password,
   }) {
     return _authed(() async {
       final json = await _object(
@@ -1336,6 +1339,7 @@ class MonitorHttpClient {
           'name': name,
           'scopes': scopes,
           'commands': commands.toJson(),
+          'current_password': password,
         },
       );
       return MonitorApiToken.fromJson(json);

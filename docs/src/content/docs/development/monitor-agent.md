@@ -25,8 +25,12 @@ New features do not change the protocol version; they are listed in `features`.
 - Before signing in, the App reads `/health`. It prompts you to update the
   Monitor when its protocol is too old, or to update the App when the Monitor
   requires a newer protocol.
-- The Monitor answers a client one protocol older in that client's format.
-  The App reads no Monitor below protocol 2, and prompts you to update it.
+- The Monitor answers a client one protocol older in that client's format,
+  except where the change tightens access too much to keep the older shape:
+  protocol 5 makes changing a token or the global MCP policy re-enter the
+  password, which protocol 4 clients did not send, so `min_client_protocol`
+  is 5 and those clients are told to update. The App reads no Monitor below
+  protocol 2, and prompts you to update it.
 
 ## Capability discovery
 
@@ -160,7 +164,8 @@ command line (`--password-env VAR` reads it from the environment), creating
 the account if there is none.
 
 Some changes ask for the current password again in the body
-(`current_password`): changing the password, deploying a web app, changing its
+(`current_password`): changing the password, changing an API token or the
+global MCP policy, deploying a web app, changing its
 settings or removing it, revealing its first login, restoring or deleting a
 container backup, and approving or removing a desk app. It goes through the
 login throttle described above. A wrong or missing one answers `403 reauth`; a run of wrong ones
@@ -187,10 +192,10 @@ controls this machine through `POST /api/v1/mcp` with an **API token** (`sbt_`
 |---|---|
 | `GET /api/v1/api-tokens` | Every token: `id`, `name`, `scopes`, `commands`, `created_at`, `expires_at`, `expired`, `last_used_at`, `last_used_ip` |
 | `POST /api/v1/api-tokens` | `name`, `password` (re-authenticated), optional `scopes` (default: all), optional `commands` (default: `allow_all`), optional `days` (default 90, max 3650). Answers the row and `token_value` — once |
-| `PUT /api/v1/api-tokens/{id}` | Updates `name`, `scopes`, and `commands`. Audited |
+| `PUT /api/v1/api-tokens/{id}` | Updates `name`, `scopes`, and `commands`; `current_password` (re-authenticated). Audited |
 | `DELETE /api/v1/api-tokens/{id}` | `204`, or `404` when gone. Audited |
 | `GET /api/v1/api-tokens/policy` | Global MCP ceiling (`scopes`, `commands`, `config_scopes`) |
-| `PUT /api/v1/api-tokens/policy` | Updates global `scopes` and `commands`, live without restart. Audited |
+| `PUT /api/v1/api-tokens/policy` | Updates global `scopes` and `commands`; `current_password` (re-authenticated). Live without restart. Audited |
 
 Permissions default open — all scopes enabled and `allow_all` commands — and
 can be narrowed at three intersected layers: `config.toml` (`[mcp]`), the

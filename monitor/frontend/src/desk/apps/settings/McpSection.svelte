@@ -11,6 +11,7 @@
   import {
     ALL_API_TOKEN_SCOPES,
     api,
+    ApiError,
     type ApiToken,
     type ApiTokenScope,
     type CreatedApiToken,
@@ -119,6 +120,9 @@
   let globalDeny = $state('')
   let savingPolicy = $state(false)
   let savedPolicy = $state(false)
+  /// What the password dialog is for: a policy save or a token update.
+  let asking = $state<null | { run: (password: string) => Promise<void> }>(null)
+  let askingMint = $state(false)
 
   // New token form (defaults to full permissions)
   let name = $state('')
@@ -128,7 +132,6 @@
   let newMode = $state<McpCommandMode>('allow_all')
   let newAllow = $state('')
   let newDeny = $state('')
-  let asking = $state(false)
   let mintTarget = $state<ServerEntry | undefined>(undefined)
   let created = $state<CreatedApiToken | null>(null)
   let tokenCopied = $state(false)
@@ -180,47 +183,64 @@
     void servers.authenticated
     tokens = []
     policy = null
-    asking = false
+    askingMint = false
     mintTarget = undefined
     savingPolicy = false
     savingToken = false
+    asking = null
     created = null
     editingId = null
     confirmingRevokeId = null
     void load()
   })
 
-  async function savePolicy() {
+  /// Runs [change] behind the password dialog. A wrong password (or throttle)
+  /// keeps the dialog open to retry; a refusal of the change itself is said on
+  /// the page.
+  function behindPassword(change: (password: string) => Promise<void>) {
+    asking = {
+      run: async (password) => {
+        try {
+          await change(password)
+        } catch (e) {
+          if (e instanceof ApiError && (e.status === 401 || e.status === 429 || e.code === 'reauth')) throw e
+          error = accessMessage(e, get(LL))
+        }
+      },
+    }
+  }
+
+  function savePolicy() {
     if (savingPolicy) return
     const entry = servers.current
     const serverId = servers.currentId
-    savingPolicy = true
-    savedPolicy = false
-    error = null
-    try {
-      const updated = await api.saveMcpPolicy(
-        {
-          scopes: globalScopes,
-          commands: { mode: globalMode, allow: lines(globalAllow), deny: lines(globalDeny) },
-        },
-        entry,
-      )
-      if (scope.stale(serverId)) return
-      fillPolicy(updated)
-      savedPolicy = true
-      if (policySavedTimer) clearTimeout(policySavedTimer)
-      policySavedTimer = setTimeout(() => (savedPolicy = false), 1500)
-    } catch (e) {
-      if (scope.stale(serverId)) return
-      error = accessMessage(e, get(LL))
-    } finally {
-      if (!scope.stale(serverId)) savingPolicy = false
+    const body = {
+      scopes: globalScopes,
+      commands: { mode: globalMode, allow: lines(globalAllow), deny: lines(globalDeny) },
     }
+    behindPassword(async (current_password) => {
+      savingPolicy = true
+      savedPolicy = false
+      error = null
+      try {
+        const updated = await api.saveMcpPolicy({ ...body, current_password }, entry)
+        if (scope.stale(serverId)) return
+        fillPolicy(updated)
+        savedPolicy = true
+        if (policySavedTimer) clearTimeout(policySavedTimer)
+        policySavedTimer = setTimeout(() => (savedPolicy = false), 1500)
+      } catch (e) {
+        if (scope.stale(serverId)) return
+        throw e
+      } finally {
+        if (!scope.stale(serverId)) savingPolicy = false
+      }
+    })
   }
 
   function openMint() {
     mintTarget = servers.current ? { ...servers.current } : undefined
-    asking = true
+    askingMint = true
   }
 
   async function mint(password: string) {
@@ -246,7 +266,7 @@
     newAllow = ''
     newDeny = ''
     newPermsOpen = false
-    asking = false
+    askingMint = false
     mintTarget = undefined
     await load()
   }
@@ -264,31 +284,30 @@
     editDeny = token.commands.deny.join('\n')
   }
 
-  async function saveToken(id: number) {
+  function saveToken(id: number) {
     if (savingToken || !editName.trim() || editScopes.length === 0) return
     const entry = servers.current
     const serverId = servers.currentId
-    savingToken = true
-    error = null
-    try {
-      await api.updateApiToken(
-        id,
-        {
-          name: editName.trim(),
-          scopes: editScopes,
-          commands: { mode: editMode, allow: lines(editAllow), deny: lines(editDeny) },
-        },
-        entry,
-      )
-      if (scope.stale(serverId)) return
-      editingId = null
-      await load()
-    } catch (e) {
-      if (scope.stale(serverId)) return
-      error = accessMessage(e, get(LL))
-    } finally {
-      if (!scope.stale(serverId)) savingToken = false
+    const body = {
+      name: editName.trim(),
+      scopes: editScopes,
+      commands: { mode: editMode, allow: lines(editAllow), deny: lines(editDeny) },
     }
+    behindPassword(async (current_password) => {
+      savingToken = true
+      error = null
+      try {
+        await api.updateApiToken(id, { ...body, current_password }, entry)
+        if (scope.stale(serverId)) return
+        editingId = null
+        await load()
+      } catch (e) {
+        if (scope.stale(serverId)) return
+        throw e
+      } finally {
+        if (!scope.stale(serverId)) savingToken = false
+      }
+    })
   }
 
   async function revoke(token: ApiToken) {
@@ -516,12 +535,19 @@
     </Group>
 
     <ReauthDialog
-      open={asking}
-      message={$LL.mcpCreate()}
-      onconfirm={mint}
+      open={asking !== null || askingMint}
+      message={askingMint ? $LL.mcpCreate() : undefined}
+      onconfirm={async (password) => {
+        if (askingMint) await mint(password)
+        else await asking?.run(password)
+      }}
       onclose={() => {
-        asking = false
-        mintTarget = undefined
+        if (askingMint) {
+          askingMint = false
+          mintTarget = undefined
+        } else {
+          asking = null
+        }
       }}
     />
   {/if}

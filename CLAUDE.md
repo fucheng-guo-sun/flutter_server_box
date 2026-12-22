@@ -60,7 +60,7 @@ Flutter app for managing servers, in a Rust workspace monorepo. Feature notes li
 - Themes are fl_lib's (`package:fl_lib/theme.dart`); this app describes itself in `lib/core/service/theme_host.dart`. `SettingStore` keys are fixed — renaming one loses it. `store/` is the official theme repository (and `store/apps/`, the Monitor's web apps: the `serverbox-webapp` skill) (details: `docs/src/content/docs/development/themes.md`, the `serverbox-theme` skill); no store theme is bundled in the app (a committed `.fsbt` is a binary git cannot diff).
 - `lollipopkit/shellbox-rootfs` is not a submodule: fl_tty reads its signed manifest (`packages/fl_tty/assets/rootfs_manifest.json` offline, URL and key `RootfsManifestConfig.shellbox`, verified by `RootfsManifestTrust`).
 - `sbm_parser::script::SCRIPT_VERSION` must increase whenever the generated status script changes (filenames `srvboxm_v<N>.{sh,ps1}` derive from it).
-- **A breaking change to the agent API raises `sbm_parser::protocol::PROTOCOL`**: the agent keeps answering a client at the previous one; the app reads no agent below `MIN_AGENT_PROTOCOL` and asks for an update instead (`monitor/CLAUDE.md`).
+- **A breaking change to the agent API raises `sbm_parser::protocol::PROTOCOL`**: the agent keeps answering a client at the previous one where its shape can be served safely; a tightening that cannot (protocol 5's password re-entry) also raises `MIN_CLIENT_PROTOCOL` and tells the old client to update; the app reads no agent below `MIN_AGENT_PROTOCOL` and asks for an update instead (`monitor/CLAUDE.md`).
 
 ### Connection methods
 

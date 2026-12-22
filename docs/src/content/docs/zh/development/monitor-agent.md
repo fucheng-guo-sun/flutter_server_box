@@ -13,7 +13,7 @@ App 和 Monitor 使用同一个协议版本号（`sbm_parser::protocol`）。只
 - `GET /api/v1/health` 不需要登录，返回 `protocol` 和 `min_client_protocol`，不返回发布版本（发布版本在 `/capabilities` 中）。没有这两个字段的 Monitor 视为协议 1。
 - 每个请求都带有 `X-SBM-Protocol: <n>`，没有这个 header 的请求视为协议 1。客户端低于 `min_client_protocol` 时，Monitor 返回 `426` 和 `{"error": "client_too_old", "protocol", "min_client_protocol"}`。`/health`、preflight 和 WebSocket upgrade 不检查；upgrade 之前的 `/ws-ticket` 请求会检查。
 - App 登录前先读取 `/health`。Monitor 的协议版本过旧时，App 会提示更新 Monitor；如果 Monitor 要求更高版本的协议，则会提示更新 App。
-- Monitor 按旧一个协议版本的客户端的格式回应它。App 不读取协议 2 以下的 Monitor，会提示更新 Monitor。
+- Monitor 按旧一个协议版本的客户端的格式回应它，除非该变更收紧了权限而无法保留旧格式：协议 5 要求修改 token 或全局 MCP 策略时重新输入密码，协议 4 客户端不会发送该字段，因此 `min_client_protocol` 为 5，这些客户端会被提示更新。App 不读取协议 2 以下的 Monitor，会提示更新 Monitor。
 
 ## Capability discovery
 
@@ -73,7 +73,7 @@ Monitor 只有一个账号，只用密码登录；它可以做 Monitor 运行所
 
 `server_box_monitor password` 在命令行中直接修改数据库中的密码（`--password-env VAR` 从环境变量读取），没有账号时会创建它。
 
-部分修改需要在请求体中再次提供当前密码（`current_password`）：修改密码、部署 Web 应用、修改其设置或移除它、查看它的初始登录信息、恢复或删除容器备份，以及批准或移除 desk 应用。它也受上述登录限流约束。缺失或错误时返回 `403 reauth`；连续输错会返回 `429 throttled` 和 `Retry-After`。
+部分修改需要在请求体中再次提供当前密码（`current_password`）：修改密码、修改 API token 或全局 MCP 策略、部署 Web 应用、修改其设置或移除它、查看它的初始登录信息、恢复或删除容器备份，以及批准或移除 desk 应用。它也受上述登录限流约束。缺失或错误时返回 `403 reauth`；连续输错会返回 `429 throttled` 和 `Retry-After`。
 
 错误格式为 `{"error": "<code>", "message": "..."}`：
 
@@ -94,10 +94,10 @@ MCP 客户端（Claude Code、Claude Desktop 或任何 Streamable HTTP 客户端
 |---|---|
 | `GET /api/v1/api-tokens` | 列出全部 token：`id`、`name`、`scopes`、`commands`、`created_at`、`expires_at`、`expired`、`last_used_at`、`last_used_ip` |
 | `POST /api/v1/api-tokens` | `name`、`password`（需再次验证）、可选 `scopes`（默认全部）、可选 `commands`（默认 `allow_all`）、可选 `days`（默认 90，最大 3650）。返回记录与一次性 `token_value` |
-| `PUT /api/v1/api-tokens/{id}` | 更新 `name`、`scopes` 与 `commands`。会写入 audit |
+| `PUT /api/v1/api-tokens/{id}` | 更新 `name`、`scopes` 与 `commands`；需 `current_password`（再次验证）。会写入 audit |
 | `DELETE /api/v1/api-tokens/{id}` | 返回 `204`；不存在时返回 `404`。会写入 audit |
 | `GET /api/v1/api-tokens/policy` | 全局 MCP 权限上限（`scopes`、`commands`、`config_scopes`） |
-| `PUT /api/v1/api-tokens/policy` | 更新全局 `scopes` 与 `commands`，无需重启立即生效。会写入 audit |
+| `PUT /api/v1/api-tokens/policy` | 更新全局 `scopes` 与 `commands`；需 `current_password`（再次验证），无需重启立即生效。会写入 audit |
 
 权限默认开放（全部 scope 与 `allow_all` 命令策略），并可在三层交集中收紧：`config.toml`（`[mcp]`）、界面管理的全局策略（`mcp_policy`）以及单个 token 自身的权限。不存在用于管理 token 或账号本身的 scope。与写操作一致，使用 API token 需要 TLS 或 loopback 调用方；修改密码会删除全部 token，列表会记录每个 token 的最近使用时间（最多每分钟更新一次）。
 
