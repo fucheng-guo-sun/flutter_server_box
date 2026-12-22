@@ -153,7 +153,7 @@ pub async fn load_policy(pool: &SqlitePool) -> Result<McpPolicy> {
 /// Result of a password-version-gated token update.
 #[derive(Debug)]
 pub enum TokenUpdate {
-    Updated(Token),
+    Updated(Box<Token>),
     NotFound,
     StalePassword,
 }
@@ -299,7 +299,7 @@ pub async fn update_for_password_version(
     .fetch_optional(pool)
     .await?;
     if let Some(row) = row {
-        return Ok(TokenUpdate::Updated(row_token(&row)));
+        return Ok(TokenUpdate::Updated(Box::new(row_token(&row))));
     }
     let current_version: Option<i64> =
         sqlx::query_scalar("SELECT password_changed_ms FROM users ORDER BY id LIMIT 1")

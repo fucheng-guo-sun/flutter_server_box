@@ -220,7 +220,7 @@ pub async fn update(
     )
     .await?
     {
-        api_tokens::TokenUpdate::Updated(row) => row,
+        api_tokens::TokenUpdate::Updated(row) => *row,
         api_tokens::TokenUpdate::NotFound => return Ok(error(StatusCode::NOT_FOUND, "not_found")),
         api_tokens::TokenUpdate::StalePassword => {
             return Ok(authz::error(
