@@ -58,6 +58,7 @@ class LocalShellSheetBody extends StatefulWidget {
 
 class LocalShellSheetBodyState extends State<LocalShellSheetBody> {
   late final TextEditingController _ctrl;
+  LocalShellSpec? _currentSpec;
   String? _errorText;
   var _submitted = false;
   var _picking = false;
@@ -73,10 +74,29 @@ class LocalShellSheetBodyState extends State<LocalShellSheetBody> {
       ? (path) => _resolver(path) != null
       : null;
 
+  LocalShellSpec? _parseCurrent() => widget.initialValue.isEmpty
+      ? null
+      : LocalShellSpec.parse(
+          widget.initialValue,
+          isWindows: _isWindows,
+          fileExists: _customFileExists,
+        );
+
   @override
   void initState() {
     super.initState();
     _ctrl = TextEditingController(text: widget.initialValue);
+    _currentSpec = _parseCurrent();
+  }
+
+  @override
+  void didUpdateWidget(covariant LocalShellSheetBody oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.initialValue != widget.initialValue ||
+        oldWidget.isWindows != widget.isWindows ||
+        oldWidget.resolveExecutable != widget.resolveExecutable) {
+      _currentSpec = _parseCurrent();
+    }
   }
 
   @override
@@ -84,14 +104,6 @@ class LocalShellSheetBodyState extends State<LocalShellSheetBody> {
     _ctrl.dispose();
     super.dispose();
   }
-
-  LocalShellSpec? get _currentSpec => widget.initialValue.isEmpty
-      ? null
-      : LocalShellSpec.parse(
-          widget.initialValue,
-          isWindows: _isWindows,
-          fileExists: _customFileExists,
-        );
 
   bool _matchesShell(DetectedLocalShell shell) {
     final current = _currentSpec;

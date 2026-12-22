@@ -380,7 +380,10 @@ async fn post_authed(
 
     let body = match json::collect(&req, &mut payload.0, MAX_BODY).await {
         Ok(body) => body,
-        Err(_) => return error(StatusCode::PAYLOAD_TOO_LARGE, "too_large"),
+        Err(ntex::http::error::PayloadError::Overflow) => {
+            return error(StatusCode::PAYLOAD_TOO_LARGE, "too_large");
+        }
+        Err(_) => return error(StatusCode::BAD_REQUEST, "bad_request"),
     };
     let message: Value = match serde_json::from_slice(&body) {
         Ok(value) => value,
