@@ -463,19 +463,36 @@ void main() {
       expect('${sink.errors.single.trace}', 'crash stack');
     });
 
-    test('a later crash without a stack keeps an earlier crash stack', () {
+    test('the last crash record supplies both signal and stack', () {
       final sink = _RecordingSink();
       Diag.install(sink);
       report.applyDiagnostics([
-        {'kind': 'crash', 'signal': 11, 'callStack': 'crash stack'},
+        {'kind': 'crash', 'signal': 11, 'callStack': 'first crash stack'},
         {'kind': 'crash', 'signal': 6},
       ]);
 
-      expect(report.lastExitTrace, 'crash stack');
+      expect(report.lastExit?['signal'], '6');
+      expect(report.lastExitTrace, isNull);
       report.reportPending();
 
       expect(sink.errors, hasLength(1));
-      expect('${sink.errors.single.trace}', 'crash stack');
+      expect((sink.errors.single.error as NativeExitError).status, '6');
+      expect(sink.errors.single.trace, isNull);
+    });
+
+    test('a later crash with a stack reports its own signal and stack', () {
+      final sink = _RecordingSink();
+      Diag.install(sink);
+      report.applyDiagnostics([
+        {'kind': 'crash', 'signal': 11},
+        {'kind': 'crash', 'signal': 6, 'callStack': 'second crash stack'},
+      ]);
+
+      report.reportPending();
+
+      expect(sink.errors, hasLength(1));
+      expect((sink.errors.single.error as NativeExitError).status, '6');
+      expect('${sink.errors.single.trace}', 'second crash stack');
     });
   });
 

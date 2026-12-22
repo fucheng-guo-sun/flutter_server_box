@@ -161,6 +161,9 @@ final class NativeExitReport {
       // previous run's file, and this describes that run without being in it.
       // A crash wins over a hang when both were delivered.
       if (kind == 'crash') {
+        // Records are stored oldest first, and each crash ends its process:
+        // the last crash is the latest one, and its signal and stack travel
+        // together.
         crashExit = {
           'reason': 'metrickit $kind',
           if (record['signal'] != null) 'signal': '${record['signal']}',
@@ -170,7 +173,7 @@ final class NativeExitReport {
             'terminationReason': '${record['terminationReason']}',
           'appVersion': '${record['appVersion'] ?? '-'}',
         };
-        if (trace != null) crashTrace = trace;
+        crashTrace = trace;
       } else {
         lastExit ??= {
           'reason': 'metrickit $kind',

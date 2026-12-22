@@ -299,16 +299,21 @@ extension on _MonitorApiTokensPageState {
       context,
       ref,
       current,
-      onSubmit: (edited) => notifier.run(
-        (client) => client.saveMcpPolicy(
-          scopes: edited.scopes,
-          commands: edited.commands,
-          password: edited.password,
-        ),
-      ),
+      onSubmit: (edited) async {
+        final saved = await notifier.run(
+          (client) => client.saveMcpPolicy(
+            scopes: edited.scopes,
+            commands: edited.commands,
+            password: edited.password,
+          ),
+        );
+        // Reconciled here rather than from the sheet's result: the save can
+        // finish after its sheet was dismissed.
+        if (_isSameKey(key)) notifier.setPolicy(saved);
+        return saved;
+      },
     );
     if (saved == null || !_isSameKey(key)) return;
-    notifier.setPolicy(saved);
     Toast.show(libL10n.saved);
   }
 
@@ -344,11 +349,12 @@ extension on _MonitorApiTokensPageState {
             password: edited.password,
           ),
         );
+        // Reconciled here rather than from the sheet's result: the save can
+        // finish after its sheet was dismissed.
+        if (_isSameKey(key)) await notifier.load();
       },
     );
     if (saved != true || !_isSameKey(key)) return;
-    await notifier.load();
-    if (!_isSameKey(key)) return;
     Toast.show(libL10n.saved);
   }
 

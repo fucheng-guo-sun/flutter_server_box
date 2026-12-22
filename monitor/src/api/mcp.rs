@@ -344,6 +344,18 @@ pub async fn post(
     response
 }
 
+/// A body the transport could not read: only an oversized one is the client's
+/// payload limit; a malformed length, broken encoding or cut stream is a bad
+/// request.
+fn body_error(err: ntex::http::error::PayloadError) -> HttpResponse {
+    match err {
+        ntex::http::error::PayloadError::Overflow => {
+            error(StatusCode::PAYLOAD_TOO_LARGE, "too_large")
+        }
+        _ => error(StatusCode::BAD_REQUEST, "bad_request"),
+    }
+}
+
 async fn post_authed(
     req: HttpRequest,
     mut payload: web::types::Payload,
@@ -380,10 +392,7 @@ async fn post_authed(
 
     let body = match json::collect(&req, &mut payload.0, MAX_BODY).await {
         Ok(body) => body,
-        Err(ntex::http::error::PayloadError::Overflow) => {
-            return error(StatusCode::PAYLOAD_TOO_LARGE, "too_large");
-        }
-        Err(_) => return error(StatusCode::BAD_REQUEST, "bad_request"),
+        Err(err) => return body_error(err),
     };
     let message: Value = match serde_json::from_slice(&body) {
         Ok(value) => value,
@@ -477,5 +486,27 @@ async fn post_authed(
                 .json(&value)
         }
         Answer::Accepted => HttpResponse::builder(StatusCode::ACCEPTED).build(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use ntex::http::error::PayloadError;
+
+    #[test]
+    fn body_errors_map_only_overflow_to_too_large() {
+        assert_eq!(
+            body_error(PayloadError::Overflow).status(),
+            StatusCode::PAYLOAD_TOO_LARGE
+        );
+        assert_eq!(
+            body_error(PayloadError::UnknownLength).status(),
+            StatusCode::BAD_REQUEST
+        );
+        assert_eq!(
+            body_error(PayloadError::Incomplete(None)).status(),
+            StatusCode::BAD_REQUEST
+        );
     }
 }
