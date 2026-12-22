@@ -4,6 +4,7 @@ import 'package:fl_lib/fl_lib.dart';
 import 'package:flutter/foundation.dart';
 import 'package:server_box/core/chan.dart';
 import 'package:server_box/core/service/tombstone.dart';
+import 'package:server_box/data/res/build_data.dart';
 import 'package:server_box/data/store/stores.dart';
 
 /// Reads why the process died last time, from the system.
@@ -87,15 +88,19 @@ final class NativeExitReport {
   /// The trace is deliberately not kept here. A decoded tombstone runs to tens
   /// of kilobytes and `SharedPreferences` is the wrong place for it; the run
   /// that produced it already wrote it to the log file, which is what a manual
-  /// report quotes. What survives is the fact and the reason — enough to know
-  /// a native crash happened at all, which is what was missing.
+  /// report quotes. What survives is the fact, the reason and the build that
+  /// held it — so a later launch cannot file it under a release it did not
+  /// come from.
   void _holdCrash(String reason, Object? status, String? trace) {
     _pending = (
       error: NativeExitError(reason, status: status),
       trace: trace == null || trace.isEmpty ? null : StackTrace.fromString(trace),
     );
     unawaited(
-      PrefStore.shared.set(_pendingKey, '$reason\u0000${status ?? ''}'),
+      PrefStore.shared.set(
+        _pendingKey,
+        '$reason\u0000${status ?? ''}\u0000${BuildData.build}',
+      ),
     );
   }
 
@@ -139,6 +144,8 @@ final class NativeExitReport {
   void applyDiagnostics(List<Map<String, Object?>> records) {
     if (records.isEmpty) return;
     var crashed = false;
+    Map<String, String>? crashExit;
+    String? crashTrace;
 
     for (final record in records) {
       final kind = '${record['kind']}';
@@ -147,11 +154,14 @@ final class NativeExitReport {
       // a slow frame a crash.
       if (kind == 'crash') crashed = true;
 
+      final stack = record['callStack'];
+      final trace = stack is String && stack.isNotEmpty ? stack : null;
+
       // Same reason as the Android path: what a report is built from is the
       // previous run's file, and this describes that run without being in it.
       // A crash wins over a hang when both were delivered.
-      if (kind == 'crash' || lastExit == null) {
-        lastExit = {
+      if (kind == 'crash') {
+        crashExit = {
           'reason': 'metrickit $kind',
           if (record['signal'] != null) 'signal': '${record['signal']}',
           if (record['exceptionType'] != null)
@@ -160,6 +170,18 @@ final class NativeExitReport {
             'terminationReason': '${record['terminationReason']}',
           'appVersion': '${record['appVersion'] ?? '-'}',
         };
+        if (trace != null) crashTrace = trace;
+      } else {
+        lastExit ??= {
+          'reason': 'metrickit $kind',
+          if (record['signal'] != null) 'signal': '${record['signal']}',
+          if (record['exceptionType'] != null)
+            'exceptionType': '${record['exceptionType']}',
+          if (record['terminationReason'] != null)
+            'terminationReason': '${record['terminationReason']}',
+          'appVersion': '${record['appVersion'] ?? '-'}',
+        };
+        if (trace != null && lastExitTrace == null) lastExitTrace = trace;
       }
 
       Diag.crumb(
@@ -181,25 +203,18 @@ final class NativeExitReport {
         },
       );
 
-      final stack = record['callStack'];
-      if (stack is String && stack.isNotEmpty) {
-        // A crash's stack wins over a hang's when both arrived, matching how
-        // [lastExit] is chosen.
-        if (kind == 'crash' || lastExitTrace == null) lastExitTrace = stack;
-        CrashLog.write('--- metrickit $kind call stack ---\n$stack');
+      if (trace != null) {
+        CrashLog.write('--- metrickit $kind call stack ---\n$trace');
       }
     }
 
     if (crashed) {
       CrashLog.reportPreviousRunCrashed();
-      // `lastExitTrace` rather than a local: the loop above has already picked
-      // the crash's call stack over any hang's, which is the one worth
-      // reporting when both were delivered together.
-      _holdCrash(
-        'metrickit crash',
-        lastExit?['signal'],
-        lastExitTrace,
-      );
+      // The crash's own fields, never a hang's: a hang's stack beside a crash's
+      // record would file one bug's trace under another.
+      lastExit = crashExit;
+      lastExitTrace = crashTrace;
+      _holdCrash('metrickit crash', crashExit?['signal'], crashTrace);
     }
   }
 
@@ -298,11 +313,24 @@ final class NativeExitReport {
     Diag.error(pending.error, pending.trace, 'native exit');
   }
 
+  /// Drops a held crash without reporting it.
+  ///
+  /// Called when nothing may upload (uploads off, or consent not given): a
+  /// record from before that choice is not something a later opt-in reaches
+  /// back for.
+  Future<void> discardPending() async {
+    _pending = null;
+    if (PrefStore.shared.get<String>(_pendingKey) != null) {
+      await PrefStore.shared.remove(_pendingKey);
+    }
+  }
 
   /// A crash held by a launch that never reached a sink.
   ///
   /// No trace: see [_holdCrash]. The reason alone still answers the question
-  /// nothing else can, which is whether the app died in native code.
+  /// nothing else can, which is whether the app died in native code. A record
+  /// another build left is dropped: reporting it now would file it under this
+  /// release, which did not produce it.
   ({Object error, StackTrace? trace})? _readPersisted() {
     final raw = PrefStore.shared.get<String>(_pendingKey);
     if (raw == null || raw.isEmpty) return null;
@@ -310,12 +338,15 @@ final class NativeExitReport {
     final status = parts.length > 1 && parts[1].isNotEmpty
         ? int.tryParse(parts[1]) ?? parts[1]
         : null;
+    if (parts.length < 3 || parts[2] != '${BuildData.build}') {
+      unawaited(PrefStore.shared.remove(_pendingKey));
+      return null;
+    }
     return (
       error: NativeExitError(parts.first, status: status),
       trace: null,
     );
   }
-
 }
 
 /// A death outside Dart, in the shape a reporting sink understands.

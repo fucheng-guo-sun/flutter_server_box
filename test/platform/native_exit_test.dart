@@ -261,6 +261,37 @@ void main() {
       expect(sink.errors, hasLength(1), reason: 'the persisted copy was cleared too');
     });
 
+    test('a record another build held is dropped instead of reported',
+        () async {
+      report.apply(record('crash_native', timestamp: 8600));
+      // What a later build finds after an update.
+      await PrefStore.shared.set(
+        'native_exit_pending',
+        'crash_native\u00000\u000099999',
+      );
+      report = NativeExitReport();
+      final sink = _RecordingSink();
+      Diag.install(sink);
+
+      report.reportPending();
+
+      expect(sink.errors, isEmpty);
+      await Future<void>.delayed(Duration.zero);
+      expect(PrefStore.shared.get<String>('native_exit_pending'), isNull);
+    });
+
+    test('discarding drops the memory and persisted copies', () async {
+      report.apply(record('crash_native', timestamp: 8700));
+      await report.discardPending();
+      final sink = _RecordingSink();
+      Diag.install(sink);
+
+      report.reportPending();
+
+      expect(sink.errors, isEmpty);
+      expect(PrefStore.shared.get<String>('native_exit_pending'), isNull);
+    });
+
     test('an ordinary exit is not reported at all', () {
       final sink = _RecordingSink();
       Diag.install(sink);
@@ -399,6 +430,52 @@ void main() {
       report.applyDiagnostics([]);
 
       expect(CrashLog.lastRunEndedBadly, isFalse);
+    });
+
+    test('a hang stack is not attached to a crash delivered with it', () {
+      final sink = _RecordingSink();
+      Diag.install(sink);
+      report.applyDiagnostics([
+        {'kind': 'hang', 'appVersion': '1538', 'callStack': 'hang stack'},
+        {'kind': 'crash', 'appVersion': '1538', 'signal': 11},
+      ]);
+
+      expect(report.lastExitTrace, isNull);
+      report.reportPending();
+
+      expect(sink.errors, hasLength(1));
+      expect(sink.errors.single.trace, isNull);
+    });
+
+    test('a crash stack wins over hang stacks in any order', () {
+      final sink = _RecordingSink();
+      Diag.install(sink);
+      report.applyDiagnostics([
+        {'kind': 'hang', 'callStack': 'first hang stack'},
+        {'kind': 'crash', 'signal': 11, 'callStack': 'crash stack'},
+        {'kind': 'hang', 'callStack': 'later hang stack'},
+      ]);
+
+      expect(report.lastExitTrace, 'crash stack');
+      report.reportPending();
+
+      expect(sink.errors, hasLength(1));
+      expect('${sink.errors.single.trace}', 'crash stack');
+    });
+
+    test('a later crash without a stack keeps an earlier crash stack', () {
+      final sink = _RecordingSink();
+      Diag.install(sink);
+      report.applyDiagnostics([
+        {'kind': 'crash', 'signal': 11, 'callStack': 'crash stack'},
+        {'kind': 'crash', 'signal': 6},
+      ]);
+
+      expect(report.lastExitTrace, 'crash stack');
+      report.reportPending();
+
+      expect(sink.errors, hasLength(1));
+      expect('${sink.errors.single.trace}', 'crash stack');
     });
   });
 

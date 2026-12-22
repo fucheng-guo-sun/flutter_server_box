@@ -98,12 +98,18 @@ abstract final class DiagnosticsUpload {
         ? level
         : null;
 
-    if (wanted == _started) return;
     if (wanted == null) {
-      await _stop();
-    } else {
-      await _start(wanted);
+      // Nothing may upload now: a crash held from before that choice is dropped
+      // rather than kept for a later opt-in to send under whatever build is
+      // current then.
+      await NativeExitReport.shared.discardPending();
+      // A start that failed after `Sentry.init` left `_started` null while the
+      // client it opened stays enabled; close that too.
+      if (_started != null || sentry.Sentry.isEnabled) await _stop();
+      return;
     }
+    if (wanted == _started) return;
+    await _start(wanted);
   }
 
   // TODO: remove once no install can still be at the removed `full` level.

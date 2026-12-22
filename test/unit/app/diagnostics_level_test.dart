@@ -1,7 +1,10 @@
+import 'package:fl_lib/fl_lib.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:server_box/core/service/diagnostics_upload.dart';
 import 'package:server_box/data/model/app/diagnostics_level.dart';
+import 'package:server_box/data/res/build_data.dart';
 import 'package:server_box/data/store/stores.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../helpers/test_db.dart';
 
@@ -55,6 +58,8 @@ void main() {
     TestWidgetsFlutterBinding.ensureInitialized();
 
     setUp(() async {
+      SharedPreferences.setMockInitialValues({});
+      await PrefStore.shared.init();
       await openTestDb();
       Stores.setting.diagnosticsConsentVer.put(kDiagnosticsConsentVer);
     });
@@ -75,6 +80,18 @@ void main() {
       await Future.wait([starting, stopping]);
 
       expect(DiagnosticsUpload.uploading, isFalse);
+    });
+
+    test('uploads off drops a held crash instead of keeping it for later',
+        () async {
+      await PrefStore.shared.set(
+        'native_exit_pending',
+        'crash_native\u00000\u0000${BuildData.build}',
+      );
+
+      await DiagnosticsUpload.sync();
+
+      expect(PrefStore.shared.get<String>('native_exit_pending'), isNull);
     });
   });
 }
