@@ -591,6 +591,9 @@ VirtResIssue? virtUploadIssue(
   ),
 );
 
+/// PVE: the content kind an upload of [name] goes in as (`iso` or `vztmpl`).
+String virtUploadContent(String name) => ffi.virtUploadContent(name: name);
+
 /// Whether [pool] takes uploads of install media.
 bool virtPoolTakesMedia(VirtStoragePool pool) =>
     ffi.virtPoolTakesMedia(pool: pool.ffi);

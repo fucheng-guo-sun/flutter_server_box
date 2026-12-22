@@ -8,7 +8,7 @@ use sbm_virt::model::HostKind;
 use sbm_virt::pve::net::{LIVE_NET_SCRIPT, diff_ifaces, management_ifaces, managed_iface, parse_live_net};
 use sbm_virt::resource::{
     Change, GuestRef, Issue, Listing, NetHost, Network, Pool, Volume, issue, pool_takes_media, pve_volume_vmid,
-    upload_issue, volume_file_name,
+    upload_content, upload_issue, volume_file_name,
 };
 
 fn pool(id: &str, ty: &str) -> Pool {
@@ -288,6 +288,37 @@ fn uploads_a_file_name_room_and_pools_that_take_one() {
     assert!(pool_takes_media(&pve_dir()));
     let images_only = Pool { node: s("pve"), content: vec!["images".into()], ..pool("pve/lvm", "lvmthin") };
     assert!(!pool_takes_media(&images_only));
+
+    // Every archive suffix PVE unpacks is a template; anything else an ISO.
+    for name in [
+        "debian.tar.gz",
+        "debian.tar.xz",
+        "debian.tar.zst",
+        "debian.tar.bz2",
+        "debian.tgz",
+        "debian.txz",
+        "debian.tbz2",
+        "DEBIAN.TAR.GZ",
+    ] {
+        assert_eq!(upload_content(name), "vztmpl", "{name}");
+    }
+    for name in ["x.iso", "debian.tar", "x.img", "archive.zip"] {
+        assert_eq!(upload_content(name), "iso", "{name}");
+    }
+
+    // PVE: a template does not go into an ISO-only pool, nor an ISO into a
+    // template-only one.
+    let iso_only = Pool { node: s("pve"), content: vec!["iso".into()], ..pve_dir() };
+    assert_eq!(upload_issue(&iso_only, "x.iso", 1, &[]), None);
+    assert_eq!(upload_issue(&iso_only, "debian.tar.bz2", 1, &[]), Some(Issue::Format));
+    let templates_only = Pool { node: s("pve"), content: vec!["vztmpl".into()], ..pve_dir() };
+    assert_eq!(upload_issue(&templates_only, "debian.tgz", 1, &[]), None);
+    assert_eq!(upload_issue(&templates_only, "x.iso", 1, &[]), Some(Issue::Format));
+    // A PVE pool with no content list known yet is not refused.
+    let unknown = Pool { node: s("pve"), content: vec![], ..pve_dir() };
+    assert_eq!(upload_issue(&unknown, "debian.tgz", 1, &[]), None);
+    // libvirt keeps no content kinds.
+    assert_eq!(upload_issue(&d, "debian.tgz", 1, &[]), None);
 }
 
 #[test]

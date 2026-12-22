@@ -42,6 +42,12 @@ pub fn virt_upload_issue(pool: ResourcePool, name: String, size: u64, volumes: V
     resource::upload_issue(&pool, &name, size, &volumes)
 }
 
+/// PVE: the content kind an upload of `name` goes in as (`iso` or `vztmpl`).
+#[frb(sync)]
+pub fn virt_upload_content(name: String) -> String {
+    resource::upload_content(&name).to_owned()
+}
+
 #[frb(sync)]
 pub fn virt_pool_takes_media(pool: ResourcePool) -> bool {
     resource::pool_takes_media(&pool)

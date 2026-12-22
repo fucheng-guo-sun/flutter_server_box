@@ -176,18 +176,26 @@ class _VirtPoolViewState extends ConsumerState<VirtPoolView>
     final scope = host.kind == VirtHostKind.pve
         ? pools.requireValue.where((p) => p.name == pool.name)
         : [pool];
-    var inUse = false;
-    for (final p in scope) {
-      final vols = ref.watch(virtVolumesProvider(poolServerId, p.id));
-      if (vols.isLoading || vols.hasError || !vols.hasValue) return null;
+    // Watch every node's listing up front so they load together rather than
+    // one after the previous resolved.
+    final listings = [
+      for (final p in scope)
+        ref.watch(virtVolumesProvider(poolServerId, p.id)),
+    ];
+    var unknown = false;
+    for (final vols in listings) {
+      if (vols.isLoading || vols.hasError || !vols.hasValue) {
+        unknown = true;
+        continue;
+      }
       // A base image counts: stopping its pool breaks what is made on it.
       if (vols.requireValue.any(
         (v) => poolVolumeUsers(host, v).isNotEmpty || v.backs.isNotEmpty,
       )) {
-        inUse = true;
+        return true;
       }
     }
-    return inUse;
+    return unknown ? null : false;
   }
 
   /// The guests [v] is really in use by: every libvirt one (a domain by
@@ -385,8 +393,7 @@ class _VirtPoolViewState extends ConsumerState<VirtPoolView>
       Toast.warn(virtResIssueText(uploadIssue) ?? libL10n.fail);
       return;
     }
-    final lower = picked.name.toLowerCase();
-    final template = RegExp(r'\.tar\.(gz|xz|zst)$').hasMatch(lower);
+    final content = virtUploadContent(picked.name);
     try {
       final done = await poolNotifier.upload(
         VirtUpload(
@@ -394,7 +401,7 @@ class _VirtPoolViewState extends ConsumerState<VirtPoolView>
           name: picked.name,
           size: picked.size,
           open: picked.file.openRead,
-          content: template ? 'vztmpl' : 'iso',
+          content: content,
         ),
       );
       if (done) {

@@ -27,14 +27,14 @@
 
 // Section: imports
 
-use crate::api::control_master::*;
-use crate::api::virt::*;
-use crate::api::cloudflare::*;
-use crate::api::bmc::*;
-use crate::api::agent_pipe::*;
-use crate::api::mosh::*;
 use crate::api::plugin::*;
+use crate::api::mosh::*;
+use crate::api::cloudflare::*;
+use crate::api::agent_pipe::*;
+use crate::api::control_master::*;
 use crate::api::pve::*;
+use crate::api::virt::*;
+use crate::api::bmc::*;
 use crate::api::remote_desktop::*;
 use crate::api::ssh_crypto::*;use flutter_rust_bridge::{Handler, IntoIntoDart};
 use flutter_rust_bridge::for_generated::{Lockable, transform_result_dco, Lifetimeable};
@@ -48,7 +48,7 @@ flutter_rust_bridge::frb_generated_boilerplate!(
                     default_rust_auto_opaque = RustAutoOpaqueMoi,
                 );
                 pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_VERSION: &str = "2.13.0";
-                pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = 1540463841;
+                pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = 1806109327;
             
 
 // Section: executor
@@ -5226,6 +5226,14 @@ let api_pools = <Vec<String>>::sse_decode(&mut deserializer);
 let api_chain = <Vec<String>>::sse_decode(&mut deserializer);deserializer.end();
                 transform_result_sse::<_, crate::api::virt::VirtFfiError>((move || {
                      let output_ok = crate::api::virt::virt_undefine_script(api_domain, api_storage, api_seed, api_pools, api_chain)?;   std::result::Result::Ok(output_ok)
+                })()) })
+            }fn wire__crate__api__resource__virt_upload_content_impl(ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,rust_vec_len_: i32,data_len_: i32) -> flutter_rust_bridge::for_generated::WireSyncRust2DartSse {
+                FLUTTER_RUST_BRIDGE_HANDLER.wrap_sync::<flutter_rust_bridge::for_generated::SseCodec,_>(flutter_rust_bridge::for_generated::TaskInfo{ debug_name: "virt_upload_content", port: None, mode: flutter_rust_bridge::for_generated::FfiCallMode::Sync }, move || {
+            let message = unsafe { flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(ptr_, rust_vec_len_, data_len_) };
+            let mut deserializer = flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_name = <String>::sse_decode(&mut deserializer);deserializer.end();
+                transform_result_sse::<_, ()>((move || {
+                     let output_ok = Ok::<_, ()>(crate::api::resource::virt_upload_content(api_name))?;   std::result::Result::Ok(output_ok)
                 })()) })
             }fn wire__crate__api__virt__virt_upload_go_line_impl(ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,rust_vec_len_: i32,data_len_: i32) -> flutter_rust_bridge::for_generated::WireSyncRust2DartSse {
                 FLUTTER_RUST_BRIDGE_HANDLER.wrap_sync::<flutter_rust_bridge::for_generated::SseCodec,_>(flutter_rust_bridge::for_generated::TaskInfo{ debug_name: "virt_upload_go_line", port: None, mode: flutter_rust_bridge::for_generated::FfiCallMode::Sync }, move || {
@@ -12146,18 +12154,19 @@ return crate::api::ssh_asym::X25519KeyPair{private_key: var_privateKey, public_k
 439 => wire__crate__api__virt__virt_snapshots_script_impl(ptr, rust_vec_len, data_len),
 440 => wire__crate__api__virt__virt_storage_script_impl(ptr, rust_vec_len, data_len),
 441 => wire__crate__api__virt__virt_undefine_script_impl(ptr, rust_vec_len, data_len),
-442 => wire__crate__api__virt__virt_upload_go_line_impl(ptr, rust_vec_len, data_len),
-443 => wire__crate__api__resource__virt_upload_issue_impl(ptr, rust_vec_len, data_len),
-444 => wire__crate__api__virt__virt_upload_ready_marker_impl(ptr, rust_vec_len, data_len),
-445 => wire__crate__api__hardware__virt_usb_address_impl(ptr, rust_vec_len, data_len),
-446 => wire__crate__api__virt__virt_vnc_console_script_impl(ptr, rust_vec_len, data_len),
-447 => wire__crate__api__virt__virt_vol_upload_command_impl(ptr, rust_vec_len, data_len),
-448 => wire__crate__api__resource__virt_volume_file_name_impl(ptr, rust_vec_len, data_len),
-449 => wire__crate__api__resource__virt_volume_formats_impl(ptr, rust_vec_len, data_len),
-450 => wire__crate__api__resource__virt_volume_resizable_impl(ptr, rust_vec_len, data_len),
-451 => wire__crate__api__virt__virt_volumes_script_impl(ptr, rust_vec_len, data_len),
-452 => wire__crate__api__ssh_asym__x25519_keypair_impl(ptr, rust_vec_len, data_len),
-453 => wire__crate__api__ssh_asym__x25519_shared_secret_impl(ptr, rust_vec_len, data_len),
+442 => wire__crate__api__resource__virt_upload_content_impl(ptr, rust_vec_len, data_len),
+443 => wire__crate__api__virt__virt_upload_go_line_impl(ptr, rust_vec_len, data_len),
+444 => wire__crate__api__resource__virt_upload_issue_impl(ptr, rust_vec_len, data_len),
+445 => wire__crate__api__virt__virt_upload_ready_marker_impl(ptr, rust_vec_len, data_len),
+446 => wire__crate__api__hardware__virt_usb_address_impl(ptr, rust_vec_len, data_len),
+447 => wire__crate__api__virt__virt_vnc_console_script_impl(ptr, rust_vec_len, data_len),
+448 => wire__crate__api__virt__virt_vol_upload_command_impl(ptr, rust_vec_len, data_len),
+449 => wire__crate__api__resource__virt_volume_file_name_impl(ptr, rust_vec_len, data_len),
+450 => wire__crate__api__resource__virt_volume_formats_impl(ptr, rust_vec_len, data_len),
+451 => wire__crate__api__resource__virt_volume_resizable_impl(ptr, rust_vec_len, data_len),
+452 => wire__crate__api__virt__virt_volumes_script_impl(ptr, rust_vec_len, data_len),
+453 => wire__crate__api__ssh_asym__x25519_keypair_impl(ptr, rust_vec_len, data_len),
+454 => wire__crate__api__ssh_asym__x25519_shared_secret_impl(ptr, rust_vec_len, data_len),
                         _ => unreachable!(),
                     }
                 }
@@ -22495,14 +22504,14 @@ crate::api::virt_libvirt::VirtResourceOp::NetDelete{name} => { <i32>::sse_encode
 
 // Section: imports
 
-use crate::api::control_master::*;
-use crate::api::virt::*;
-use crate::api::cloudflare::*;
-use crate::api::bmc::*;
-use crate::api::agent_pipe::*;
-use crate::api::mosh::*;
 use crate::api::plugin::*;
+use crate::api::mosh::*;
+use crate::api::cloudflare::*;
+use crate::api::agent_pipe::*;
+use crate::api::control_master::*;
 use crate::api::pve::*;
+use crate::api::virt::*;
+use crate::api::bmc::*;
 use crate::api::remote_desktop::*;
 use crate::api::ssh_crypto::*;use flutter_rust_bridge::{Handler, IntoIntoDart};
 use flutter_rust_bridge::for_generated::{Lockable, transform_result_dco, Lifetimeable};
@@ -22731,14 +22740,14 @@ flutter_rust_bridge::frb_generated_boilerplate_io!();
 
 // Section: imports
 
-use crate::api::control_master::*;
-use crate::api::virt::*;
-use crate::api::cloudflare::*;
-use crate::api::bmc::*;
-use crate::api::agent_pipe::*;
-use crate::api::mosh::*;
 use crate::api::plugin::*;
+use crate::api::mosh::*;
+use crate::api::cloudflare::*;
+use crate::api::agent_pipe::*;
+use crate::api::control_master::*;
 use crate::api::pve::*;
+use crate::api::virt::*;
+use crate::api::bmc::*;
 use crate::api::remote_desktop::*;
 use crate::api::ssh_crypto::*;use flutter_rust_bridge::{Handler, IntoIntoDart};
 use flutter_rust_bridge::for_generated::{Lockable, transform_result_dco, Lifetimeable};

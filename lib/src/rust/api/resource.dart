@@ -45,6 +45,10 @@ ResourceIssue? virtUploadIssue({
   volumes: volumes,
 );
 
+/// PVE: the content kind an upload of `name` goes in as (`iso` or `vztmpl`).
+String virtUploadContent({required String name}) =>
+    RustLib.instance.api.crateApiResourceVirtUploadContent(name: name);
+
 bool virtPoolTakesMedia({required ResourcePool pool}) =>
     RustLib.instance.api.crateApiResourceVirtPoolTakesMedia(pool: pool);
 
