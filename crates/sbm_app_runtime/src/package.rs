@@ -607,7 +607,8 @@ fn collect_dev_asset_entries_fd(
         if unsafe { libc::fstatat(dfd, name_c.as_ptr(), &mut st, libc::AT_SYMLINK_NOFOLLOW) } != 0 {
             continue;
         }
-        let ftype = st.st_mode & libc::S_IFMT;
+        // 32-bit Android gives `st_mode` wider than `mode_t`.
+        let ftype = st.st_mode as libc::mode_t & libc::S_IFMT;
         if ftype == libc::S_IFLNK {
             continue;
         }
