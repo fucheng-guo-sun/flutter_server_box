@@ -22,16 +22,12 @@ node=${1:-}
 [ -n "$node" ] || { sed -n '2,19p' "$0" >&2; exit 2; }
 build=${SBM_E2E_BUILD_HOST:-lkd-wsl}
 root=$(cd "$(dirname "$0")/.." && pwd)
-src='src/flutter_server_box'
 lab="$root/scripts/e2e-vm.sh"
 work=$(mktemp -d)
 remote() { printf '%s\n' "$1" | ssh "$build" sh -s; }
 
 echo "==> build: agent and e2e binaries on $build"
-rsync -az --delete \
-  --exclude target --exclude node_modules --exclude build --exclude .dart_tool --exclude .git \
-  --exclude 'frontend/dist' --exclude '.claude/worktrees' \
-  "$root/" "$build:$src/"
+src=$("$root/scripts/sync-source.sh" "$build")
 cargo='cargo build -q -p server_box_monitor --profile monitor-test && cargo test -p server_box_monitor --test storage_e2e --test shares_e2e --no-run'
 if [ -n "${SBM_E2E_BUILD_IMAGE:-}" ]; then
   # Root in the container: the registry is a volume kept between runs, the

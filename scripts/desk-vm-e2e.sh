@@ -31,7 +31,6 @@ spec=${2:-}
 [ -n "$node" ] && [ -f "$(dirname "$0")/../monitor/frontend/e2e/$spec.e2e.ts" ] || { sed -n '2,26p' "$0" >&2; exit 2; }
 build=${SBM_E2E_BUILD_HOST:-lkd-wsl}
 root=$(cd "$(dirname "$0")/.." && pwd)
-src='src/flutter_server_box'
 lab="$root/scripts/e2e-vm.sh"
 id=""
 addr=""
@@ -56,10 +55,7 @@ echo "==> build: desk apps"
 python3 "$root/scripts/plugin-dev.py" build-desk --docker
 
 echo "==> build: agent on $build"
-rsync -az --delete \
-  --exclude target --exclude node_modules --exclude build --exclude .dart_tool --exclude .git \
-  --exclude 'frontend/dist' --exclude '.claude/worktrees' \
-  "$root/" "$build:$src/"
+src=$("$root/scripts/sync-source.sh" "$build")
 remote ". \"\$HOME/.cargo/env\" 2>/dev/null; cd ~/$src && cargo build -q -p server_box_monitor --profile monitor-test"
 echo "==> build: panel"
 # Quiet unless it fails: svelte-check says why on standard output.

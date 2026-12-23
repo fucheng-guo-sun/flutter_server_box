@@ -3,7 +3,7 @@
 #
 #   scripts/monitor-deploy.sh <ssh host> [--no-panel] [--no-agent]
 #
-# The host keeps a copy of the source in ~/src/flutter_server_box and runs the
+# The host keeps a copy of the source in ~/src/serverbox-sync and runs the
 # agent from ~/apps/server-box-monitor as the systemd user service
 # server-box-monitor (install.sh's layout). The agent is built there with the
 # monitor-test profile (minutes, never shipped); the panel is built here.
@@ -27,7 +27,6 @@ for arg in "$@"; do
 done
 
 root=$(cd "$(dirname "$0")/.." && pwd)
-src='src/flutter_server_box'
 app='apps/server-box-monitor'
 # The remote login shell may be fish: every remote command is sh's, on stdin.
 remote() { printf '%s\n' "$1" | ssh "$host" sh -s; }
@@ -38,11 +37,8 @@ if [ "$panel" = 1 ]; then
 fi
 
 if [ "$agent" = 1 ]; then
-  echo "==> agent: sync source to $host:~/$src"
-  rsync -az --delete \
-    --exclude target --exclude node_modules --exclude build --exclude .dart_tool --exclude .git \
-    --exclude 'frontend/dist' --exclude '.claude/worktrees' \
-    "$root/" "$host:$src/"
+  echo "==> agent: sync source to $host"
+  src=$("$root/scripts/sync-source.sh" "$host")
   echo "==> agent: build (monitor-test)"
   remote ". \"\$HOME/.cargo/env\" 2>/dev/null; cd ~/$src && cargo build -p server_box_monitor --profile monitor-test 2>&1 | tail -1"
 fi

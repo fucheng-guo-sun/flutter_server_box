@@ -19,24 +19,21 @@ node=${1:-}
 [ -n "$node" ] || { sed -n '2,14p' "$0" >&2; exit 2; }
 build=${SBM_E2E_BUILD_HOST:-lkd-wsl}
 root=$(cd "$(dirname "$0")/.." && pwd)
-src='src/flutter_server_box'
 lab="$root/scripts/e2e-vm.sh"
+protocol=$("$root/scripts/protocol.sh")
 work=$(mktemp -d)
 remote() { printf '%s\n' "$1" | ssh "$build" sh -s; }
 
 echo "==> build: agent on $build"
-rsync -az --delete \
-  --exclude target --exclude node_modules --exclude build --exclude .dart_tool --exclude .git \
-  --exclude 'frontend/dist' --exclude '.claude/worktrees' \
-  "$root/" "$build:$src/"
+src=$("$root/scripts/sync-source.sh" "$build")
 remote ". \"\$HOME/.cargo/env\" 2>/dev/null; cd ~/$src && cargo build -q -p server_box_monitor --profile monitor-test --target x86_64-unknown-linux-musl"
 echo "==> build: panel, package"
 (cd "$root/monitor/frontend" && npm run build >/dev/null)
 pkg="$work/server-box-monitor"
 mkdir -p "$pkg/frontend"
 scp -q "$build:$src/target/x86_64-unknown-linux-musl/monitor-test/server_box_monitor" "$pkg/"
-cp -r "$root/monitor/frontend/dist" "$pkg/frontend/dist"
-cp -r "$root/monitor/migrations" "$pkg/migrations"
+cp -R "$root/monitor/frontend/dist" "$pkg/frontend/dist"
+cp -R "$root/monitor/migrations" "$pkg/migrations"
 cp "$root/monitor/config.example.toml" "$root/monitor/.env.example" "$pkg/"
 COPYFILE_DISABLE=1 tar --no-xattrs -C "$work" -czf "$work/pkg.tar.gz" server-box-monitor
 
@@ -65,7 +62,7 @@ upgrade() {
   vm "i=0; until [ -f $dir/initial-admin-credentials.txt ] || [ \$i -gt 30 ]; do i=\$((i+1)); sleep 1; done; sleep 2"
   before=$(vm "$as $pid")
   echo "    running as pid $before; updating itself"
-  vm "$as python3 /tmp/monitor-upgrade-e2e.py $dir" || { echo "FAIL: the update did not finish" >&2; exit 1; }
+  vm "$as python3 /tmp/monitor-upgrade-e2e.py $dir $protocol" || { echo "FAIL: the update did not finish" >&2; exit 1; }
   vm "i=0; until $as curl -s -o /dev/null http://127.0.0.1:3770/api/v1/health || [ \$i -gt 30 ]; do i=\$((i+1)); sleep 1; done"
   after=$(vm "$as $pid")
   [ -n "$after" ] && [ "$after" != 0 ] && [ "$after" != "$before" ] || { echo "FAIL: the agent did not come back (pid $before -> $after)" >&2; exit 1; }

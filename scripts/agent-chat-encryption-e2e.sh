@@ -14,6 +14,7 @@ set -eu
 OLD=$1
 NEW=$2
 HERE=$(cd "$(dirname "$0")" && pwd)
+PROTOCOL=$("$HERE/protocol.sh")
 WORK=$(mktemp -d "${TMPDIR:-/tmp}/sbm-chat-e2e.XXXXXX")
 PORT=3797
 MODEL_PORT=18097
@@ -44,7 +45,7 @@ serve() {
     (cd "$WORK" && DATABASE_URL="sqlite://$WORK/monitor.db" exec "$1" serve --addr "127.0.0.1:$PORT" >>"$WORK/monitor.log" 2>&1) &
     PID=$!
     wait_for "$API/health"
-    TOKEN=$(curl -sf --noproxy '*' -H 'content-type: application/json' \
+    TOKEN=$(curl -sf --noproxy '*' -H 'content-type: application/json' -H "x-sbm-protocol: $PROTOCOL" \
         -d "{\"password\":\"$SBM_E2E_PANEL_PASSWORD\"}" "$API/login" | json 'v["token"]')
 }
 stop() {
@@ -54,7 +55,7 @@ stop() {
 }
 call() { # method path [body]
     curl -sf --noproxy '*' -X "$1" -H "authorization: Bearer $TOKEN" -H 'content-type: application/json' \
-        ${3:+-d "$3"} "$API$2"
+        -H "x-sbm-protocol: $PROTOCOL" ${3:+-d "$3"} "$API$2"
 }
 until_done() { # id
     i=0

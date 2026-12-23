@@ -100,14 +100,16 @@ import { servers, type ServerEntry } from './servers.svelte'
 
 const TIMEOUT_MS = 10_000
 
-/// For the machine-management endpoints, which run a command and answer when
-/// it ends: the agent bounds that itself (`[remote_access.exec] timeout`,
-/// a minute by default), so this only has to outlast it.
+/// For an endpoint that answers when something else has: a command it runs
+/// (`[remote_access.exec] timeout`, a minute by default), or another server it
+/// asks (a BMC, Proxmox VE, a catalog, a push service). The agent bounds that
+/// itself, so this only has to outlast it.
 const MACHINE_TIMEOUT_MS = 120_000
 
-/// For a PVE task the agent waits for that can run long (a backup, a
-/// restore): `sbm_virt`'s client waits ten minutes for one, so this only has
-/// to outlast that.
+/// For what the agent waits for that can run long: a PVE task (a backup, a
+/// restore; `sbm_virt`'s client waits ten minutes for one), and a WebDAV
+/// folder (`monitor_backup::webdav` waits two minutes for each answer, longer
+/// for an upload). This only has to outlast that.
 const TASK_TIMEOUT_MS = 660_000
 
 export class ApiError extends Error {
@@ -502,7 +504,7 @@ export const api = {
   getCapabilities: () => request<Capabilities>('/capabilities', {}),
   /// Whether a newer agent is out; with [check], the agent reads its
   /// releases again first (at most once a minute).
-  getUpdate: (check = false) => request<AgentUpdate>(check ? '/update?check=1' : '/update', {}),
+  getUpdate: (check = false) => request<AgentUpdate>(check ? '/update?check=1' : '/update', {}, undefined, check ? MACHINE_TIMEOUT_MS : TIMEOUT_MS),
   /// Starts the update apart from the agent, so its restart does not end it;
   /// `getUpdate`'s `run` then says how it goes. A refused sudo password is
   /// `403` with code `sudo_password`.
@@ -515,7 +517,7 @@ export const api = {
   /// `502 lkc_unreachable` when LK Cloud cannot be reached, `502 lkc_refused`
   /// when it answered otherwise than expected, `409 lkc_finishing` while
   /// another sign-in was approved and is being stored.
-  startLkcSignIn: () => request<{ sign_in: LkcSignIn }>('/lkc/sign-in', { method: 'POST' }),
+  startLkcSignIn: () => request<{ sign_in: LkcSignIn }>('/lkc/sign-in', { method: 'POST' }, undefined, MACHINE_TIMEOUT_MS),
   cancelLkcSignIn: () => request<void>('/lkc/sign-in', { method: 'DELETE' }),
   signOutLkc: () => request<void>('/lkc', { method: 'DELETE' }),
   /// The runtime's containers, images or disk usage — one at a time.
@@ -579,14 +581,18 @@ export const api = {
     request<BmcCertInfo>(
       '/bmc/probe',
       { method: 'POST', body: JSON.stringify({ url }) },
+      undefined,
+      MACHINE_TIMEOUT_MS,
     ),
   /// An upstream failure arrives as `ApiError` with `body.failure`.
   bmcStatus: (id: string) =>
-    request<BmcStatus>(`/bmc/${encodeURIComponent(id)}`, {}),
+    request<BmcStatus>(`/bmc/${encodeURIComponent(id)}`, {}, undefined, MACHINE_TIMEOUT_MS),
   bmcPower: (id: string, intent: BmcIntent) =>
     request<{ outcome: { kind: 'done' | 'accepted' } }>(
       `/bmc/${encodeURIComponent(id)}/power`,
       { method: 'POST', body: JSON.stringify({ intent }) },
+      undefined,
+      MACHINE_TIMEOUT_MS,
     ),
   /// The host and its guests. `password` is the operator's sudo password
   /// for a libvirt that refuses the agent's account: sent for this request,
@@ -618,6 +624,8 @@ export const api = {
     request<{ history: VirtStats[] | null; error: VirtError | null }>(
       '/virt/history',
       { method: 'POST', body: JSON.stringify({ guest, window }) },
+      undefined,
+      MACHINE_TIMEOUT_MS,
     ),
   /// Resolves the console and mints the ticket its websocket opens with.
   virtConsole: (guest: string, kind: VirtConsoleKind, password?: string) =>
@@ -858,6 +866,8 @@ export const api = {
     request<{ error: VirtError | null }>(
       '/virt/pve/cert',
       { method: 'POST', body: JSON.stringify({ fingerprint }) },
+      undefined,
+      MACHINE_TIMEOUT_MS,
     ),
   pveTfa: (code: string) =>
     request<{ error: VirtError | null }>(
@@ -1003,6 +1013,8 @@ export const api = {
     request<PushTestResult>(
       '/push/test',
       { method: 'POST', body: JSON.stringify({ push, message }) },
+      undefined,
+      MACHINE_TIMEOUT_MS,
     ),
   /// API tokens and global MCP policy (#1681). The token secret is answered
   /// once, by `createApiToken`, and never listed again.
@@ -1056,7 +1068,7 @@ export const api = {
   /// The web apps the agent can deploy (`api::stacks`), and their state.
   listStacks: () => request<{ apps: StackApp[] }>('/stacks', {}),
   /// The catalog read again from its repositories now.
-  refreshStacks: () => request<{ apps: StackApp[] }>('/stacks/refresh', { method: 'POST' }),
+  refreshStacks: () => request<{ apps: StackApp[] }>('/stacks/refresh', { method: 'POST' }, undefined, MACHINE_TIMEOUT_MS),
   prepareStack: (id: string) =>
     request<StackPrepare>(`/stacks/${encodeURIComponent(id)}/prepare`, {}),
   checkStack: (id: string, settings: Record<string, StackValue>) =>
@@ -1143,20 +1155,20 @@ export const api = {
   /// Backups of the monitor's settings to WebDAV (`/monitor-backup*`).
   getMonitorBackup: () => request<MonitorBackupView>('/monitor-backup', {}),
   saveMonitorBackup: (settings: MonitorBackupSettings, currentPassword: string) =>
-    request<MonitorBackupView>('/monitor-backup', { method: 'PUT', body: JSON.stringify({ ...settings, current_password: currentPassword }) }),
+    request<MonitorBackupView>('/monitor-backup', { method: 'PUT', body: JSON.stringify({ ...settings, current_password: currentPassword }) }, undefined, TASK_TIMEOUT_MS),
   removeMonitorBackup: (currentPassword: string) =>
-    request<void>('/monitor-backup', { method: 'DELETE', body: JSON.stringify({ current_password: currentPassword }) }),
+    request<void>('/monitor-backup', { method: 'DELETE', body: JSON.stringify({ current_password: currentPassword }) }, undefined, TASK_TIMEOUT_MS),
   testMonitorBackup: (target: MonitorBackupTarget) =>
-    request<{ missing: boolean; backups: number }>('/monitor-backup/test', { method: 'POST', body: JSON.stringify(target) }),
+    request<{ missing: boolean; backups: number }>('/monitor-backup/test', { method: 'POST', body: JSON.stringify(target) }, undefined, TASK_TIMEOUT_MS),
   setMonitorBackupKey: (passphrase: string, currentPassword: string) =>
-    request<MonitorBackupView>('/monitor-backup/key', { method: 'PUT', body: JSON.stringify({ passphrase, current_password: currentPassword }) }),
+    request<MonitorBackupView>('/monitor-backup/key', { method: 'PUT', body: JSON.stringify({ passphrase, current_password: currentPassword }) }, undefined, TASK_TIMEOUT_MS),
   runMonitorBackup: () => request<MonitorBackupView>('/monitor-backup/run', { method: 'POST' }),
-  listMonitorBackups: () => request<{ backups: MonitorBackupFile[] }>('/monitor-backup/list', {}),
+  listMonitorBackups: () => request<{ backups: MonitorBackupFile[] }>('/monitor-backup/list', {}, undefined, TASK_TIMEOUT_MS),
   restoreMonitorBackup: (name: string, passphrase: string, currentPassword: string) =>
     request<MonitorBackupRestored>('/monitor-backup/restore', {
       method: 'POST',
       body: JSON.stringify({ name, passphrase, current_password: currentPassword }),
-    }),
+    }, undefined, TASK_TIMEOUT_MS),
   restoreContainerBackup: (id: string, currentPassword: string) =>
     request<StackJob>(
       `/container-backups/${encodeURIComponent(id)}/restore`,
@@ -1193,7 +1205,7 @@ export const api = {
     request<InstalledApp>(`/apps/catalog/${encodeURIComponent(id)}/install`, {
       method: 'POST',
       body: JSON.stringify({ sha256, permissions, current_password: currentPassword }),
-    }),
+    }, undefined, MACHINE_TIMEOUT_MS),
   approveApp: (id: string, sha256: string, permissions: string[], currentPassword: string) =>
     request<InstalledApp>(
       `/apps/${encodeURIComponent(id)}/approval`,
@@ -1210,7 +1222,7 @@ export const api = {
     request<{ official: string[]; sources: { url: string; createdAt: string }[] }>('/apps/catalog/sources', {
       method: 'POST',
       body: JSON.stringify({ url, current_password: currentPassword }),
-    }),
+    }, undefined, MACHINE_TIMEOUT_MS),
   removeCatalogSource: (url: string, currentPassword: string) =>
     request<{ official: string[]; sources: { url: string; createdAt: string }[] }>('/apps/catalog/sources', {
       method: 'DELETE',
