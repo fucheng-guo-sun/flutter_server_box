@@ -585,8 +585,8 @@ export const api = {
       MACHINE_TIMEOUT_MS,
     ),
   /// An upstream failure arrives as `ApiError` with `body.failure`.
-  bmcStatus: (id: string) =>
-    request<BmcStatus>(`/bmc/${encodeURIComponent(id)}`, {}, undefined, MACHINE_TIMEOUT_MS),
+  bmcStatus: (id: string, signal?: AbortSignal) =>
+    request<BmcStatus>(`/bmc/${encodeURIComponent(id)}`, {}, signal, MACHINE_TIMEOUT_MS),
   bmcPower: (id: string, intent: BmcIntent) =>
     request<{ outcome: { kind: 'done' | 'accepted' } }>(
       `/bmc/${encodeURIComponent(id)}/power`,

@@ -31,6 +31,9 @@
   let removing = $state<BmcTarget | null>(null)
   let confirming = $state<BmcIntent | null>(null)
   let timer: ReturnType<typeof setInterval> | null = null
+  /// The read in flight: a BMC may take a minute to answer, so it ends with
+  /// the selection it is for.
+  let pending: AbortController | null = null
   // The status is read for the eye: not while the window is hidden.
   const life = useLifecycle()
 
@@ -66,6 +69,9 @@
   function stopPolling() {
     if (timer !== null) clearInterval(timer)
     timer = null
+    pending?.abort()
+    pending = null
+    reading = false
   }
 
   function select(id: string | null) {
@@ -83,19 +89,23 @@
   }
 
   async function read(id: string) {
-    if (reading) return
+    if (pending) return
     const serverId = servers.currentId
+    const own = (pending = new AbortController())
     reading = true
     try {
-      const next = await api.bmcStatus(id)
-      if (stale(serverId) || selected !== id) return
+      const next = await api.bmcStatus(id, own.signal)
+      if (stale(serverId) || pending !== own) return
       status = next
       statusError = ''
     } catch (e) {
-      if (stale(serverId) || selected !== id) return
+      if (stale(serverId) || pending !== own) return
       statusError = bmcErrorText(e)
     } finally {
-      reading = false
+      if (pending === own) {
+        pending = null
+        reading = false
+      }
     }
   }
 
@@ -144,7 +154,11 @@
       notice = $LL.bmcPowerSent({ action: intentText(intent) })
       // The state moves over seconds; the next read shows where it went.
       setTimeout(() => {
-        if (selected === id) void read(id)
+        if (selected !== id) return
+        // One asked before the action would show the state it left.
+        pending?.abort()
+        pending = null
+        void read(id)
       }, 5_000)
     } catch (e) {
       error = bmcErrorText(e)

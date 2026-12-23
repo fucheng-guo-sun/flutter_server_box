@@ -106,6 +106,37 @@ describe('the BMC page', () => {
     await waitFor(() => expect(bmcPower).toHaveBeenCalledWith('t1', 'forceOff'))
   })
 
+  it('reads the target selected while another is still being asked', async () => {
+    getBmc.mockResolvedValue({ targets: [rack, { ...rack, id: 't2', name: 'rack-2' }], editable: true })
+    // rack-1 never answers.
+    let first: AbortSignal | undefined
+    bmcStatus.mockImplementation((id, signal) => {
+      if (id === 't2') return Promise.resolve(status)
+      first = signal
+      return new Promise(() => {})
+    })
+    render(Bmc)
+    await fireEvent.click(await screen.findByText('rack-2'))
+    expect(await screen.findByText('R740')).toBeInTheDocument()
+    expect(first?.aborted).toBe(true)
+  })
+
+  it('reads again after a power action, past a read asked before it', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    bmcPower.mockResolvedValue({ outcome: { kind: 'done' } })
+    render(Bmc)
+    await screen.findByText('R740')
+    // The next poll hangs.
+    bmcStatus.mockImplementation(() => new Promise(() => {}))
+    await vi.advanceTimersByTimeAsync(30_000)
+    const asked = bmcStatus.mock.calls.length
+    await fireEvent.click(screen.getByRole('button', { name: ll.bmcIntentForceOff() }))
+    const buttons = screen.getAllByRole('button', { name: ll.bmcIntentForceOff() })
+    await fireEvent.click(buttons[buttons.length - 1])
+    await vi.advanceTimersByTimeAsync(5_000)
+    expect(bmcStatus.mock.calls.length).toBe(asked + 1)
+  })
+
   it('removes a target by sending the set without it, passwords kept', async () => {
     updateBmc.mockResolvedValue({ targets: [], editable: true })
     render(Bmc)

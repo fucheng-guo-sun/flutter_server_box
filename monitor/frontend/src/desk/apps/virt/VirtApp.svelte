@@ -300,6 +300,7 @@
       if (error) storedError = virtErrorText(error)
       else stored = points ?? []
     } catch (e) {
+      if (selected !== g.id || range !== window) return
       storedError = virtRequestText(e)
     }
   }
