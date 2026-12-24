@@ -51,6 +51,13 @@
       "signedAt": "2026-12-05T07:17:40.584Z"
     },
     {
+      "login": "Eurasia32",
+      "id": 54104187,
+      "pullRequest": 2312,
+      "commit": "0913d5b5c0a768fb78a8a54ac36a639deeb1a17c",
+      "signedAt": "2026-12-24T08:59:33.941Z"
+    },
+    {
       "login": "fuzzbuster",
       "id": 54091890,
       "pullRequest": 2030,
